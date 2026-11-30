@@ -29,19 +29,27 @@ export function useModifierPlanner(
   const net = computed(() => spent.value - earned.value);
   const floor = computed(() => lowestNetCost(net.value, available.value));
   const suggestion = computed(() => suggestBalance(net.value, available.value));
-  const blocked = ref<{ name: string; attempted: number; minimum: number } | null>(null);
+  // Only the id is stored; the name is read from the current items so a language switch updates it.
+  const blockedPick = ref<{ id: string; attempted: number; minimum: number } | null>(null);
+  const blocked = computed(() => {
+    const pick = blockedPick.value;
+    const item = pick && items.value.find((entry) => entry.id === pick.id);
+    return pick && item
+      ? { name: item.name, attempted: pick.attempted, minimum: pick.minimum }
+      : null;
+  });
   function restoreGuest() {
     // Fork: signed out means an empty, in-memory-only plan; nothing is read back from storage.
     discardGuestModifierPlan();
     guestIds.value = [];
     guestSaveFailed.value = false;
-    blocked.value = null;
+    blockedPick.value = null;
   }
   onMounted(() => {
     watch(
       userId,
       (owner) => {
-        blocked.value = null;
+        blockedPick.value = null;
         if (owner) void account.load();
         else restoreGuest();
       },
@@ -60,7 +68,7 @@ export function useModifierPlanner(
     else saveGuest(guestIds.value);
   }
   function toggle(item: ModifierDisplay, event: Event) {
-    blocked.value = null;
+    blockedPick.value = null;
     const next = new Set(selectedIds.value);
     if (next.delete(item.id)) {
       saveSelection(next);
@@ -70,7 +78,7 @@ export function useModifierPlanner(
     const minimum = floor.value + Math.max(item.netCost, 0);
     if (minimum > 0) {
       input.checked = false;
-      blocked.value = { name: item.name, attempted: net.value + item.netCost, minimum };
+      blockedPick.value = { id: item.id, attempted: net.value + item.netCost, minimum };
       return;
     }
     next.add(item.id);
@@ -78,12 +86,12 @@ export function useModifierPlanner(
   }
   function clear() {
     saveSelection(new Set());
-    blocked.value = null;
+    blockedPick.value = null;
   }
   function applySuggestion() {
     const additions = suggestion.value.additions.map((item) => item.id);
     saveSelection(new Set([...selectedIds.value, ...additions]));
-    blocked.value = null;
+    blockedPick.value = null;
   }
   return {
     selected,
