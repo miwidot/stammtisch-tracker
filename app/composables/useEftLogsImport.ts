@@ -1,5 +1,6 @@
+import { useProgressImportClaim } from '@/composables/useGameModeSwitch';
+import { captureStartupOwnership } from '@/stores/tarkov/startupOwnership';
 import { useMetadataStore } from '@/stores/useMetadata';
-import { usePreferencesStore } from '@/stores/usePreferences';
 import { useTarkovStore } from '@/stores/useTarkov';
 import {
   configuredTraderUnlockTaskIds,
@@ -24,6 +25,7 @@ import {
   hasOutsideSeasonEvents,
   isEligibleImportEvent,
   isEftQuestEvidenceLogFileName,
+  knownQuestEventTime,
   parseEftLogsForQuestImport,
   UNKNOWN_LOG_VERSION,
   type EftParsedLogFile,
@@ -32,16 +34,16 @@ import {
 } from '@/utils/eftLogQuestParser';
 import { EftLogRecordSizeError } from '@/utils/eftLogRecordReader';
 import { logger } from '@/utils/logger';
+import { importedAcceptanceSignature } from '@/utils/shiftingBalanceAcceptance';
 import { otherRequirementsSignature } from '@/utils/taskOtherRequirements';
 import {
   applyTaskAvailabilityRequirements,
-  applyTaskTraderRequirements,
-  ensureTaskMinPlayerLevel,
   completeTaskForProgress,
   failTaskForProgress,
   recordImpliedStoryObjectives,
 } from '@/utils/taskProgress';
 import { getCompletionFlags } from '@/utils/taskStatus';
+import { getCurrentSupabaseUserId } from '@/utils/userScopedStorage';
 import type { Task } from '@/types/tarkov';
 const UNKNOWN_MODE = 'unknown' as const;
 export type EftLogsImportState = 'idle' | 'preview' | 'success' | 'error';
@@ -51,6 +53,7 @@ export interface EftLogsImportPreviewData extends EftQuestImportPreview {
 }
 export interface UseEftLogsImportReturn {
   isImporting: Ref<boolean>;
+  needsSaveRetry: Ref<boolean>;
   importError: Ref<string | null>;
   isParsing: Ref<boolean>;
   parseProgress: Ref<EftLogReadProgress>;
@@ -138,6 +141,7 @@ function selectDefaultIncludedVersions(availableVersions: string[]): string[] {
 type ImportTaskIds = Record<GameMode, Set<string>>;
 type ImportTaskSets = {
   completed: ImportTaskIds;
+  completedAt: Record<GameMode, Map<string, number>>;
   started: ImportTaskIds;
   failed: ImportTaskIds;
 };
@@ -151,38 +155,43 @@ const buildImportTaskSets = (
   selection: EftLogImportSelection
 ): ImportTaskSets => {
   const create = (): ImportTaskIds => ({ pvp: new Set(), pve: new Set(), seasonal: new Set() });
-  const sets = { completed: create(), started: create(), failed: create() };
+  const completedAt: ImportTaskSets['completedAt'] = {
+    pvp: new Map(),
+    pve: new Map(),
+    seasonal: new Map(),
+  };
+  const sets = { completed: create(), started: create(), failed: create(), completedAt };
   for (const event of selectEftImportEvents(preview.events, selection, targetMode)) {
     if (!isEligibleImportEvent(event)) continue;
     sets[event.status][event.mode].add(event.questId);
+    const time = knownQuestEventTime(event);
+    if (event.status === 'completed' && time !== null)
+      completedAt[event.mode].set(event.questId, time);
   }
-  return { completed: sets.completed, started: sets.started, failed: sets.failed };
-};
-const applyImportedTaskRequirements = (
-  store: ReturnType<typeof useTarkovStore>,
-  task: Task,
-  requireTraders: boolean
-) => {
-  ensureTaskMinPlayerLevel(store, task);
-  if (requireTraders) applyTaskTraderRequirements({ store, task });
-  recordImpliedStoryObjectives(store, task);
+  return sets;
 };
 /** Applies completion requirements without overriding explicit imported states or existing completions. */
 const applyCompletedImports = (
   store: ReturnType<typeof useTarkovStore>,
   tasksMap: Map<string, Task>,
   completedTaskIds: Set<string>,
-  explicitOtherStates: Set<string>,
-  requireTraders: boolean
+  completedAt: ReadonlyMap<string, number>,
+  explicitOtherStates: Set<string>
 ) => {
   const processedCompleted = new Set<string>();
   const processedFailed = new Set<string>();
-  const completeTask = (taskId: string) => {
+  const recordCompletionTime = (taskId: string, latestPossibleCompletion?: number) => {
+    const observedAt = completedAt.get(taskId) ?? latestPossibleCompletion;
+    if (observedAt !== undefined && !explicitOtherStates.has(taskId))
+      store.recordEftQuestCompletionTime(taskId, observedAt);
+  };
+  const completeTask = (taskId: string, latestPossibleCompletion?: number) => {
     const task = tasksMap.get(taskId);
     if (!task) return;
     if (processedCompleted.has(taskId) || explicitOtherStates.has(taskId)) return;
+    recordImpliedStoryObjectives(store, task);
     completeTaskForProgress({ store, taskId, tasksMap });
-    applyImportedTaskRequirements(store, task, requireTraders);
+    recordCompletionTime(taskId, latestPossibleCompletion);
     processedCompleted.add(taskId);
   };
   const failTask = (taskId: string) => {
@@ -194,14 +203,19 @@ const applyCompletedImports = (
     failTaskForProgress({ store, taskId, tasksMap });
     processedFailed.add(taskId);
   };
-  for (const taskId of completedTaskIds) {
+  const datedFirst = [...completedTaskIds].toSorted(
+    (left, right) => (completedAt.get(left) ?? Infinity) - (completedAt.get(right) ?? Infinity)
+  );
+  for (const taskId of datedFirst) {
     const task = tasksMap.get(taskId);
+    const observedAt = completedAt.get(taskId);
     if (task) {
       applyTaskAvailabilityRequirements({
         getCompletion: (id) => store.getCurrentProgressData().taskCompletions?.[id],
         // A completion log does not identify which OR route the player used.
         skipTaskRequirements: Boolean(task.storyUnlocks?.length),
-        onCompleteRequirement: completeTask,
+        onCompleteRequirement: (id) => completeTask(id, observedAt),
+        onSatisfiedCompletionRequirement: (id) => recordCompletionTime(id, observedAt),
         onFailRequirement: failTask,
         task,
       });
@@ -230,7 +244,8 @@ const applyStartedImports = (
     // its story objectives and confirms its gate signature (after the status write, so it counts).
     const task = tasksMap.get(taskId) ?? { id: taskId };
     recordImpliedStoryObjectives(store, task);
-    const signature = otherRequirementsSignature(task);
+    const signature =
+      otherRequirementsSignature(task, completions) ?? importedAcceptanceSignature(taskId);
     if (signature) store.confirmTaskAvailability(taskId, signature);
   }
 };
@@ -255,7 +270,7 @@ const applyModeImports = async (
   activeMode: GameMode,
   taskSets: ImportTaskSets,
   onModeSwitched: (mode: GameMode) => void,
-  requireTraders: boolean
+  ownsSession: () => boolean
 ): Promise<GameMode> => {
   const tasksMap = new Map((catalogs.get(mode) ?? []).map((task) => [task.id, task]));
   const filter = (ids: Set<string>) => new Set([...ids].filter((id) => tasksMap.has(id)));
@@ -270,16 +285,20 @@ const applyModeImports = async (
     onModeSwitched(mode);
     await store.switchGameMode(mode);
   }
+  if (!ownsSession()) return mode;
   applyCompletedImports(
     store,
     tasksMap,
     completed,
-    new Set([...started, ...failed]),
-    requireTraders
+    taskSets.completedAt[mode],
+    new Set([...started, ...failed])
   );
   // Only explicit, mode-allowlisted completions may recover without metadata. Do not infer gates or objectives.
   completed.forEach((id) => {
-    if (!tasksMap.has(id)) store.setTaskComplete(id);
+    if (tasksMap.has(id)) return;
+    store.setTaskComplete(id);
+    const observedAt = taskSets.completedAt[mode].get(id);
+    if (observedAt !== undefined) store.recordEftQuestCompletionTime(id, observedAt);
   });
   applyFailedImports(store, tasksMap, failed);
   applyStartedImports(store, tasksMap, completed, started);
@@ -307,7 +326,7 @@ const applyAllModeImports = async (
   catalogs: Map<GameMode, Task[]>,
   originalMode: GameMode,
   taskSets: ImportTaskSets,
-  requireTraders: boolean
+  ownsSession: () => boolean
 ): Promise<{ activeMode: GameMode; error: unknown }> => {
   let activeMode = originalMode;
   const trackMode = (mode: GameMode) => {
@@ -315,6 +334,7 @@ const applyAllModeImports = async (
   };
   try {
     for (const mode of GAME_MODE_VALUES) {
+      if (!ownsSession()) break;
       activeMode = await applyModeImports(
         store,
         catalogs,
@@ -322,7 +342,7 @@ const applyAllModeImports = async (
         activeMode,
         taskSets,
         trackMode,
-        requireTraders
+        ownsSession
       );
     }
     return { activeMode, error: null };
@@ -330,13 +350,19 @@ const applyAllModeImports = async (
     return { activeMode, error };
   }
 };
+function captureImportOwner() {
+  const owner = getCurrentSupabaseUserId();
+  const ownsGeneration = captureStartupOwnership();
+  return () => ownsGeneration() && getCurrentSupabaseUserId() === owner;
+}
 /** Coordinates bounded log reading, isolated metadata loading, preview selection, and guarded progress application. */
 export function useEftLogsImport(): UseEftLogsImportReturn {
   const { t } = useI18n({ useScope: 'global' });
   const metadataStore = useMetadataStore();
   const tarkovStore = useTarkovStore();
-  const preferencesStore = usePreferencesStore();
+  const claimImport = useProgressImportClaim();
   const isImporting = ref(false);
+  const needsSaveRetry = ref(false);
   const importState = ref<EftLogsImportState>('idle');
   const previewData = ref<EftLogsImportPreviewData | null>(null);
   const importError = ref<string | null>(null);
@@ -349,6 +375,7 @@ export function useEftLogsImport(): UseEftLogsImportReturn {
   const sourceFileName = ref(t('settings.log_import.selected_files'));
   const scannedEntriesCount = ref(0);
   let parseFilesRequestId = 0;
+  let ownsPreview = () => false;
   let activeRead: AbortController | null = null;
   let catalogs = new Map<GameMode, Task[]>();
   function getTaskIds(): string[] {
@@ -379,10 +406,15 @@ export function useEftLogsImport(): UseEftLogsImportReturn {
       sourceFileName: sourceFileName.value,
     };
   }
-  const canEditPreview = () => !isImporting.value && importState.value === 'preview';
+  function canEditPreview(): boolean {
+    if (isImporting.value || importState.value !== 'preview') return false;
+    if (ownsPreview()) return true;
+    reset();
+    return false;
+  }
   /** Copies transient selections so caller mutations cannot change an in-flight import. */
   function setSelection(next: EftLogImportSelection): void {
-    if (!canEditPreview()) return;
+    if (!canEditPreview() || needsSaveRetry.value) return;
     selection.value = {
       modes: [...next.modes],
       statuses: [...next.statuses],
@@ -392,7 +424,7 @@ export function useEftLogsImport(): UseEftLogsImportReturn {
   }
   /** Updates a preview selection only while no import is applying. */
   function setIncludedVersions(versions: string[]): void {
-    if (!canEditPreview()) return;
+    if (!canEditPreview() || needsSaveRetry.value) return;
     if (!previewData.value) return;
     const availableSet = new Set(previewData.value.availableVersions);
     const normalized = Array.from(new Set(versions)).filter((version) => availableSet.has(version));
@@ -403,7 +435,7 @@ export function useEftLogsImport(): UseEftLogsImportReturn {
   }
   /** Switches the account whose sessions are previewed and resets versions to that account's defaults. */
   function setAccount(accountId: string): void {
-    if (!canEditPreview()) return;
+    if (!canEditPreview() || needsSaveRetry.value) return;
     const preview = previewData.value;
     if (!preview || preview.selectedAccount === accountId) return;
     if (!preview.availableAccounts.some((account) => account.id === accountId)) return;
@@ -419,7 +451,9 @@ export function useEftLogsImport(): UseEftLogsImportReturn {
   /** Invalidates pending parsing and clears transient import state unless progress application is active. */
   function reset(): void {
     if (isImporting.value) return;
+    needsSaveRetry.value = false;
     parseFilesRequestId++;
+    ownsPreview = () => false;
     activeRead?.abort();
     activeRead = null;
     catalogs = new Map();
@@ -440,7 +474,9 @@ export function useEftLogsImport(): UseEftLogsImportReturn {
     if (isImporting.value) return;
     reset();
     const requestId = parseFilesRequestId;
-    const isActiveRequest = () => requestId === parseFilesRequestId;
+    const ownsRequest = captureImportOwner();
+    ownsPreview = ownsRequest;
+    const isActiveRequest = () => requestId === parseFilesRequestId && ownsRequest();
     if (!Array.isArray(files) || files.length === 0) {
       importState.value = 'error';
       importError.value = t('settings.log_import.errors.no_files_selected');
@@ -526,11 +562,17 @@ export function useEftLogsImport(): UseEftLogsImportReturn {
       importError.value = normalizeErrorMessage(error, t);
       logger.error('[EftLogsImport] Parse error:', error);
     } finally {
-      if (isActiveRequest()) {
-        isParsing.value = false;
-        activeRead = null;
-      }
+      finishParsing(requestId);
     }
+  }
+  function finishParsing(requestId: number): void {
+    if (requestId !== parseFilesRequestId) return;
+    if (!ownsPreview()) {
+      reset();
+      return;
+    }
+    isParsing.value = false;
+    activeRead = null;
   }
   /** Routes a single selected file through the same guarded multi-source import flow. */
   async function parseFile(file: File): Promise<void> {
@@ -577,42 +619,77 @@ export function useEftLogsImport(): UseEftLogsImportReturn {
   /** Prevents concurrent application and restores the original progress mode before reporting the result. */
   async function confirmImport(targetMode: GameMode): Promise<void> {
     if (!canEditPreview()) return;
+    if (needsSaveRetry.value) {
+      await applySelection(null);
+      return;
+    }
     const preview = previewData.value;
     if (!preview) return;
     const taskSets = validateImport(preview, targetMode);
     if (!taskSets) return;
+    await applySelection(taskSets);
+  }
+  async function applyProgress(taskSets: ImportTaskSets, ownsSession: () => boolean) {
     const originalMode = tarkovStore.getCurrentGameMode();
-    isImporting.value = true;
-    const requireTraders = preferencesStore.getTasksRequireTraderLevels;
     const applied = await applyAllModeImports(
       tarkovStore,
       catalogs,
       originalMode,
       taskSets,
-      requireTraders
+      ownsSession
     );
-    const importFailure = await restoreImportMode(
+    if (!ownsSession()) return;
+    const failure = await restoreImportMode(
       tarkovStore,
       applied.activeMode,
       originalMode,
       applied.error
     );
-    isImporting.value = false;
-    finishImport(importFailure);
+    if (failure) throw failure;
+  }
+  async function saveImportedProgress(ownsSession: () => boolean) {
+    if (!ownsSession()) return;
+    needsSaveRetry.value = true;
+    if (!(await tarkovStore.saveProgressNow()))
+      throw new Error('Cloud save did not confirm the log import');
+  }
+  async function applySelection(taskSets: ImportTaskSets | null) {
+    const releaseImport = claimImport();
+    if (!releaseImport) return;
+    const ownsSession = ownsPreview;
+    isImporting.value = true;
+    try {
+      if (taskSets) await applyProgress(taskSets, ownsSession);
+      await saveImportedProgress(ownsSession);
+      if (ownsSession()) finishImport(null);
+    } catch (error) {
+      if (ownsSession()) finishImport(error);
+    } finally {
+      isImporting.value = false;
+      releaseImport();
+      if (!ownsSession()) reset();
+    }
   }
   /** Converts the completed application result into a translated error or success state. */
   function finishImport(importFailure: unknown): void {
     if (importFailure) {
+      if (needsSaveRetry.value) {
+        importError.value = t('settings.log_import.errors.save_not_confirmed');
+        logger.error('[EftLogsImport] Save error:', importFailure);
+        return;
+      }
       importState.value = 'error';
       importError.value = t('settings.log_import.errors.apply_import_failed');
       logger.error('[EftLogsImport] Import error:', importFailure);
       return;
     }
+    needsSaveRetry.value = false;
     importState.value = 'success';
     importError.value = null;
   }
   return {
     isImporting,
+    needsSaveRetry,
     isParsing,
     parseProgress,
     importError,

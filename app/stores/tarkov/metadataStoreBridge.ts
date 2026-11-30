@@ -18,6 +18,13 @@ let progressHooks: ProgressMetadataHooks | null = null;
 let pendingDuplicateObjectiveIds = new Map<string, string[]>();
 let knownDuplicateObjectiveIds = new Map<string, string[]>();
 let progressHydrated = false;
+/**
+ * Fork: reactive twin of `progressHydrated` for UI that must not judge "no progress yet" before
+ * the account's cloud state has loaded (the setup prompt on the dashboard, FORK.md 3.19). True
+ * only after the startup load for the signed-in account succeeded; reset on every session
+ * transition. A failed load never sets it, so such a prompt stays hidden instead of guessing.
+ */
+export const progressLoadedFromAccount = ref(false);
 const mergeDuplicateObjectiveIds = (
   target: Map<string, string[]>,
   source: Map<string, string[]>
@@ -45,6 +52,7 @@ export const registerProgressMetadataHooks = (hooks: ProgressMetadataHooks): voi
 export const markProgressMetadataHydrated = (): void => {
   const hadPendingMigrations = pendingDuplicateObjectiveIds.size > 0;
   progressHydrated = true;
+  progressLoadedFromAccount.value = true;
   flushPendingDuplicateObjectiveProgress();
   if (!hadPendingMigrations && progressHooks && knownDuplicateObjectiveIds.size > 0) {
     progressHooks.migrateDuplicateObjectiveProgress(new Map(knownDuplicateObjectiveIds));
@@ -52,6 +60,7 @@ export const markProgressMetadataHydrated = (): void => {
 };
 export const resetProgressMetadataHydration = (options?: { preserveMetadata?: boolean }): void => {
   progressHydrated = false;
+  progressLoadedFromAccount.value = false;
   pendingDuplicateObjectiveIds = new Map();
   if (options?.preserveMetadata === false) knownDuplicateObjectiveIds = new Map();
 };

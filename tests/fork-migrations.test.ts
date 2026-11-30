@@ -1,0 +1,107 @@
+// Guards the migration apply-list of the upstream sync (supabase/fork-migration-plan.json,
+// RUNBOOK 7d): every migration is classified, skipped objects have no runtime caller, and the
+// statements the partial entry omits are still the ones the file contains.
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import { describe, expect, it } from 'vitest';
+const root = join(import.meta.dirname, '..');
+const plan = JSON.parse(readFileSync(join(root, 'supabase/fork-migration-plan.json'), 'utf8')) as {
+  classifiedAfter: string;
+  apply: Record<string, string>;
+  partial: Record<string, { omit: string[] }>;
+  optional: Record<string, string>;
+  skip: Record<string, string>;
+  skippedObjects: string[];
+  allowedReferences: string[];
+};
+const migrationDir = join(root, 'supabase/migrations');
+const migrations = readdirSync(migrationDir).filter((name) => name.endsWith('.sql'));
+const versionOf = (name: string) => name.split('_')[0]!;
+const walk = (dir: string): string[] =>
+  readdirSync(dir).flatMap((name) => {
+    const path = join(dir, name);
+    if (name === 'node_modules' || name === '.nuxt' || name === '.output') return [];
+    return statSync(path).isDirectory() ? walk(path) : [path];
+  });
+describe('fork migration plan', () => {
+  const classified = new Set([
+    ...Object.keys(plan.apply),
+    ...Object.keys(plan.partial),
+    ...Object.keys(plan.optional),
+    ...Object.keys(plan.skip),
+  ]);
+  it('classifies every upstream migration newer than the last reviewed one, exactly once', () => {
+    const unclassified = migrations
+      .filter((name) => !name.includes('_fork_'))
+      .map(versionOf)
+      .filter((version) => version > plan.classifiedAfter && !classified.has(version));
+    expect(unclassified).toEqual([]);
+    const all = [
+      ...Object.keys(plan.apply),
+      ...Object.keys(plan.partial),
+      ...Object.keys(plan.optional),
+      ...Object.keys(plan.skip),
+    ];
+    expect(new Set(all).size).toBe(all.length);
+    for (const version of all) {
+      expect(
+        migrations.some((name) => versionOf(name) === version),
+        `${version} has no migration file`
+      ).toBe(true);
+    }
+  });
+  it('keeps the skipped telemetry migrations in the repo unchanged in name and still skipped', () => {
+    for (const version of Object.keys(plan.skip)) {
+      expect(plan.apply[version]).toBeUndefined();
+      expect(plan.optional[version]).toBeUndefined();
+    }
+    expect(Object.keys(plan.skip).sort()).toEqual([
+      '20261121121946',
+      '20261127171744',
+      '20261128225316',
+    ]);
+  });
+  it('has no runtime caller of an object that a skipped migration would create', () => {
+    const scanned = ['app', 'supabase/functions', 'workers', 'scripts']
+      .flatMap((dir) => walk(join(root, dir)))
+      .filter((file) => /\.(ts|vue|mjs|js)$/.test(file))
+      .filter((file) => !/__tests__|\.test\.|\.spec\./.test(file))
+      .filter((file) => !file.includes('database.types.ts'));
+    const hits = scanned.flatMap((file) => {
+      const text = readFileSync(file, 'utf8');
+      return plan.skippedObjects
+        .filter((object) => text.includes(object))
+        .map((object) => `${relative(root, file)}: ${object}`);
+    });
+    const unexpected = hits.filter(
+      (hit) => !plan.allowedReferences.some((allowed) => hit.startsWith(`${allowed}:`))
+    );
+    expect(unexpected).toEqual([]);
+  });
+  it('lets the only remaining caller run only behind the API activity flag', () => {
+    for (const allowed of plan.allowedReferences) {
+      const source = readFileSync(join(root, allowed), 'utf8');
+      const flag = source.indexOf('if (!API_ACTIVITY_ENABLED) return null;');
+      const call = source.indexOf('.rpc(');
+      expect(flag).toBeGreaterThan(-1);
+      expect(call).toBeGreaterThan(flag);
+    }
+  });
+  it('omits exactly the statements that would open handle renames, and they are what the file holds', () => {
+    const [version, entry] = Object.entries(plan.partial)[0]!;
+    const file = migrations.find((name) => versionOf(name) === version)!;
+    const sql = readFileSync(join(migrationDir, file), 'utf8').toLowerCase();
+    expect(entry.omit).toHaveLength(2);
+    for (const statement of entry.omit) expect(sql).toContain(statement.toLowerCase());
+    // Nothing else in the file touches grants or policies.
+    expect(sql.match(/\bgrant\b/g)).toHaveLength(1);
+    expect(sql.match(/\bcreate policy\b/g)).toHaveLength(1);
+  });
+  it('documents the omitted statements and every decision in the RUNBOOK', () => {
+    const runbook = readFileSync(join(root, 'RUNBOOK.md'), 'utf8');
+    for (const version of classified) expect(runbook, version).toContain(version);
+    for (const statement of Object.values(plan.partial).flatMap((entry) => entry.omit)) {
+      expect(runbook).toContain(statement);
+    }
+  });
+});

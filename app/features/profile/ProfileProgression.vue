@@ -22,6 +22,7 @@
                 <UBadge variant="soft" size="sm" :class="modeTheme.modeBadgeClass">
                   {{ modeLabel }}
                 </UBadge>
+                <ProfileSupporterBadge :badge="profileSupporterBadge" />
                 <UBadge v-if="isViewingSharedProfile" color="info" variant="soft" size="sm">
                   {{ t('page.profile.shared_view', 'Shared View') }}
                 </UBadge>
@@ -233,6 +234,7 @@
     getCountedTasks,
   } from '@/features/profile/profileStats';
   import ProfileStorylineTab from '@/features/profile/ProfileStorylineTab.vue';
+  import ProfileSupporterBadge from '@/features/profile/ProfileSupporterBadge.vue';
   import ProfileTasksTab from '@/features/profile/ProfileTasksTab.vue';
   import { buildTaskEvaluations } from '@/stores/taskAvailability';
   import { useMetadataStore } from '@/stores/useMetadata';
@@ -241,21 +243,24 @@
   import { useTarkovStore } from '@/stores/useTarkov';
   import { ACTIVE_SEASON_NUMBER, GAME_MODES, type GameMode } from '@/utils/constants';
   import { isTaskAvailableForEdition as checkTaskEdition } from '@/utils/editionHelpers';
+  import { SUPPORTER_UI_ENABLED } from '@/utils/forkConfig';
   import { calculatePercentageNum, useLocaleNumberFormatter } from '@/utils/formatters';
   import { logger } from '@/utils/logger';
   import { buildPrestigeTaskMap } from '@/utils/prestige';
   import { isProfileHandle, profileHandlePath } from '@/utils/profileHandle';
+  import {
+    getOwnProfileSupporterBadge,
+    normalizeProfileSupporterBadge,
+    type ProfileSupporterBadge as SupporterBadge,
+  } from '@/utils/profileSupporterBadge';
   import {
     createProfileVisibility,
     fetchProfileVisibilityRows,
     isCurrentProfileVisibilityRequest,
     loadCurrentProfileVisibility,
   } from '@/utils/profileVisibility';
-  import { effectiveStoryProgress, isAutomaticStoryObjective } from '@/utils/storylineCompletion';
-  import {
-    orderedStoryObjectives,
-    toggleStoryChapterWithLinearObjectives,
-  } from '@/utils/storylineObjectives';
+  import { effectiveStoryProgress } from '@/utils/storylineCompletion';
+  import { orderedStoryObjectives, createStoryProgressToggles } from '@/utils/storylineObjectives';
   import { buildTarkovDevProfileUrl } from '@/utils/tarkovDevProfileUrl';
   import { projectDuplicateObjectiveProgress } from '@/utils/taskNormalization';
   import { getCompletionFlags, type RawTaskCompletion } from '@/utils/taskStatus';
@@ -291,6 +296,7 @@
     gameEdition: number | null;
     mode: GameMode;
     profilePublic?: boolean;
+    supporterBadge?: unknown;
     visibility: 'owner' | 'public';
   }
   interface StatCard {
@@ -404,6 +410,7 @@
   const tarkovStore = useTarkovStore();
   const { copyToClipboard } = useCopyToClipboard();
   const { $supabase } = useNuxtApp();
+  const { supporter, isActiveSubscriber, loadedUserId: loadedSupporterUserId } = useSupporter();
   const formatNumber = useLocaleNumberFormatter();
   const routeSharedUserId = computed(() => normalizeUserId(route.params.userId));
   const querySharedUserId = computed(() => normalizeUserId(route.query.user));
@@ -540,6 +547,7 @@
   const sharedProfileError = ref<string | null>(null);
   const sharedProfileEdition = ref<number | null>(null);
   const sharedProfileData = ref<UserProgressData | null>(null);
+  const sharedSupporterBadge = ref<SupporterBadge | null>(null);
   let sharedProfileRequestId = 0;
   const getAuthHeader = async (profileId: string): Promise<string | null> => {
     if (profileId.startsWith('@')) return null;
@@ -574,6 +582,7 @@
     sharedProfilePublic.value = false;
     sharedProfileError.value = null;
     sharedProfileData.value = null;
+    sharedSupporterBadge.value = null;
     sharedProfileEdition.value = null;
     try {
       const authHeader = await getAuthHeader(userId);
@@ -584,6 +593,7 @@
         return;
       }
       sharedProfileData.value = normalizeSharedProgressData(response.data, DEFAULT_PROGRESS_DATA);
+      sharedSupporterBadge.value = normalizeProfileSupporterBadge(response.supporterBadge);
       sharedProfilePublic.value =
         response.visibility === 'public' || response.profilePublic === true;
       if (mode === 'default') selectedMode.value = response.mode;
@@ -622,6 +632,7 @@
         sharedProfilePublic.value = false;
         sharedProfileError.value = null;
         sharedProfileData.value = null;
+        sharedSupporterBadge.value = null;
         sharedProfileEdition.value = null;
         return;
       }
@@ -630,6 +641,18 @@
     { immediate: true }
   );
   const isViewingSharedProfile = computed(() => Boolean(sharedUserId.value));
+  const profileSupporterBadge = computed(() => {
+    // Fork: no supporter badges (FORK.md 3.19).
+    if (!SUPPORTER_UI_ENABLED) return null;
+    if (isViewingSharedProfile.value) return sharedSupporterBadge.value;
+    if (
+      preferencesStore.getStreamerMode ||
+      loadedSupporterUserId.value !== $supabase.user.id ||
+      !$supabase.user.loggedIn
+    )
+      return null;
+    return getOwnProfileSupporterBadge(supporter.value, isActiveSubscriber.value);
+  });
   const canRenderProfileContent = computed(() => {
     if (!isViewingSharedProfile.value) {
       return true;
@@ -933,45 +956,27 @@
       .filter(([, objective]) => objective?.complete === true)
       .map(([objectiveId]) => objectiveId);
   };
+  const storyToggles = createStoryProgressToggles(
+    tarkovStore,
+    (chapterId, objectiveId) =>
+      storyObjectiveCompletionState.value[chapterId]?.[objectiveId] === true
+  );
   const handleStoryChapterToggle = (chapterId: string) => {
-    if (!canEditStoryProgress()) {
-      return;
-    }
+    if (!canEditStoryProgress()) return;
     const chapter = profileChapters.value.find((value) => value.id === chapterId);
-    toggleStoryChapterWithLinearObjectives({
+    storyToggles.toggleChapter(
       chapterId,
-      isChapterComplete: storyChapterCompletionState.value[chapterId] === true,
-      objectives: chapter?.objectives,
-      mutuallyExclusiveQuestPairs: chapter?.mutuallyExclusiveQuestPairs,
-      isObjectiveComplete: (objectiveId) =>
-        storyObjectiveCompletionState.value[chapterId]?.[objectiveId] === true,
-      setChapterComplete: (id) => tarkovStore.setStoryChapterComplete(id),
-      setChapterUncomplete: (id) => tarkovStore.setStoryChapterUncomplete(id),
-      setObjectiveComplete: (id, objectiveId) =>
-        tarkovStore.setStoryObjectiveComplete(id, objectiveId),
-      setObjectiveUncomplete: (id, objectiveId) =>
-        tarkovStore.setStoryObjectiveUncomplete(id, objectiveId),
-    });
+      chapter,
+      storyChapterCompletionState.value[chapterId] === true
+    );
   };
   const handleStoryObjectiveToggle = (chapterId: string, objectiveId: string) => {
-    if (!canEditStoryProgress()) {
-      return;
-    }
+    if (!canEditStoryProgress()) return;
     const chapter = profileChapters.value.find((value) => value.id === chapterId);
     const objective = orderedStoryObjectives(chapter?.objectives).find(
       (value) => value.id === objectiveId
     );
-    if (isAutomaticStoryObjective(objective)) return;
-    const objectiveState = storyObjectiveCompletionState.value[chapterId]?.[objectiveId] === true;
-    if (objectiveState) {
-      tarkovStore.setStoryObjectiveUncomplete(chapterId, objectiveId);
-      return;
-    }
-    const linkedIds = objective?.mutuallyExclusiveWith ?? [];
-    if (linkedIds.some((linkedId) => storyObjectiveCompletionState.value[chapterId]?.[linkedId])) {
-      return;
-    }
-    tarkovStore.setStoryObjectiveComplete(chapterId, objectiveId);
+    storyToggles.toggleObjective(chapterId, objectiveId, objective);
   };
   const totalStoryChapters = computed(() => profileChapters.value.length);
   const completedStoryChapters = computed(() => {

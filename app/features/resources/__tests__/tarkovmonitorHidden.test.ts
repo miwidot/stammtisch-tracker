@@ -7,7 +7,11 @@ import ResourcesIndexPage from '@/pages/resources/index.vue';
 import { CLIENT_DOCUMENT_ROUTES, PUBLIC_SEO_ROUTES } from '@/utils/routeSeo';
 const routeState = vi.hoisted(() => ({ slug: '' }));
 // The page reads its slug from the matched route; mounting the component directly has no match.
-mockNuxtImport('useRoute', () => () => ({ params: { slug: routeState.slug }, path: '/resources' }));
+mockNuxtImport('useRoute', () => () => ({
+  params: { slug: routeState.slug },
+  path: '/resources',
+  query: {},
+}));
 // Fork: the TarkovMonitor card and guide are hidden (see FORK.md 3.13).
 const GUIDE_PATH = '/resources/tarkovmonitor';
 describe('hidden TarkovMonitor resource', () => {

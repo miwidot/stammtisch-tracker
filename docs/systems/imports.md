@@ -2,6 +2,39 @@
 
 Part of the [systems spec](./README.md): summary, flow, files, and invariants per system.
 
+## Guided progress setup
+
+The Dashboard Getting Started card (for accounts without substantial tracked progress) and the Help
+menu link to `/setup`. Setup uses the same import controls and confirmation rules as Settings,
+reusing `DataManagementCard` with restore-only mode.
+
+Players choose between **Quick import** (starting with Tarkov.dev profile import, which detects
+the game mode from the profile URL and auto-fills level, faction, edition, prestige, and skills,
+followed by optional EFT game logs), **Set up manually / Fresh wipe** (mode selection, account-wide
+game edition, and per-mode faction, level, and PvP/PvE prestige), or **Restore a backup** (which
+jumps straight to the ready summary after restore). If Tarkov.dev is skipped on the import path,
+setup automatically falls back to the manual profile step. The browser remembers the active path,
+step, imported modes, and outcomes per account on that device. Import files, previews, and unsaved
+catch-up selections stay in memory. Setup warns before leaving the route, closing the tab, or
+reloading with an unsaved catch-up selection. After a backup restore, opening an import from the ready
+summary continues through that import's setup steps.
+
+Profile changes stay open for retry if the selected primary mode fails to load or the save is
+unconfirmed. Retrying a stale Tarkov.dev profile uses the game mode selected for the original request.
+
+Optional quick catch-up organizes manual edits into **Quests**, **Traders**, and **Hideout** tabs.
+Quest search filters to the active mode's PMC faction, supports trader filters and direct Active or
+Completed actions, and suggests explicit completion-only prerequisite chains without crossing story
+routes. Choosing a hideout station level adds missing lower tiers; setup previews enabled hideout
+prerequisites via `describeBlockedHideoutTiers` (including planned quest skill rewards and trader
+loyalty drafts), displays the exact unmet station, trader, or skill requirements, and offers a
+one-click helper to include missing prerequisite stations. Setup waits for task objectives and
+rewards before saving completed quests or hideout tiers. If a manual save fails, the player can
+retry or confirm continuing to the summary, which reports an unconfirmed cloud save when applicable.
+The ready summary shows configured progress,
+offers optional cloud sign-in for guests, and links to Dashboard, Tasks, Needed Items, and
+TarkovMonitor.
+
 ## Stash screenshot import
 
 Needed Items → Import items from a screenshot reads one PNG, JPEG, or WebP on the device. Players
@@ -15,6 +48,18 @@ reviewed requirement counts, an image fingerprint, and an idempotency key.
 worker and review/preview flow. Demo counts cannot be saved. Choosing a personal screenshot
 leaves demo mode; a late or cancelled demo download cannot replace that selection. The original
 PNG is at `public/img/demos/stash-1440p.png` and is also the offline regression fixture.
+
+### Read-only window capture
+
+**Scan stash window** opens a separate read-only review in browsers that can identify a shared window.
+Screenshot import is available regardless of window capture support.
+The player selects the Tarkov window in the browser picker. The dialog previews it locally
+without audio. **Scan current view** freezes one frame and sends it through the screenshot
+recognition worker. Players can confirm or correct detections and see the same sell advice.
+**Scan another view** clears that review and returns to the live preview using the same share.
+Stopping the share releases the capture while preserving any open review. Closing the dialog
+releases both. Window scans have no progress save step, so rescanning overlapping views
+cannot add duplicate counts.
 
 ### Read-only sell view
 
@@ -210,10 +255,13 @@ through the Nitro proxy `/api/tarkov-dev/profile`, which layers cost and abuse c
 
 ### Flow
 
-1. Client (`useTarkovDevImport.parseProfileUrl`) resolves the pasted URL to the upstream JSON URL,
-   checks the per-profile client cooldown (localStorage, default 60 min after a confirmed import,
-   `NUXT_PUBLIC_TARKOV_DEV_IMPORT_COOLDOWN_MINUTES`), obtains a Turnstile token when a sitekey is
-   configured, and calls the proxy with `retry: 0`.
+1. Client (`useTarkovDevImport.parseProfileUrl` or `parseProfileModes`) resolves the pasted URL
+   (and optional comma-separated `modes=pvp,pve,seasonal` list for the same `tarkovUid`) to the
+   upstream JSON URL(s), checks the per-profile client cooldown (localStorage, default 60 min after
+   a confirmed import, `NUXT_PUBLIC_TARKOV_DEV_IMPORT_COOLDOWN_MINUTES`), obtains a Turnstile token
+   when a sitekey is configured, and calls the proxy with `retry: 0`. Multi-mode requests share one
+   Turnstile verification and rate-limit check, returning per-mode `ok`, `stale`, `not_found`, or
+   `error` entries using the exact same per-mode cache, validation, and freshness checks.
 2. The proxy enforces, in order: a pre-verification per-IP rate limit when Turnstile is configured,
    Turnstile verification (production requires `NUXT_PUBLIC_TURNSTILE_SITE_KEY` and
    `NUXT_TURNSTILE_SECRET_KEY` to be paired; siteverify availability failures fail open), then the
@@ -231,9 +279,10 @@ through the Nitro proxy `/api/tarkov-dev/profile`, which layers cost and abuse c
    A `304` re-stamps a fresh cached entry without extending a payload that fails the freshness gate.
 4. The freshness gate rejects payloads whose `updated` field is older than
    `NUXT_TARKOV_DEV_PROFILE_MAX_UPDATED_AGE_DAYS` (default 7, `0` disables) with a structured
-   `422 profile_stale` error. Ordinary successful responses get
+   `422 profile_stale` error unless the user explicitly opts in with `?allowStale=1` after seeing
+   the stale-profile recovery prompt. Ordinary successful responses get
    `Cache-Control: private, max-age=<ttl>` so repeat clicks are served from the browser cache;
-   explicit `fresh=1` responses and all error paths stay `no-store`.
+   explicit `fresh=1`, `allowStale=1`, and all error paths stay `no-store`.
 5. The client parser surfaces `updated` as `updatedAt`; the preview UI shows the snapshot date and
    warns when it is 2+ days old. Structured error codes (`profile_stale`, `profile_not_generated`,
    `rate_limited`, `cooldown_active`, `turnstile_failed`) map to localized, actionable messages.
@@ -293,16 +342,13 @@ through the Nitro proxy `/api/tarkov-dev/profile`, which layers cost and abuse c
 EFT log import restores explicit quest notification states in PvP, PvE, and active Seasonal
 PvP. Message types 10/11/12 identify started/failed/completed tasks; rewards, backend requests,
 diagnostics, and group-member snapshots do not establish additional player progress. See
-`docs/eft-log-reference/` for the historical format inventory and latest re-audit (through observed
-build `1.2.0.0.47965`) and
 [TarkovMonitor's message type contract](https://github.com/the-hideout/TarkovMonitor/blob/master/TarkovMonitor/GameWatcher.cs).
 The importer accepts legacy/rotated notification and backend filenames, and application/output
 context, in folders, individual files, and ZIPs. Explicit `output|notifications|` and
 `output|push-notifications|` mirrors are another source of the same quest evidence; their
 application/backend source prefixes are also unwrapped for routing. Generic output chatter is
 not a notification. Dedicated and mirrored deliveries share identity/time deduplication.
-Folder files and ZIP members are read incrementally under the selection-wide
-[resource budgets](../eft-log-reference/README.md#import-resource-budgets).
+Folder files and ZIP members are read incrementally under the [selection-wide budgets](#eft-log-import-resource-budgets).
 Raw reads and decoded batches use 256 KiB buffers; compressed ZIP inflation uses 1 KiB slices.
 These buffer sizes are separate from the import budgets.
 Supported members are consumed immediately; unsupported members use a discard decoder so
@@ -341,6 +387,10 @@ Explicit failure notifications use the persistent manual-failure flag so automat
 discard them when a triggering quest is missing from the logs. Existing completed tracker tasks
 are preserved. Inferred prerequisite completions only write task IDs present in the destination
 catalog; explicit imported completion states remain authoritative. Catalogs share metadata hydration's task-qualified duplicate-objective IDs.
+Recovered quest completions contribute signed quest reputation. Inferred prerequisites use the
+dated completion that proves them as their latest possible completion time, including direct
+requirements already marked complete. The import does not persist player level or trader standing
+inferred from a quest's starting requirements.
 All destination catalogs are loaded before mutations, without changing the active metadata store.
 An explicit completion notification can also recover a catalog-missing task whose exact ID is
 configured to unlock a trader in that destination mode. This completion-only allowlist comes from
@@ -355,7 +405,7 @@ not an authenticated game-server attestation. There is no new cross-account or A
 `/api/tarkov/tasks-import` reads one English precomputed snapshot for each requested upstream mode.
 The producer combines core fields, objectives and fail conditions from one raw task set, then applies
 the private overlay once. Import never joins the independently cached UI core/objective projections.
-Snapshot validation follows the [producer contract](./overlay-and-precompute.md#key-contract). Missing provenance,
+Snapshot validation follows the [producer contract](./overlay-and-precompute.md#key-and-activation-contract). Missing provenance,
 duplicate task/objective IDs, invalid counts, wrong scope, corrupt data or a
 snapshot older than seven days rejects the preview before any progress or mode change. Failed
 refreshes retain each mode's last-good entry. Runtime use of a whole last-good snapshot does not
@@ -387,6 +437,14 @@ no recorded selection: it joins the only identified account, but stays
 separate when two or more accounts exist. Account IDs stay in memory and are shown only as a
 four-character suffix. Switching accounts resets version and data selection to that account's defaults.
 
+### EFT log import resource budgets
+
+`app/utils/eftLogImportBudget.ts` caps a selection at 1 GiB supported input, 1 GiB actual expanded bytes, 100,000 evidence items, 16 Mi UTF-16 evidence characters, 8,192 files and archive entries, and 1 Mi UTF-16 characters in aggregate names. Count ignored entries and duplicate events and mode signals before retention. For loose-file selections, finish each session before reading the next, then reclaim evidence slots by keeping only mode transitions after combining all of its log channels. Keep the original source order for review. Archive and mixed selections retain the existing shared evidence accounting because later archive entries can add context to any session. Charge expanded bytes before decoding and copy retained strings to release decoded batches.
+
+Filesystem reads and decoded batches are 256 KiB, with 1 KiB compressed inflation slices and an independent 8 Mi-character unfinished-record ceiling. Yield after expanded batches and check cancellation between slices. Ignore unsupported entries without inflating them. An exceeded budget aborts the whole selection without a partial preview or progress write. Retry with fewer sessions or only relevant files.
+
+Use privacy-normalized fixtures. Never commit raw logs. An October 2026 sample through build `1.2.0.0.47965` verified started and completed notifications, with mirrored output as a recovery source. Failure coverage comes from fixtures. No usable self-XP, prestige reset, partial handover, or hideout completion evidence was established.
+
 ### Preview selection and reset history
 
 - Users can include/exclude detected PvP, PvE, Seasonal, and unidentified-mode evidence, and
@@ -412,8 +470,8 @@ four-character suffix. Switching accounts resets version and data selection to t
   quests nor assigns the importing user's prestige. Do not infer reset boundaries from build
   versions or a profile ID changing between modes.
 
-Completed-task imports restore objectives and may infer prerequisite states, minimum level/trader
-requirements, and story gates. They do not provide exact self XP, skill snapshots, partial objective
-handovers, or hideout progress. Missing history remains missing. If combining log and profile
+Completed-task imports restore objectives and may infer prerequisite states and story gates.
+They do not provide exact self XP, skill snapshots, partial objective handovers, or hideout
+progress. Missing history remains missing. If combining log and profile
 imports, apply the selected logs first, then a refreshed matching profile to align level/skills to
 that snapshot. The profile importer derives and saves the level from cumulative profile XP.

@@ -206,7 +206,7 @@ const mountAppBar = async () => {
     },
   });
 };
-const WIDTHS = [1700, 1440, 1366, 1024, 768, 560, 375, 320];
+const WIDTHS = [1700, 1440, 1366, 1024, 768, 560, 440, 439, 375, 320];
 describe('AppBar overflow menu hidden (fork)', () => {
   beforeEach(() => {
     windowWidthRef.value = 1280;
@@ -227,11 +227,10 @@ describe('AppBar overflow menu hidden (fork)', () => {
     }
   );
   it.each(WIDTHS)(
-    'shows language, help and account directly in the bar at width %i',
+    'shows help and the account menu directly in the bar at window width %i',
     async (width) => {
-      appBarWidthRef.value = width;
+      windowWidthRef.value = width;
       const wrapper = await mountAppBar();
-      expect(wrapper.find('[data-testid="app-locale-menu"]').exists()).toBe(true);
       const help = wrapper.get('[data-testid="global-help-launcher"]');
       expect(help.attributes('data-direct')).toBe('true');
       expect(wrapper.find('button[aria-label="navigation_drawer.account_menu"]').exists()).toBe(
@@ -240,10 +239,10 @@ describe('AppBar overflow menu hidden (fork)', () => {
       wrapper.unmount();
     }
   );
-  it.each(WIDTHS)('shows the activity bell only above 560 px (width %i)', async (width) => {
-    appBarWidthRef.value = width;
+  it.each(WIDTHS)('shows the activity bell from 440 px up (window width %i)', async (width) => {
+    windowWidthRef.value = width;
     const wrapper = await mountAppBar();
-    expect(wrapper.find('button[data-icon="i-lucide-bell"]').exists()).toBe(width > 560);
+    expect(wrapper.find('button[data-icon="i-lucide-bell"]').exists()).toBe(width >= 440);
     wrapper.unmount();
   });
 });

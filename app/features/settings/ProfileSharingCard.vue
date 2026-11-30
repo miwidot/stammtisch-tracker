@@ -12,6 +12,7 @@
         <template v-if="isLoggedIn">
           <div class="space-y-4">
             <ProfileHandleSettings v-model="handle" :has-public-mode="hasPublicMode" />
+            <ProfileSupporterBadgeSettings v-if="SUPPORTER_UI_ENABLED" />
             <p class="text-surface-400 text-sm">
               {{
                 t(
@@ -109,6 +110,7 @@
   import GenericCard from '@/components/ui/GenericCard.vue';
   import LoginRequiredAlert from '@/components/ui/LoginRequiredAlert.vue';
   import ProfileHandleSettings from '@/features/settings/ProfileHandleSettings.vue';
+  import ProfileSupporterBadgeSettings from '@/features/settings/ProfileSupporterBadgeSettings.vue';
   import {
     GAME_MODE_VALUES,
     GAME_MODE_UI,
@@ -116,6 +118,7 @@
     getGameModeSeasonNumber,
     type GameMode,
   } from '@/utils/constants';
+  import { SUPPORTER_UI_ENABLED } from '@/utils/forkConfig';
   import { logger } from '@/utils/logger';
   import { profileHandlePath } from '@/utils/profileHandle';
   import {

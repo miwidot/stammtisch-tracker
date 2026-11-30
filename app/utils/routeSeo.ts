@@ -24,10 +24,12 @@ export const PUBLIC_SEO_ROUTES: string[] = [
   ...GUIDES.map((resource) => `/resources/${resource.slug}`),
 ];
 const CLIENT_PAGE_KEYS = {
+  '/resources/seasonal-modifiers': 'seasonal_modifiers',
   '/tasks/traders': 'tasks_traders',
   '/tasks/maps': 'tasks_maps',
   '/tasks/graph': 'tasks_graph',
   '/settings': 'settings',
+  '/setup': 'setup',
   '/progression': 'progression',
   '/prestige': 'prestige',
   '/preferences': 'preferences',

@@ -75,6 +75,26 @@ describe('require-auth global middleware', () => {
       expect(readyMock).not.toHaveBeenCalled();
     }
   );
+  // Fork (FORK.md 3.19): /setup and the Season 2 planner are for signed-in accounts only. They
+  // must never join the open routes, whatever upstream decides for them.
+  it.each(['/setup', '/setup/', '/resources/seasonal-modifiers'])(
+    'sends a visitor without a session from %s to /login and consults readiness first',
+    async (path) => {
+      const result = await runMiddleware(path);
+      expect(readyMock).toHaveBeenCalledOnce();
+      expect(navigateToMock).toHaveBeenCalledWith('/login');
+      expect(result).toBe('/login');
+    }
+  );
+  it.each(['/setup', '/resources/seasonal-modifiers'])(
+    'lets a signed-in account open %s',
+    async (path) => {
+      state.user.loggedIn = true;
+      const result = await runMiddleware(path);
+      expect(navigateToMock).not.toHaveBeenCalled();
+      expect(result).toBeUndefined();
+    }
+  );
   it('redirects unauthenticated users away from public profile pages', async () => {
     const result = await runMiddleware('/profile/abc/pvp');
     expect(navigateToMock).toHaveBeenCalledWith('/login');

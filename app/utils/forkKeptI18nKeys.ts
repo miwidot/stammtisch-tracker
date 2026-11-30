@@ -4,6 +4,7 @@
  * so Crowdin and upstream merges stay conflict-free; the i18n unused-key lint accepts a key
  * once any source file mentions it, so they are listed here. See FORK.md.
  *
+ * app_bar.api_tokens
  * app_bar.report_problem
  * app_bar.supporter_badge_aria
  * footer.analytics_preferences
@@ -17,7 +18,9 @@
  * footer.sections.project
  * footer.tagline
  * footer.version_release_link
+ * navigation_drawer.admin
  * navigation_drawer.resources
+ * navigation_drawer.resources_toggle
  * page.about.help.discord
  * page.about.help.github_issues
  * page.about.help.security
@@ -30,5 +33,12 @@
  * page.login.success_description
  * page.resources.suggest_cta
  * page.tasks.auto_tracking_guide
+ * setup.ready.cards.monitor_description
+ * setup.ready.cards.monitor_title
+ * setup.ready.local_device
+ * setup.ready.local_only
+ * setup.ready.sign_in_cta
+ * setup.ready.sync_description
+ * setup.ready.sync_title
  */
 export {};

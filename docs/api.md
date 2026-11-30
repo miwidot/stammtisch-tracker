@@ -21,7 +21,13 @@ whether a candidate account or private mode exists. Owners can still view their 
 
 ### Profile links
 
-Players can claim a permanent handle in **Settings → Account → Profile Sharing**.
+Players can claim or change a handle in **Settings → Account → Profile Sharing**.
+The first change is available immediately. Further changes have a 30-day cooldown.
+A rename immediately frees the old handle for others to claim. Old handle links stop
+resolving to the previous owner and may later resolve to a new owner.
+Players can also opt in to a supporter badge from **Profile Sharing**. Eligible shared profiles
+expose only the badge label as `supporterBadge` (`supporter` or `active_subscriber`).
+The badge respects each mode's sharing visibility and is hidden in Streamer Mode.
 The short `/@<handle>` link chooses public PvP, then public PvE, then the public
 active Seasonal profile. Use `/@<handle>/<mode>` to link to a specific mode.
 Existing `/profile/<uuid>/<mode>` links keep their current access rules. Claims
@@ -171,7 +177,9 @@ Fetches minimal player level data for early UI rendering.
 
 ### GET /api/tarkov/tasks-core
 
-Fetches core task data (tasks, maps, traders) without objectives or rewards.
+Fetches core task data (tasks, maps, traders) without objectives or rewards. The optional
+`maps[].bossSpawns` projection includes encounter probabilities and conditional location
+probabilities as fractions. Location positions can be empty.
 
 **Query Parameters:**
 
@@ -474,12 +482,18 @@ authentication.
 }
 ```
 
-| Field      | Type   | Required     | Description                      |
-| ---------- | ------ | ------------ | -------------------------------- |
-| `mode`     | string | Yes          | `subscription` or `payment`      |
-| `tier`     | string | Subscription | `scav`, `timmy`, or `chad`       |
-| `interval` | string | Subscription | `monthly`, `6month`, or `yearly` |
-| `amount`   | number | One-time     | USD amount (min 4, max 520)      |
+| Field               | Type   | Required     | Description                                            |
+| ------------------- | ------ | ------------ | ------------------------------------------------------ |
+| `mode`              | string | Yes          | `subscription` or `payment`                            |
+| `tier`              | string | Subscription | `scav`, `timmy`, or `chad`                             |
+| `interval`          | string | Subscription | `monthly`, `6month`, or `yearly`                       |
+| `amount`            | number | One-time     | USD amount (min 4, max 520)                            |
+| `checkoutAttemptId` | string | Optional     | Lowercase UUID v4 that identifies one checkout attempt |
+
+Retry an unresolved attempt for the same selection with the same ID for up to 24 hours. Use a new
+ID when the selection changes or after receiving a successful response. The server scopes the key
+to the authenticated user. If the billing lookup is unavailable, a keyed request returns 503
+before creating a session.
 
 **Response:**
 
@@ -496,7 +510,7 @@ authentication.
 | 409    | Manage your existing subscription in the billing portal | Active or past-due subscription exists       |
 | 500    | Stripe not configured                                   | Server missing Stripe keys                   |
 | 502    | Failed to create checkout session                       | Stripe API error                             |
-| 503    | Unable to verify existing subscription                  | Supabase billing-state lookup is unavailable |
+| 503    | Unable to verify Stripe billing state                   | Supabase billing-state lookup is unavailable |
 
 ---
 
@@ -540,6 +554,20 @@ limits, shared profile limits, Auth limits, and DB hard caps live in a separate 
 [`rate-limiting.md`](./rate-limiting.md).
 
 Progress API requests (`api.tarkovtracker.org`) are subject to tiered daily quotas keyed by user account (not per token). Daily quotas reset at 00:00 UTC and count authenticated requests admitted for processing.
+
+In **Settings → API**, open **Account activity & quota** to see the latest recorded limiter decision
+for reads and writes across the account. **Today** covers the current UTC quota window and
+**Last 24 hours** is a rolling activity view. Each token also has its own activity view. Filter by
+endpoint, client, or daily quota throttles and copy the displayed request evidence to report
+unexpected polling. A client name is self-reported. The account owner can see up to 30 days of
+history from the start of collection, including revoked tokens' requests in account activity.
+Only requests that reach the quota check can appear. Each quota snapshot comes from a recorded
+limiter decision and can be absent or stale if collection misses an event.
+
+The hourly `api-request-activity-cleanup` job permanently expires this telemetry after 30 days.
+To pause cleanup during an incident, disable that named job through an approved forward migration
+and restore the hourly schedule after recovery. Use authorized database point-in-time recovery into
+an isolated instance if investigation requires a deleted row and the backup window covers it.
 
 | Tier      | Reads/day | Writes/day |
 | --------- | --------- | ---------- |
@@ -636,7 +664,7 @@ problems keep their specific `4xx` messages in the same envelope.
 IndexedDB schema 9 stores neutral catalogs in mode scopes and strings in language
 scopes. `generateCacheKey` produces keys such as the following.
 
-- `tarkov-tasks-core-neutral-v1-regular-en`
+- `tarkov-tasks-core-neutral-v2-regular-en`
 - `tarkov-hideout-neutral-v1-pve-en`
 - `tarkov-items-lite-neutral-v1-pvp-season-en`
 - `tarkov-strings-strings-v1-de`

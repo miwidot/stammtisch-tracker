@@ -79,12 +79,23 @@ test('every ordinary CI installer is gated by the pre-install dependency policy,
   }
   const lighthouse = jobBlock(read('.github/workflows/pr-checks.yml'), 'lighthouse');
   assert.match(
-    workflowStep(lighthouse, 'Dependency Security before installation'),
-    /node scripts\/checks\/dependency-security\.mjs/
+    lighthouse,
+    /uses: \.\/\.github\/actions\/setup-project\n\s+with:\n\s+check-dependency-security: 'true'/
+  );
+  assert.equal(lighthouse.match(/uses: \.\/\.github\/actions\/setup-project/g)?.length, 1);
+  const setup = read('.github/actions/setup-project/action.yml');
+  const steps = setup.replace(/^ {4}- /gm, '      - ');
+  const dependencyGate = workflowStep(steps, 'Dependency Security before installation');
+  assert.match(dependencyGate, /^\s*if: inputs.check-dependency-security == 'true'$/m);
+  assert.match(dependencyGate, /GITHUB_TOKEN: \$\{\{ github.token \}\}/);
+  assert.match(dependencyGate, /^\s*run: node scripts\/checks\/dependency-security\.mjs$/m);
+  assert.doesNotMatch(dependencyGate, /^\s*continue-on-error:/m);
+  assert.ok(
+    setup.indexOf('Activate packageManager') <
+      setup.indexOf('Dependency Security before installation')
   );
   assert.ok(
-    lighthouse.indexOf('Dependency Security before installation') <
-      lighthouse.lastIndexOf('uses: ./.github/actions/setup-project')
+    setup.indexOf('Dependency Security before installation') < setup.indexOf('Install dependencies')
   );
 });
 test('security is a reusable workflow with only the weekly schedule as a standalone trigger', () => {
@@ -169,4 +180,19 @@ test('precompute credentials require a main-only protected environment and exact
   assert.match(run, /CLOUDFLARE_API_TOKEN: \$\{\{ secrets.CLOUDFLARE_API_TOKEN \}\}/);
   assert.match(run, /OVERLAY_TOKEN: \$\{\{ secrets.OVERLAY_TOKEN \}\}/);
   assert.doesNotMatch(run, /secrets\.[A-Z_]+ \|\|/);
+});
+test('the scheduled writer refreshes preview KV after full releases on trusted main', () => {
+  const workflow = read('.github/workflows/precompute-tarkov-data.yml');
+  const job = jobBlock(workflow, 'precompute');
+  const refresh = workflowStep(job, 'Refresh the isolated preview catalog');
+  assert.match(refresh, /if: inputs\.previewOnly \|\| \(!inputs\.lang && !inputs\.gameMode\)/);
+  assert.match(refresh, /run: pnpm run precompute:preview/);
+  assert.match(refresh, /CLOUDFLARE_API_TOKEN: \$\{\{ secrets\.CLOUDFLARE_API_TOKEN \}\}/);
+  assert.doesNotMatch(refresh, /OVERLAY_TOKEN|vars\.PREVIEW_TARKOV_DATA_KV_NAMESPACE_ID/);
+  const writer = read('scripts/precompute/refresh-preview.ts');
+  const binding = read('wrangler.toml').match(
+    /\[\[env\.preview\.kv_namespaces\]\]\r?\nbinding = "TARKOV_DATA"\r?\nid = "([0-9a-f]{32})"/
+  )?.[1];
+  assert.ok(binding);
+  assert.match(writer, new RegExp(`PREVIEW_NAMESPACE_ID = '${binding}'`));
 });

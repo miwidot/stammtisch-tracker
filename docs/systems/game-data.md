@@ -16,6 +16,26 @@ route defaults an unrecognized locale to `en`. The fork offers 2 UI locales (`de
 which map to 2 API languages. Both lists derive from `SUPPORTED_LOCALES` and
 `LOCALE_TO_API_MAPPING`.
 
+### Provisional season modifier catalog
+
+`/api/tarkov/season-preview` reads a revision-pinned standalone UNTAR Control
+catalog from the overlay repository for the Seasonal Modifiers planner. The
+artifact mirrors Tarkov.dev's `season` and `season_en` envelopes and carries
+Battlestate's provisional source link. The browser loads it from a noindex
+client-rendered document. Point suggestions only balance the published preview values.
+Guest Season 2 modifier plans are saved in the current browser. Signed-in
+plans follow the account across browsers. When the account has never saved a
+plan, the planner can copy a previous browser plan. An explicitly cleared
+account plan stays empty. The planner shows saved modifiers that are present in
+the current catalog and offers a retry if it cannot save a change.
+Empty exclusions leave compatibility unknown. The fetch uses the existing server-only,
+read-only overlay credential and rejects redirects. The isolate shares a pending read
+and retains the validated immutable catalog for reuse.
+This preview remains separate from the active-season `seasonalPerks` in
+`/api/tarkov/editions`. Preview identifiers and unconfirmed exclusions never
+flow into live season metadata. Update the overlay revision in the route when
+the official provisional values change.
+
 ### Supported languages
 
 `de` and `en`.
@@ -25,7 +45,7 @@ which map to 2 API languages. Both lists derive from `SUPPORTED_LOCALES` and
 | Endpoint                           | Scope            | Content                                                  |
 | ---------------------------------- | ---------------- | -------------------------------------------------------- |
 | `/api/tarkov/bootstrap`            | mode             | Player levels                                            |
-| `/api/tarkov/tasks-core`           | mode             | Tasks, maps, traders                                     |
+| `/api/tarkov/tasks-core`           | mode             | Tasks, maps (including boss spawns), traders             |
 | `/api/tarkov/tasks-objectives`     | mode             | Task objectives                                          |
 | `/api/tarkov/tasks-rewards`        | mode             | Task rewards                                             |
 | `/api/tarkov/hideout`              | mode             | Stations and crafts                                      |
@@ -33,6 +53,7 @@ which map to 2 API languages. Both lists derive from `SUPPORTED_LOCALES` and
 | `/api/tarkov/items`                | mode             | Full items                                               |
 | `/api/tarkov/prestige`             | mode             | Prestige levels                                          |
 | `/api/tarkov/editions`             | mode             | Editions, story chapters, seasonal perks                 |
+| `/api/tarkov/season-preview`       | provisional      | Standalone UNTAR Control modifier preview                |
 | `/api/tarkov/map-spawns`           | mode             | Map spawn points                                         |
 | `/api/tarkov/strings`              | API language     | Referenced strings for every mode, with English fallback |
 | `/api/tarkov/tasks-import`         | mode, English    | Whole validated EFT import catalog                       |
@@ -40,6 +61,9 @@ which map to 2 API languages. Both lists derive from `SUPPORTED_LOCALES` and
 | `/api/tarkov/overlay-status`       | complete release | Activated catalog manifest                               |
 | `/api/tarkov/cache-meta`           | operational      | Browser purge marker                                     |
 | `/api/tarkov/access-check`         | operational      | Browser clearance probe                                  |
+
+`/api/tarkov/cache-meta` reads the durable timestamp of the last successful game-data purge.
+During rollout, it can read the legacy audit log when the settings row is absent.
 
 The ten neutral datasets accept `gameMode`; their release keys have no language
 component. `strings?lang=` covers all modes in one response. Fresh production catalog and strings responses carry
@@ -132,7 +156,7 @@ Game data passes through four layers; each consumer should state which one it re
   Task `alternatives` is one: upstream removed the field, and
   `app/composables/useGraphBuilder.ts` derives it from completion-triggered `failConditions`
   (`app/composables/__tests__/useGraphBuilder.test.ts`). The API gateway reads tasks without this
-  derivation; see [the data decision record](../decision-tarkov-data.md) for the open target.
+  derivation. See the [roadmap](../roadmap.md#data-and-progress) for the remaining cutover.
 
 The `/api/tarkov/*` routes serve the app's game catalogs. The public progress API
 on `api.tarkovtracker.org` has a separately owned contract defined by
@@ -154,8 +178,8 @@ server-rendered consumers during the migration.
 - Requested-language values take precedence over English fallback. Missing values
   cannot enter an activated strings bundle.
 - Items-lite omits declared translations only for fields removed by its projection.
-  Retained names and properties keep their declared references. See the historical
-  [items-lite CPU measurements](../evidence/items-lite-cpu-2026-11-14.md).
+  Retained names and properties keep their declared references. Earlier projection reduces cold
+  CPU while preserving localized response bytes, URL validation, fallback and full-catalog behavior.
 - Upstream and localized overlay links pass `toTrustedGameLinkUrl` before rendering.
   Client link helpers check the same HTTPS host allowlist and use ID-derived
   tarkov.dev links when necessary.

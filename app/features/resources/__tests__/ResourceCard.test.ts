@@ -1,13 +1,15 @@
 // @vitest-environment happy-dom
 import { mount } from '@vue/test-utils';
-import { describe, expect, it, vi } from 'vitest';
+import { assert, describe, expect, it, vi } from 'vitest';
+import { createI18n } from 'vue-i18n';
 import ResourceCard from '@/features/resources/ResourceCard.vue';
-import type { Resource } from '@/features/resources/resourceData';
+import { getResourceBySlug, type Resource } from '@/features/resources/resourceData';
+import en from '@/locales/en.json';
+import { createTestLocaleMessages } from '#tests/test-helpers/i18nMessages';
+const i18n = createI18n({ legacy: false, locale: 'en', messages: createTestLocaleMessages(en) });
 vi.mock('vue-i18n', async (importOriginal) => ({
   ...(await importOriginal<typeof import('vue-i18n')>()),
-  useI18n: () => ({
-    t: (key: string, fallback: string) => fallback || key,
-  }),
+  useI18n: () => i18n.global,
 }));
 const mountCard = (resource: Resource, showCategoryBadge = false) =>
   mount(ResourceCard, {
@@ -27,18 +29,25 @@ const mountCard = (resource: Resource, showCategoryBadge = false) =>
           template:
             '<div data-testid="more-menu"><slot /><div v-for="group in items" :key="group.length"><a v-for="item in group" :key="item.label" :href="item.href || item.to">{{ item.label }}</a></div></div>',
         },
-        UIcon: true,
+        UIcon: { props: ['name'], template: '<i :data-icon="name" />' },
       },
     },
   });
 describe('ResourceCard', () => {
+  it('renders the translated internal planner action', () => {
+    const resource = getResourceBySlug('seasonal_modifiers');
+    assert(resource);
+    const wrapper = mountCard(resource);
+    const link = wrapper.get('a[href="/resources/seasonal-modifiers"]');
+    expect(link.text()).toBe('Open planner');
+  });
   it('renders a primary setup guide, one secondary link, and a more menu for extras', () => {
     const wrapper = mountCard({
       slug: 'ratscanner',
       logo: '/img/logos/ratscannerlogo.webp',
       category: 'companion_apps',
       hasGuide: true,
-      guide: { steps: 1, tips: 1, faq: 1 },
+      guide: { steps: [1], tips: 1, faq: [1] },
       primaryAction: 'guide',
       keywords: ['scanner'],
       links: [
@@ -48,7 +57,7 @@ describe('ResourceCard', () => {
       ],
     });
     expect(wrapper.get('img').attributes()).toMatchObject({
-      alt: 'ratscanner',
+      alt: 'RatScanner',
       src: '/img/logos/ratscannerlogo.webp',
     });
     expect(wrapper.text()).not.toContain('Desktop App');
@@ -64,7 +73,7 @@ describe('ResourceCard', () => {
         logo: '/img/logos/tarkovdevlogo.webp',
         category: 'data_and_apis',
         hasGuide: true,
-        guide: { steps: 1, tips: 1, faq: 1 },
+        guide: { steps: [1], tips: 1, faq: [1] },
         primaryAction: 'api',
         keywords: ['api'],
         links: [
@@ -90,7 +99,7 @@ describe('ResourceCard', () => {
         logo: '/img/logos/tarkovtrackerlogo-mini.webp',
         category: 'tarkovtracker_guides',
         hasGuide: true,
-        guide: { steps: 0, tips: 0, faq: 4 },
+        guide: { steps: [], tips: 0, faq: [1, 2, 3, 4] },
         primaryAction: 'guide',
         keywords: ['io', 'org'],
         links: [],
@@ -101,10 +110,11 @@ describe('ResourceCard', () => {
     expect(wrapper.get('a[href="/resources/tarkovtracker_org_vs_io"]').text()).toBe('Read guide');
     expect(wrapper.find('[data-testid="more-menu"]').exists()).toBe(false);
   });
-  it('renders the placeholder icon and external primary action when configured', () => {
+  it('renders a custom fallback icon and external primary action when configured', () => {
     const wrapper = mountCard({
       slug: 'cultistcircle',
       logo: null,
+      icon: 'i-mdi-circle-double',
       category: 'calculators_and_reference',
       hasGuide: false,
       primaryAction: 'website',
@@ -115,6 +125,6 @@ describe('ResourceCard', () => {
     expect(wrapper.find('a[href="/resources/cultistcircle"]').exists()).toBe(false);
     expect(wrapper.get('a[href="https://cultistcircle.com"]').text()).toBe('Open calculator');
     expect(wrapper.find('[data-testid="more-menu"]').exists()).toBe(false);
-    expect(wrapper.findComponent({ name: 'UIcon' }).exists()).toBe(true);
+    expect(wrapper.find('i[data-icon="i-mdi-circle-double"]').exists()).toBe(true);
   });
 });

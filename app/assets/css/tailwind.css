@@ -182,6 +182,12 @@ body::after {
   --color-brand-800: var(--color-primary-800);
   --color-brand-900: var(--color-primary-900);
   --color-brand-950: var(--color-primary-950);
+  /* Supporter tactical gold accent */
+  --color-supporter-300: #efc46c;
+  --color-supporter-400: #ecc16b;
+  --color-supporter-500: #e5b356;
+  --color-supporter-600: #e2b355;
+  --color-supporter-ink: #141416;
   /* Accent (gedaempftes Blaugruen) - Tarkov Stammtisch */
   --color-accent-50: hsl(200 19.2% 81.6%);
   --color-accent-100: hsl(200 19.2% 76.5%);
@@ -1227,6 +1233,8 @@ summary {
   --color-pve-200: var(--color-pve-950);
   --color-pve-300: var(--color-pve-900);
   --color-pve-400: var(--color-pve-900);
+  --color-supporter-300: var(--color-primary-800);
+  --color-supporter-500: var(--color-primary-700);
   /* Bare Nuxt UI accent aliases back `text-primary`, `bg-primary/10`, `ring-primary`, ... */
   --ui-primary: var(--color-primary-800);
   --ui-accent: var(--color-accent-800);
@@ -1239,6 +1247,9 @@ summary {
   --ui-lightkeeper: var(--color-lightkeeper-800);
   --ui-pvp: var(--color-pvp-900);
   --ui-pve: var(--color-pve-900);
+}
+::view-transition-group(root) {
+  animation-duration: 180ms;
 }
 /* Nuxt UI applies dark color-scheme to body via its pinned .dark class; restore light */
 :root[data-theme='light'] body {

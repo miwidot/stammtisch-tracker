@@ -18,6 +18,7 @@ import {
   settlePendingProgressHandoffs,
   useTarkovStore,
 } from '@/stores/useTarkov';
+import { SUPPORTER_UI_ENABLED } from '@/utils/forkConfig';
 import { logger } from '@/utils/logger';
 import { isProgressPayloadTooLarge } from '@/utils/progressPayload';
 interface AccountActivityResponse {
@@ -264,6 +265,8 @@ export function useAppInitialization() {
     (!expectedUserId || getAuthenticatedUserId() === expectedUserId) &&
     (expectedToken === undefined || expectedToken === authChangeToken);
   const loadSupporterStatusIfNeeded = async (expectedUserId?: string, expectedToken?: number) => {
+    // Fork: no supporter UI, so no supporters query and no realtime subscription (FORK.md 3.19).
+    if (!SUPPORTER_UI_ENABLED) return;
     const authenticatedUserId = getAuthenticatedUserId();
     if (!isCurrentSupporterRequest(expectedUserId, expectedToken)) return;
     if (!authenticatedUserId) return;

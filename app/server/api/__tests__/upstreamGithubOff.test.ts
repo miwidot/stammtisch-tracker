@@ -47,6 +47,7 @@ describe('upstream GitHub calls are off by default (fork)', () => {
       expect(hostFetch).not.toHaveBeenCalled();
       expect(response.error).toBeUndefined();
       expect(response.items.map((item) => item.label)).toEqual([
+        'Season-2-Planer und Einrichtung',
         'Bitte Einstellungen prüfen',
         'Stammtisch-Update',
       ]);

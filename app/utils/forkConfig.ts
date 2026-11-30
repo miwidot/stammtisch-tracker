@@ -35,3 +35,28 @@ export const STREAMER_MODE_PREFERENCE_ENABLED = false;
  * original fandom.com host. Flip back to `true` to restore upstream's behavior.
  */
 export const ANTIFANDOM_PREFERENCE_ENABLED = false;
+/**
+ * Fork decision: no supporter badges or payment UI. While `false`, the profile API never looks
+ * up a supporter badge (so no `supporterBadge` ever reaches a client, whatever a database row
+ * says), the settings "show my supporter badge" switch and the badge on the own profile are not
+ * rendered. `/supporter` and `/api/stripe/*` are 404 independently of this flag. Flip back to
+ * `true` to restore upstream's behavior (also apply migration 20261123095052's consumers).
+ */
+export const SUPPORTER_UI_ENABLED = false;
+/**
+ * Fork decision: no per-token API request activity panel. While `false`, the activity buttons
+ * and panels in the API token cards are not rendered and `useApiTokenActivity` never calls the
+ * activity RPC (that RPC and its collector table come from migration 20261121121946, which this
+ * fork does not apply, see RUNBOOK 7d). Flip back to `true` only
+ * together with applying that migration.
+ */
+export const API_ACTIVITY_ENABLED = false;
+/**
+ * Fork decision: a claimed profile handle cannot be changed (owner has not decided yet).
+ * While `false`, `useOwnProfileHandle().save` refuses to rename without any request, the
+ * settings "change" button is not rendered, and the fork migration
+ * `20261130090000_fork_disable_profile_handle_renames.sql` removes the UPDATE grant and policy
+ * that upstream's `20261121122524` adds. Claiming a first handle is unaffected. Flip back to
+ * `true` only after dropping that fork migration's effect (re-grant + policy).
+ */
+export const PROFILE_HANDLE_RENAME_ENABLED = false;

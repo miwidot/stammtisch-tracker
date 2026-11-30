@@ -39,7 +39,12 @@
               @copy-link="copyTaskLink"
             >
               <template #alternatives>
-                <TaskCardAlternatives :task-id="task.id" />
+                <TaskCardAlternatives
+                  :task-id="task.id"
+                  :previous-tasks="linkedPreviousTasks"
+                  :next-tasks="childTasks"
+                  :impact-count="impactCount"
+                />
               </template>
               <template #actions>
                 <TaskCardActions
@@ -78,7 +83,8 @@
         </div>
         <!-- Extra Info Strips (padded area) -->
         <TaskRequirementChips
-          v-if="isLocked"
+          v-if="showCompactRequirements"
+          v-model:expanded="showAllCompactRequirements"
           :rows="blockingRequirements"
           @show-pool="showRequirementPool"
         />
@@ -177,7 +183,8 @@
         >
           <TaskRequirementSummary
             :id="task.id"
-            :rows="requirementSummary"
+            v-model:expanded="requirementsExpanded"
+            :rows="expandedRequirements"
             :requested-pool="requestedPool"
           >
             <template #actions>
@@ -264,11 +271,7 @@
         :trader-unlock-reward="traderUnlockReward"
         :item-rewards="itemRewards"
         :offer-unlock-rewards="offerUnlockRewards"
-        :parent-tasks="parentTasks"
-        :child-tasks="childTasks"
         :experience="task.experience"
-        :unlocks-next-count="unlocksNextCount"
-        :impact-count="impactCount"
         @item-context-menu="openItemContextMenu"
       />
     </template>
@@ -354,6 +357,7 @@
   import { formatExpectedStatuses } from '@/features/tasks/requirement-format';
   import { impactEligibleTaskIdsKey } from '@/features/tasks/task-context';
   import {
+    COMPACT_REQUIREMENT_LIMIT,
     getRequiredTaskStatuses,
     type RequirementExpectedStatus,
   } from '@/features/tasks/task-requirement-helpers';
@@ -382,7 +386,9 @@
   import { isAvailabilityConfirmed } from '@/utils/taskAvailabilityConfirmation';
   import { countIncompleteSuccessors, resolveImpactTeamIds } from '@/utils/taskImpact';
   import { otherRequirementsSignature } from '@/utils/taskOtherRequirements';
+  import { hasCompletionStatus } from '@/utils/taskStatus';
   import { buildTaskTypeFilterOptions, filterTasksByTypeSettings } from '@/utils/taskTypeFilters';
+  import type { TaskRequirementRow } from '@/features/tasks/composables/useTaskRequirements';
   import type { ActionButtonState } from '@/features/tasks/types';
   import type { GameEdition, Task } from '@/types/tarkov';
   type ContextMenuRef = { open: (event: MouseEvent) => void };
@@ -504,11 +510,6 @@
     () => props.task,
     (payload) => emit('on-task-action', payload)
   );
-  // Helper for status array checks
-  const hasStatus = (status: string[] | undefined, statuses: string[]) => {
-    const normalized = (status ?? []).map((entry) => entry.toLowerCase());
-    return statuses.some((value) => normalized.includes(value));
-  };
   const getStatusSourceTooltipText = (source: FailureSource): string => {
     const status = formatExpectedStatuses(t, source.triggerStatuses);
     if (isFailed.value) {
@@ -528,9 +529,22 @@
     const taskFaction = props.task.factionName;
     return taskFaction === 'Any' || taskFaction === tarkovStore.getPMCFaction();
   });
-  const { blocking: blockingRequirements, summary: requirementSummary } = useTaskRequirements(
-    () => props.task
-  );
+  const {
+    blocking: rawBlockingRequirements,
+    summary: requirementSummary,
+    groupTraderRows,
+  } = useTaskRequirements(() => props.task);
+  const blockingRequirements = computed(() => groupTraderRows(rawBlockingRequirements.value));
+  const requirementKey = (row: TaskRequirementRow) => JSON.stringify([row.kind, row.to, row.label]);
+  const expandedRequirements = computed(() => {
+    const summary = requirementSummary.value;
+    if (!isLocked.value) return groupTraderRows(summary);
+    const summaryKeys = new Set(summary.map(requirementKey));
+    return groupTraderRows([
+      ...summary,
+      ...rawBlockingRequirements.value.filter((row) => !summaryKeys.has(requirementKey(row))),
+    ]);
+  });
   const locationTooltip = computed(() => {
     if (isGlobalTask.value) {
       return t('page.tasks.questcard.global_task_tooltip');
@@ -621,9 +635,7 @@
     if (!isFailed.value) return [];
     const sources = new Map<string, FailureSource>();
     (props.task.failConditions ?? [])
-      .filter(
-        (objective) => objective?.task?.id && hasStatus(objective.status, ['complete', 'completed'])
-      )
+      .filter((objective) => objective?.task?.id && hasCompletionStatus(objective.status))
       .filter((objective) => isTaskSuccessful(objective.task!.id))
       .forEach((objective) => {
         const id = objective.task!.id;
@@ -696,7 +708,6 @@
       .map((id) => metadataStore.getTaskById(id))
       .filter((task): task is Task => task !== undefined);
   });
-  const unlocksNextCount = computed(() => childTasks.value.length);
   const impactCount = computed(() => lockedBehind.value);
   const traderStandingRewards = computed(() => props.task.finishRewards?.traderStanding ?? []);
   const skillRewards = computed(() => props.task.finishRewards?.skillLevelReward ?? []);
@@ -733,6 +744,26 @@
     collapseByDefault: () => preferencesStore.getTaskCollapseDefault,
     hideTaskRewards: () => preferencesStore.getHideTaskRewards,
     routeTaskId: () => getQueryString(route.query.task),
+  });
+  const showCompactRequirements = computed(() => isLocked.value && !taskExpanded.value);
+  const showAllCompactRequirements = ref(false);
+  watch(showCompactRequirements, (show) => {
+    if (!show) showAllCompactRequirements.value = false;
+  });
+  const compactRequirements = computed(() => {
+    if (!showCompactRequirements.value) return [];
+    return showAllCompactRequirements.value
+      ? blockingRequirements.value
+      : blockingRequirements.value.slice(0, COMPACT_REQUIREMENT_LIMIT);
+  });
+  const requirementsExpanded = ref(false);
+  const shownRequirements = computed(() => {
+    if (!taskExpanded.value) return compactRequirements.value;
+    return requirementsExpanded.value ? expandedRequirements.value : [];
+  });
+  const linkedPreviousTasks = computed(() => {
+    const shownLinks = new Set(shownRequirements.value.map((row) => row.to));
+    return parentTasks.value.filter((task) => !shownLinks.has(`/tasks?task=${task.id}`));
   });
   const selectedMapIds = computed(() => {
     return resolveSelectedMapIds(
@@ -831,7 +862,7 @@
     return isAvailabilityConfirmed(
       progress.taskAvailability?.[props.task.id],
       progress.taskCompletions?.[props.task.id],
-      otherRequirementsSignature(props.task)
+      otherRequirementsSignature(props.task, progress.taskCompletions)
     );
   });
   const openTaskContextMenu = (event: MouseEvent) => {

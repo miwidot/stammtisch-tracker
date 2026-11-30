@@ -235,7 +235,7 @@ describe('AppBar theme toggle disabled (fork: light theme unreachable)', () => {
     }
   );
   it('still offers help in More when the bar is too narrow for it', async () => {
-    appBarWidthRef.value = 311;
+    windowWidthRef.value = 320;
     const wrapper = await mountAppBar();
     expect(wrapper.find('[data-menu-item="app_bar.help_community_aria"]').exists()).toBe(true);
     wrapper.unmount();

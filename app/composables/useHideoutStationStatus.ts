@@ -62,7 +62,12 @@ export const useHideoutStationStatus = (): UseHideoutStationStatusReturn => {
       });
       return true;
     }
-    const currentLevel = tarkovStore.getTraderLevel(requirement.trader.id);
+    const standing = tarkovStore.getCurrentProgressData().traders[requirement.trader.id] ?? {
+      level: 1,
+      reputation: 0,
+    };
+    const currentLevel =
+      requirement.requirementType === 'reputation' ? standing.reputation : standing.level;
     return compareRequirement(currentLevel, requirement.compareMethod ?? '>=', requirement.value);
   };
   const arePrereqsMet = (nextLevel: HideoutLevel | null): boolean => {

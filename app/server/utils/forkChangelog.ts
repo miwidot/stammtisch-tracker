@@ -14,6 +14,24 @@ interface ForkChangelogEntry {
 }
 export const FORK_CHANGELOG_ENTRIES: readonly ForkChangelogEntry[] = [
   {
+    date: '2026-11-30',
+    label: { de: 'Season-2-Planer und Einrichtung', en: 'Season 2 planner and setup' },
+    bullets: {
+      de: [
+        'Hinzugefügt: Der Season-2-Planer (UNTAR Control) ist in der linken Leiste. Die Werte sind vorläufig und können sich ändern; Beginn und Ende der Season sind noch unbekannt. Deine Auswahl wird in deinem Konto gespeichert',
+        'Hinzugefügt: Eine Einrichtung für neue Konten: Tarkov.dev-Profil und EFT-Logs importieren oder Level, Fraktion und Edition direkt einstellen. Sie erscheint auf dem Dashboard, solange noch kein Fortschritt gespeichert ist',
+        'Hinzugefügt: Hideout-Karte, Boss-Spawns auf den Karten, Händler-Reputation aus Quest-Belohnungen und eine übersichtlichere Skill-Verwaltung',
+        'Aktualisiert auf die neueste TarkovTracker-Version (1.91)',
+      ],
+      en: [
+        'Added: the Season 2 planner (UNTAR Control) is in the left sidebar. The values are provisional and may change; the start and end of the season are not known yet. Your picks are saved to your account',
+        'Added: a setup for new accounts: import your Tarkov.dev profile and EFT logs, or set level, faction and edition directly. It shows on the dashboard until some progress is saved',
+        'Added: a hideout map, boss spawns on the maps, trader reputation from quest rewards and a clearer skill manager',
+        'Updated to the latest TarkovTracker version (1.91)',
+      ],
+    },
+  },
+  {
     date: '2026-11-22',
     label: { de: 'Bitte Einstellungen prüfen', en: 'Please check your settings' },
     bullets: {

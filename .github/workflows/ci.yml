@@ -87,6 +87,12 @@ jobs:
             args+=(--full)
           fi
           node scripts/ci/validate-changes.mjs "${args[@]}"
+      - name: Observe Supabase DB selection
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        env:
+          VALIDATION_PLAN: ${{ steps.plan.outputs.plan }}
+        run: node scripts/ci/supabase-shadow.mjs
   fallow:
     needs: changes
     if: needs.changes.outputs.full == 'true'
@@ -131,6 +137,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-project
+        with:
+          prepare-nuxt: 'false'
       - name: Lint
         if: needs.changes.outputs.tooling == 'true'
         run: pnpm run lint
@@ -195,6 +203,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-project
+        with:
+          prepare-nuxt: 'false'
       - name: Type check
         run: pnpm run typecheck
   test:
@@ -220,17 +230,6 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
       - uses: ./.github/actions/setup-project
-      - name: Setup Deno
-        if: matrix.shard == 1
-        uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
-        with:
-          deno-version: v2.9.4
-      - name: Run Deno tests
-        if: matrix.shard == 1
-        run: pnpm run test:deno
-      - name: Verify private diagnostic collector in workerd
-        if: matrix.shard == 1
-        run: pnpm run test:progress-diagnostics
       - name: Run shard ${{ matrix.shard }}/${{ matrix.total }}
         run: pnpm exec vitest run --coverage --shard="$VITEST_SHARD"
       - name: Upload blob report
@@ -280,56 +279,6 @@ jobs:
           merge-multiple: true
       - name: Merge shards and enforce thresholds
         run: pnpm exec vitest run --merge-reports --coverage
-      - name: Upload merged coverage
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: coverage-final
-          path: coverage/coverage-final.json
-          if-no-files-found: error
-          retention-days: 30
-  metrics:
-    name: Codebase metrics
-    needs: coverage
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    continue-on-error: true
-    permissions:
-      actions: read
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: ./.github/actions/setup-project
-      - name: Download merged head coverage
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: coverage-final
-          path: coverage
-      - name: Download coverage for the exact comparison base
-        id: base-coverage
-        env:
-          GH_TOKEN: ${{ github.token }}
-          BASE_REF: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before || 'HEAD^' }}
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-        run: |
-          base=$(git merge-base HEAD "$BASE_REF")
-          run=$(gh run list --workflow ci.yml --branch "$DEFAULT_BRANCH" --event push --commit "$base" \
-            --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
-          test -n "$run" || { echo "No successful default-branch CI run for $base"; exit 1; }
-          gh run download "$run" --name coverage-final --dir "$RUNNER_TEMP/base-coverage"
-          echo "base=$base" >> "$GITHUB_OUTPUT"
-      - name: Compare measured codebase metrics
-        timeout-minutes: 4
-        env:
-          METRICS_BASE: ${{ steps.base-coverage.outputs.base }}
-        run: |
-          pnpm run metrics --base "$METRICS_BASE" --base-coverage "$RUNNER_TEMP/base-coverage/coverage-final.json" \
-            --coverage coverage/coverage-final.json --summary "$GITHUB_STEP_SUMMARY"
-      - name: Report unavailable comparison
-        if: failure()
-        run: echo 'Measured codebase comparison unavailable. See the base coverage and metrics steps.' >> "$GITHUB_STEP_SUMMARY"
   validate:
     needs: changes
     # Translation-only pull requests keep the reduced test selection but still build a preview.
@@ -406,6 +355,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-project
+        with:
+          prepare-nuxt: 'false'
       - name: Validate Supabase migrations
         run: node scripts/checks/check-supabase-ci.mjs
   systems-drift:
@@ -437,6 +388,15 @@ jobs:
         run: pnpm run check:progress-contracts
       - name: Check versioned API and frontend parity in every mode
         run: pnpm run verify:api-parity
+      # Kept off the Vitest shards so shard 1 carries no extra work.
+      - name: Setup Deno
+        uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+        with:
+          deno-version: v2.9.4
+      - name: Run Deno tests
+        run: pnpm run test:deno
+      - name: Verify private diagnostic collector in workerd
+        run: pnpm run test:progress-diagnostics
   # Dependency audit, Gitleaks, and CodeQL run for every CI event and gate `CI Result`. The reusable
   # workflow's scanner errors, cancellations, or missing jobs surface as a non-success result here.
   security:

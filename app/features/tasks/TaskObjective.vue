@@ -44,6 +44,7 @@
           v-if="objectiveRequiredKeys.length"
           variant="keys"
           :required-keys="objectiveRequiredKeys"
+          :paused="objectiveItemDisplayProps.paused"
         />
         <div
           v-if="objectiveItemDisplayProps.acceptedItems.length"
@@ -53,9 +54,11 @@
           <ObjectiveItemDisplay v-bind="objectiveItemDisplayProps" />
         </div>
         <ObjectiveRequiredItems
-          v-if="objectiveEquipment.length"
+          v-if="hasObjectiveEquipment"
           variant="equipment"
-          :equipment="objectiveEquipment"
+          :equipment="objectiveEquipment.equipment"
+          :accepted-equipment="objectiveEquipment.choices"
+          :paused="objectiveItemDisplayProps.paused"
         />
         <AppTooltip v-if="showTeamNeeds" :text="userNeedsTitle">
           <div class="text-surface-500 mt-1 inline-flex items-center gap-1 text-[11px]">
@@ -125,7 +128,7 @@
     trackTaskProgressInteractionKey,
   } from '@/features/tasks/task-context';
   import { OBJECTIVE_ICON_MAP } from '@/features/tasks/task-objective-constants';
-  import { getObjectiveEquipmentItems } from '@/features/tasks/task-objective-equipment';
+  import { getTaskEquipmentDisplay } from '@/features/tasks/task-objective-equipment';
   import { objectiveHasMapLocation } from '@/features/tasks/task-objective-helpers';
   import { useMetadataStore } from '@/stores/useMetadata';
   import { usePreferencesStore } from '@/stores/usePreferences';
@@ -133,7 +136,7 @@
   import { useSystemStoreWithSupabase } from '@/stores/useSystemStore';
   import { useTarkovStore } from '@/stores/useTarkov';
   import { GAME_MODES } from '@/utils/constants';
-  import { objectiveEquipmentItems } from '@/utils/objectiveEquipment';
+  import { distinctObjectiveItems, objectiveEquipmentItems } from '@/utils/objectiveEquipment';
   import type { TarkovItem, TaskObjective } from '@/types/tarkov';
   const FALLBACK_IS_MAP_VIEW_REF = ref(false);
   const { t } = useI18n({ useScope: 'global' });
@@ -192,29 +195,51 @@
     if (type !== 'shoot' || !Array.isArray(usingWeapon) || usingWeapon.some(Array.isArray)) {
       return [];
     }
-    const seen = new Set<string>();
-    return objectiveEquipmentItems(usingWeapon).filter((weapon) => {
-      if (!weapon?.id || seen.has(weapon.id)) return false;
-      seen.add(weapon.id);
-      return true;
-    });
+    return distinctObjectiveItems(objectiveEquipmentItems(usingWeapon));
   });
-  const hasWeaponAlternatives = computed(() => weaponAlternatives.value.length > 1);
+  const sellItems = computed(() => {
+    const { item, items } = currentObjective.value;
+    const accepted = distinctObjectiveItems(items?.length ? items : [item]);
+    return { field: undefined, items: accepted, primary: item ?? accepted[0] };
+  });
+  const getItemAlternatives = (field: 'useAny' | 'items') => {
+    const items = distinctObjectiveItems(currentObjective.value[field] ?? []);
+    return items.length > 1 ? { field, items, primary: items[0] } : undefined;
+  };
+  const useItemAlternatives = computed(() =>
+    currentObjective.value.type === 'useItem' ? getItemAlternatives('useAny') : undefined
+  );
+  const groupedItems = computed(() => {
+    if (currentObjective.value.type === 'sellItem') return sellItems.value;
+    if (weaponAlternatives.value.length > 1) {
+      const items = weaponAlternatives.value;
+      return { field: 'usingWeapon' as const, items, primary: items[0] };
+    }
+    return useItemAlternatives.value ?? getItemAlternatives('items');
+  });
+  const withoutGroupedItems = (
+    objective: TaskObjective,
+    field: 'items' | 'useAny' | 'usingWeapon',
+    alternatives: TarkovItem[]
+  ) => {
+    const remaining = { ...objective, [field]: undefined };
+    if (field === 'useAny') {
+      const acceptedIds = new Set(alternatives.map((item) => item.id));
+      remaining.items = remaining.items?.filter((item) => !acceptedIds.has(item?.id));
+    }
+    return remaining;
+  };
   const objectiveEquipment = computed(() => {
     const objective = currentObjective.value;
-    if (objective.type === 'sellItem') return [];
-    return getObjectiveEquipmentItems(
-      hasWeaponAlternatives.value ? { ...objective, usingWeapon: undefined } : objective
+    if (objective.type === 'sellItem') return { equipment: [], choices: [] };
+    const group = groupedItems.value;
+    return getTaskEquipmentDisplay(
+      group?.field ? withoutGroupedItems(objective, group.field, group.items) : objective
     );
   });
-  const objectiveSellItems = computed(() => {
-    const objective = currentObjective.value;
-    if (objective.type !== 'sellItem') return [];
-    const items = objective.items?.length ? objective.items : [objective.item];
-    return items.filter((item): item is TarkovItem => Boolean(item?.id));
-  });
-  const objectiveSellPrimaryItem = computed(
-    () => currentObjective.value.item ?? objectiveSellItems.value[0]
+  const hasObjectiveEquipment = computed(
+    () =>
+      objectiveEquipment.value.equipment.length > 0 || objectiveEquipment.value.choices.length > 0
   );
   const parentTaskId = computed(() => {
     return fullObjective.value?.taskId ?? props.objective.taskId;
@@ -233,12 +258,8 @@
     return isParentTaskComplete.value || isParentTaskFailed.value;
   });
   const objectiveItemDisplayProps = computed(() => ({
-    primaryItem: hasWeaponAlternatives.value
-      ? weaponAlternatives.value[0]
-      : objectiveSellPrimaryItem.value,
-    acceptedItems: hasWeaponAlternatives.value
-      ? weaponAlternatives.value
-      : objectiveSellItems.value,
+    primaryItem: groupedItems.value?.primary,
+    acceptedItems: groupedItems.value?.items ?? [],
     fallbackName: props.objective.description ?? '',
     paused: isParentTaskLocked.value || isComplete.value,
   }));

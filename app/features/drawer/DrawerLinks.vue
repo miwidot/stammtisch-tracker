@@ -2,54 +2,21 @@
   <div>
     <ul class="flex flex-col gap-0.5 px-1">
       <DrawerItem
-        icon-src="/img/sidebar/dashboard.svg"
-        locale-key="common.dashboard"
-        to="/"
+        v-for="item in primaryLinks"
+        :key="item.to"
+        :icon="item.icon"
+        :icon-src="item.iconSrc"
+        :locale-key="item.localeKey"
+        :to="item.to"
+        :badge="item.badge"
         :is-collapsed="props.isCollapsed"
-      ></DrawerItem>
-      <DrawerItem
-        icon-src="/img/sidebar/storyline.svg"
-        locale-key="common.storyline"
-        to="/storyline"
-        :is-collapsed="props.isCollapsed"
-        :badge="t('page.storyline.wip_badge')"
-      ></DrawerItem>
-      <DrawerItem
-        icon-src="/img/sidebar/tasks.svg"
-        locale-key="common.tasks"
-        to="/tasks"
-        :is-collapsed="props.isCollapsed"
-      ></DrawerItem>
-      <DrawerItem
-        icon-src="/img/sidebar/stash.png"
-        locale-key="common.needed_items"
-        to="/needed-items"
-        :is-collapsed="props.isCollapsed"
-      ></DrawerItem>
-      <DrawerItem
-        icon-src="/img/sidebar/hideout.webp"
-        locale-key="common.hideout"
-        to="/hideout"
-        :is-collapsed="props.isCollapsed"
-      ></DrawerItem>
-      <DrawerItem
-        icon-src="/img/sidebar/team.svg"
-        locale-key="common.team"
-        to="/team"
-        :is-collapsed="props.isCollapsed"
-      ></DrawerItem>
-      <DrawerItem
-        icon="i-mdi-trophy"
-        locale-key="common.kappa_lightkeeper"
-        to="/kappa"
-        :is-collapsed="props.isCollapsed"
-      ></DrawerItem>
+      />
     </ul>
     <div class="bg-divider mx-3 my-2 h-px" aria-hidden="true"></div>
     <ul class="flex flex-col gap-0.5 px-1 pb-2">
-      <!-- Fork: no Resources entry (the page stays in the repo, see FORK.md) -->
+      <!-- Fork: no Resources entry and no Admin entry (the pages stay in the repo, see FORK.md) -->
       <DrawerItem
-        icon="i-mdi-cog-outline"
+        icon="i-mdi-cog"
         locale-key="common.settings"
         to="/settings"
         :is-collapsed="props.isCollapsed"
@@ -66,4 +33,32 @@
     },
   });
   const { t } = useI18n({ useScope: 'global' });
+  type PrimaryLink = {
+    icon?: string;
+    iconSrc?: string;
+    localeKey: string;
+    to: string;
+    badge?: string;
+  };
+  const primaryLinks = computed<PrimaryLink[]>(() => [
+    { iconSrc: '/img/sidebar/dashboard.svg', localeKey: 'common.dashboard', to: '/' },
+    {
+      iconSrc: '/img/sidebar/storyline.svg',
+      localeKey: 'common.storyline',
+      to: '/storyline',
+      badge: t('page.storyline.wip_badge'),
+    },
+    { iconSrc: '/img/sidebar/tasks.svg', localeKey: 'common.tasks', to: '/tasks' },
+    { iconSrc: '/img/sidebar/stash.png', localeKey: 'common.needed_items', to: '/needed-items' },
+    { iconSrc: '/img/sidebar/hideout.webp', localeKey: 'common.hideout', to: '/hideout' },
+    { iconSrc: '/img/sidebar/team.svg', localeKey: 'common.team', to: '/team' },
+    { icon: 'i-mdi-trophy', localeKey: 'common.kappa_lightkeeper', to: '/kappa' },
+    // Fork: the Season 2 planner is the only resources page we link to directly, since the
+    // Resources entry itself is hidden. Its data comes from our own catalog (FORK.md 3.18).
+    {
+      icon: 'i-mdi-calendar-star',
+      localeKey: 'page.seasonal_modifiers.title',
+      to: '/resources/seasonal-modifiers',
+    },
+  ]);
 </script>

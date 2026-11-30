@@ -367,17 +367,19 @@ Praktisch unkritisch: es sind ein paar Bytes pro entfallener Quest. Falls es je 
 
 ---
 
-## 7c. ÜBERGABE — Stand 2026-11-22
+## 7c. ÜBERGABE — Stand 2026-11-22 (Betriebsstand 2026-11-30 geprüft)
 
+> **Stand 2026-11-30 (geprüft):** stammdev **und** stammlive laufen beide auf App-Commit `ff2cf93b` (Branch `sync/full-2026-11-21`). Die Angaben unten zu "live läuft den alten Code" (Stand 2026-09-24) und die Liste "Produktivgang" beschreiben den ersten Livegang und sind überholt; der nächste Schritt ist der Sync in §7d (Branch `sync/full-2026-11-30`, lokal vorbereitet, nicht gepusht).
+>
 > Wer hier neu einsteigt: **dieser Abschnitt zuerst.** Er beschreibt, wie der Tracker heute betrieben wird. Was vom Upstream abweicht und warum, steht in [FORK.md](./FORK.md) (am 2026-11-21 gegen den Code neu geschrieben, Commit `e6b06487`); das wird hier nicht wiederholt. Die Abschnitte 3 bis 5 sind der Aufbau von 2026-08 und werden dort, wo sie sich mit diesem Abschnitt widersprechen, hier übersteuert.
 
 ### Überblick
 
-| Repo                                                                      | Zweck                                                                  |
-| ------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| `miwidot/stammtisch-tracker` (privat, dieses Repo, `FORK.md`)             | die Tracker-App, Branch `sync/full-2026-11-21` (Upstream nach v1.90.0) |
-| `miwidot/stammtisch-tracker-overlay` (privat, eigenes `FORK.md`)          | das **Daten-Overlay** plus der Katalog-Erzeuger (Produzent)            |
-| `MiwiDots/TarkovTrackerNuxt`, `MiwiDots/tarkov-data-overlay` (öffentlich) | nur Spiegel für Pull Requests an Upstream, nie als Betriebsquelle      |
+| Repo                                                                      | Zweck                                                                                                                                           |
+| ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `miwidot/stammtisch-tracker` (privat, dieses Repo, `FORK.md`)             | die Tracker-App; in Betrieb ist `ff2cf93b` (Branch `sync/full-2026-11-21`, Upstream nach v1.90.0), vorbereitet ist `sync/full-2026-11-30` (§7d) |
+| `miwidot/stammtisch-tracker-overlay` (privat, eigenes `FORK.md`)          | das **Daten-Overlay** plus der Katalog-Erzeuger (Produzent)                                                                                     |
+| `MiwiDots/TarkovTrackerNuxt`, `MiwiDots/tarkov-data-overlay` (öffentlich) | nur Spiegel für Pull Requests an Upstream, nie als Betriebsquelle                                                                               |
 
 **„Overlay" heißt hier das Daten-Overlay**: JSON mit Korrekturen an den Quest-/Item-Daten von tarkov.dev. Nicht das Theme des Trackers und nicht die OBS-Overlays der Hauptseite (siehe §2).
 
@@ -387,7 +389,7 @@ Der Tracker läuft in **zwei getrennten Umgebungen**:
 | ----------- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------ |
 | Host        | `trackerdev.tarkov-stammtisch.de`                                                    | `tracker.tarkov-stammtisch.de`                                                             |
 | App-Prozess | `setsid nohup ~/tracker-build-proto/start-proto.sh`, **nicht pm2**, `127.0.0.1:3101` | pm2 `quest-tracker`, Skript `~/tracker/start-tracker.sh`, Env `live.env`, `127.0.0.1:3101` |
-| Checkout    | `~/tracker-build-proto/TarkovTracker-sync-20261121`                                  | `~/tracker/TarkovTracker` (`main`, Stand 2026-09-24, **noch alter Code**)                  |
+| Checkout    | `~/tracker-build-proto/TarkovTracker-sync-20261121` (`ff2cf93b`)                     | `~/tracker/TarkovTracker` (läuft `ff2cf93b`, geprüft 2026-11-30)                           |
 | Env-Datei   | `~/tracker-build-proto/proto.env`                                                    | `~/tracker/live.env`                                                                       |
 | Supabase    | Docker-Compose-Projekt `supaproto`, Gateway `127.0.0.1:8200`                         | eigener Stack `supalive`, Gateway `127.0.0.1:8200`                                         |
 
@@ -482,9 +484,9 @@ Bekannter Lärm: `account-deletion-retry` schlägt täglich fehl (`storage.objec
 
 **Entschieden, kein offener Punkt:** Cloudflares Web-Analytics-Beacon bleibt an. Es ist unser eigener Cloudflare-Account, die Daten gehen an niemand Fremdes, und die Minimal-CSP blockiert das Skript im Browser ohnehin. Daher nicht in der Prüfliste.
 
-### Produktivgang (stammlive)
+### Produktivgang (stammlive) — erster Livegang, erledigt
 
-Stand der Untersuchung (nur lesend): live läuft der **alte** Tracker (80 Nutzer), das Schema ist hinter dem Code. Reihenfolge:
+> Historisch: der Livegang auf `ff2cf93b` ist erfolgt (2026-11-30 geprüft). Die Liste bleibt als Vorlage für künftige Promotionen; für den nächsten Schritt gilt §7d. Ursprünglicher Text: live lief der **alte** Tracker (80 Nutzer), das Schema war hinter dem Code. Reihenfolge:
 
 1. **Backup anlegen.** Auf stammlive existiert noch **kein** Supabase-Backup (das tägliche Skript sichert nur MySQL). Ohne verifiziertes, auf den Mac kopiertes Backup nichts weiter.
 2. **Hauptseite zuerst:** PR dev→main mit dem State-Nonce-Login muss live sein, bevor der Tracker umgestellt wird, sonst wird jeder Login abgelehnt (FORK.md §3.1). Merge nur nach ausdrücklicher Freigabe, danach Deploy.
@@ -530,6 +532,63 @@ npx vitest run             # u.a. Dubletten-Wächter und die Korrektur-Kopplung
 Der Übersetzungsstand ändert sich laufend; aktuelle Zahlen liefert `status:locale de`, nicht dieses Dokument.
 
 ---
+
+## 7d. Upstream-Sync 2026-11-30 und Season-2-Planer (lokal vorbereitet, nichts gepusht)
+
+**Stand:** App-Branch `sync/full-2026-11-30` (Basis `ff2cf93b`, Merge von Upstream `c5d1a9fb`, v1.91, 62 Commits), Overlay-Branch `feat/season-preview-catalog` (Basis `b9acf5f5`). Beides liegt nur lokal; **der Besitzer prüft, bevor irgendetwas gepusht, gemergt oder deployt wird.** Konflikte, Schalter und Prüfzahlen: FORK.md (Abschnitt 3.18 bis 3.21) und der Merge-Commit.
+
+### Ein Release, eine Reihenfolge
+
+Sync und Planer gehen **zusammen** raus. Damit der Planer beim ersten Start der neuen App funktioniert:
+
+1. **Overlay zuerst** (für die alte App folgenlos): `feat/season-preview-catalog` im Overlay-Repo nach `main`, auf dem Server `git pull` im Overlay-Checkout (vorher `git checkout -- dist/`, siehe oben), dann **einen** Produzentenlauf (`cron-run.sh run` oder `npm run build:catalogs`). Prüfen: `producer-manifest.json` des neuen Release enthält `seasonPreview`, und die Datei `season-preview-untar-control` liegt im Release. Die alte App ignoriert die zusätzliche Datei.
+2. **Pin nur bei Bedarf bewegen.** Die Vorschau läuft nicht durch den Tracker-Produzenten, der Pin `tracker.lock.json` bleibt, solange die Allow-List der App für das Neutral-Overlay keine neuen Felder braucht (Warnung in 7c). Ändert sich der Pin, gilt die Reihenfolge aus 7c: erst App-Commit pushen, dann Pin im Overlay.
+3. **Datenbank sichern, Migrationen nach der Liste unten** auf stammdev, dann (nach einigen Tagen Laufzeit, Entscheidung offen) auf stammlive.
+4. **App:** Checkout `sync/full-2026-11-30`, `pnpm install --frozen-lockfile`, Build (7c), Neustart. Danach FORK.md §8 und die Prüfpunkte unten.
+5. Rückweg: `current` zeigt weiter auf ein Release; die alte App läuft auf dem migrierten Schema (alle hier angewendeten Migrationen sind additiv). Rückbau der App ist ein Checkout von `ff2cf93b` plus Neustart.
+
+**Bedingung für die Quelle des Planers:** Die App liest die Vorschau aus dem eigenen Katalog (`TARKOV_DATA_DIR/current`), solange Upstreams Quelle (token-geschützte GitHub-Adresse) nicht für alle lesbar ist. Rückkehr zu Upstreams Abruf, sobald sie ohne Token lesbar ist (FORK.md 3.18).
+
+### Migrationen: Anwendungsliste (nichts davon wurde ausgeführt)
+
+Quelle der Wahrheit: `supabase/fork-migration-plan.json` (ein Test schlägt an, wenn eine neue Upstream-Migration nicht eingeordnet ist). Dateien bleiben wie bei Upstream. Es gibt keine Tracking-Tabelle: zuerst feststellen, was schon da ist (`to_regclass`, `information_schema`), Backup nach §7c.
+
+| Migration                                             | Entscheidung                | Inhalt und Hinweise                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ----------------------------------------------------- | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `20261121121946_api_request_activity`                 | **überspringen**            | Telemetrie (Tokenanfragen mit Client-Namen und Kontingent). Der einzige Aufrufer (`useApiTokenActivity`) ist hinter `API_ACTIVITY_ENABLED=false` und ruft die RPC nie auf. Die Datei sortiert vor unseren Fork-Migrationen `20261121140000/150000`; bei einem Neuaufbau in Dateireihenfolge diese Datei auslassen.                                                                                                                                                                                                                                                                                                                  |
+| `20261121122524_allow_profile_handle_renames`         | **teilweise**               | Anwenden: `alter table ... add column renamed_at`, Funktion `private.enforce_profile_handle_rename_cooldown`, `revoke execute`, Trigger. **Weglassen:** `grant update (handle) on public.profile_handles to authenticated;` und `create policy "Rename own profile handle" on public.profile_handles ...`. Mit beiden dürfte jeder Nutzer sein Handle direkt über PostgREST umbenennen, auch ohne Oberfläche. Wurde die ganze Datei angewendet: `revoke update (handle) on public.profile_handles from authenticated; drop policy "Rename own profile handle" on public.profile_handles;`. Sortiert ebenfalls vor `20261121140000`. |
+| `20261123095052_add_shared_profile_supporter_badges`  | **anwenden**                | Spalte `user_preferences.show_supporter_badge` (der Einstellungs-Sync schreibt sie) und eine View nur für `service_role`. Ohne die View würde die Profil-Route bei jeder Anfrage eine Warnung loggen; mit `SUPPORTER_UI_ENABLED=false` fragt sie die View ohnehin nicht ab. Ohne Supporter bleibt die View leer.                                                                                                                                                                                                                                                                                                                    |
+| `20261123165750_correct_kord_breach_season_end`       | **anwenden**                | Saisonende 2026-12-07 09:00 UTC (`private.active_season_ends_at`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `20261124180107_season_two_modifier_plans`            | **anwenden**                | Tabelle der gespeicherten Planer-Auswahl. RLS: nur der Besitzer liest, fügt ein, ändert; kein `delete`-Recht, kein `anon`. `user_id` verweist mit `on delete cascade` auf `auth.users`, daher entfernt `fork_delete_account` (löscht `auth.users`) den Plan mit. Geprüft durch `supabase/tests/database/fork_season_two_plan_account_delete.test.sql` (nicht lokal ausgeführt).                                                                                                                                                                                                                                                     |
+| `20261127153227_batch_task_availability_validation`   | **anwenden**                | Ersetzt `private.prepare_task_identity_progress` (nur Funktion, keine Daten).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `20261127171744_snapshot_progress_sync_timing`        | **überspringen**            | Telemetrie: stündlicher Cron-Snapshot von `pg_stat_statements`. Verlangt Erweiterung ab Version 1.11 (`stats_since`) und beginnt mit `SET LOCAL lock_timeout`, das nur in einer Transaktion wirkt. Nichts davon wird gebraucht.                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `20261128225316_capture_progress_sync_payload_timing` | **überspringen**            | Telemetrie: Tabelle mit Nutzlastgröße und Anfrage-ID je Sync und eine **Kopie** von `private.sync_user_game_mode_progress`. Verglichen mit `20261106155525` (bei uns die letzte Fassung) unterscheidet sich die Kopie nur um den Sammler; das Überspringen ändert das Sync-Verhalten nicht.                                                                                                                                                                                                                                                                                                                                         |
+| `20261129000744_admin_audit_retention`                | **optional, Standard: aus** | Trigger und Rückfüllung des Cache-Purge-Merkers, danach ein Job `admin-audit-log-retention` (täglich 04:20 UTC), der **`admin_audit_log` älter als 90 Tage löscht**. Zur Laufzeit nicht nötig: `cache-meta` fällt ohne den Merker auf die Audit-Tabelle zurück (`tarkovCachePurge.ts`). Nur nach Dump und ausdrücklichem OK anwenden. Die Datei enthält `BEGIN`/`COMMIT`: **nicht** mit `psql --single-transaction` fahren (das innere `COMMIT` beendet die äußere Transaktion früh).                                                                                                                                               |
+
+Prüfung nach dem Einspielen: `select count(*) from cron.job where jobname in ('api-request-activity-cleanup','snapshot-progress-sync-timing','prune-progress-sync-payload-timing');` muss 0 liefern; `inactive-account-cleanup` bleibt abwesend (§8 FORK.md); `select has_column_privilege('authenticated','public.profile_handles','handle','UPDATE');` muss `false` liefern; `select to_regclass('private.api_request_activity');` muss `NULL` liefern. Regel 3 aus 7c bleibt: beim ersten Fehler abbrechen, nie Optionen, die Daten verwerfen.
+
+### Schalter dieses Syncs (alle aus; FORK.md 3.19)
+
+| Schalter (`app/utils/forkConfig.ts`)  | Aus bedeutet                                                                      | Serverseitig durchgesetzt                                                                              |
+| ------------------------------------- | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `SUPPORTER_UI_ENABLED=false`          | keine Supporter-Badges, keine Zahlungsoberfläche, kein Laden des Supporter-Status | Profil-API schlägt nie ein Badge nach; `/supporter` und `/api/stripe/*` bleiben 404                    |
+| `API_ACTIVITY_ENABLED=false`          | kein Aktivitätspanel in den Token-Karten                                          | die Datenbank-Funktion existiert nicht (Migration übersprungen); der Client ruft sie nie auf           |
+| `PROFILE_HANDLE_RENAME_ENABLED=false` | ein vergebenes Handle bleibt; erstes Vergeben geht                                | `grant update (handle)` und Policy aus Migration `20261121122524` werden nicht angewendet (Liste oben) |
+
+### Prüfung nach dem Einspielen (zusätzlich zu 7c und FORK.md §8)
+
+- [ ] `/api/tarkov/season-preview` antwortet 200 mit `provisional: true`; nach Entfernen der Datei im Release 503 (`no-store`)
+- [ ] Der Planer unter `/resources/seasonal-modifiers` (Eintrag in der linken Leiste) zeigt "Vorläufig", Datum "noch nicht bekannt", gespeicherte Auswahl überlebt Neuladen und Gerätewechsel
+- [ ] `/setup` ohne Anmeldung leitet auf `/login`; mit neuem Konto erscheint der Hinweis auf dem Dashboard erst, nachdem der Cloud-Stand geladen ist
+- [ ] `ss -tnp` des App-Prozesses: keine Verbindung zu `raw.githubusercontent.com` (der alte Abruf ist nicht mehr im Pfad)
+- [ ] Alte Releases im Katalogverzeichnis behalten ihre Dateien; nach dem vierten neuen Release fehlt die älteste samt Vorschau (Aufräumen unverändert)
+
+### Offene Entscheidungen des Besitzers
+
+- Handle-Umbenennung: aus, bis entschieden (Schalter plus Migrationsauslassung)
+- `20261129000744` (Audit-Löschung nach 90 Tagen): Standard überspringen
+- Tarkov.dev-Import: Fehlerlogs nennen die Spieler-Konto-ID (siehe FORK.md 3.20); belassen oder schwärzen
+- Deep Link auf `/setup` ohne Sitzung: kommt nach der Anmeldung auf der Startseite an (kein Rücksprung); ein Rücksprung braucht eine Änderung am Handoff, die die Nonce-Prüfung nicht berühren darf
 
 ## 8. Bekannte offene Punkte
 

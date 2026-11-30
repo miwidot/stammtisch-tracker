@@ -1,0 +1,36 @@
+{
+  "comment": "Migrations that arrived with the upstream sync of 2026-11-30 and how this fork applies them to its own stacks (RUNBOOK 7d). Migration files stay exactly as upstream has them; nothing here is executed by the repo. tests/fork-migrations.test.ts fails when a new upstream migration is not classified.",
+  "classifiedAfter": "20261121102517",
+  "apply": {
+    "20261123095052": "Adds user_preferences.show_supporter_badge (preferences sync writes the column) and the service_role-only supporter badge view. Harmless without supporters.",
+    "20261123165750": "Kord Breach season end 2026-12-07 09:00 UTC (private.active_season_ends_at).",
+    "20261124180107": "Season 2 modifier plans: table, RLS (owner only, no delete grant), cascade on auth.users deletion.",
+    "20261127153227": "Batched task availability validation (replaces private.prepare_task_identity_progress)."
+  },
+  "partial": {
+    "20261121122524": {
+      "why": "Adds profile_handles.renamed_at, the cooldown trigger function and trigger. Handle renaming is off in this fork, so the two statements that would open it to PostgREST are omitted.",
+      "omit": [
+        "grant update (handle) on public.profile_handles to authenticated;",
+        "create policy \"Rename own profile handle\" on public.profile_handles"
+      ]
+    }
+  },
+  "optional": {
+    "20261129000744": "Admin audit retention: trigger + backfill of the cache-purge marker, then a daily job that DELETES admin_audit_log rows older than 90 days. Not needed at runtime (cache-meta falls back to the audit table). Skipped by default; apply only after a dump and an owner decision."
+  },
+  "skip": {
+    "20261121121946": "API request activity (per-token request log with client names and quota). Telemetry, out by owner decision. Only caller is the guarded settings panel.",
+    "20261127171744": "Hourly pg_stat_statements snapshots of the progress sync statement. Telemetry, out.",
+    "20261128225316": "Per-request payload timing table and a copy of private.sync_user_game_mode_progress that writes it (content-length, request id). Telemetry, out. The function stays as 20261106155525 defines it, which is identical apart from the collector."
+  },
+  "skippedObjects": [
+    "api_request_activity",
+    "record_api_request_activity",
+    "get_api_request_activity",
+    "snapshot_progress_sync_timing",
+    "progress_sync_timing_snapshots",
+    "progress_sync_payload_timing"
+  ],
+  "allowedReferences": ["app/features/settings/useApiTokenActivity.ts"]
+}

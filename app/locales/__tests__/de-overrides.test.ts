@@ -167,7 +167,6 @@ describe('reported translation defects', () => {
       'page.storyline.timeline_unlocks',
       'page.tasks.blockers.trader_story_unlock',
       'page.tasks.requirements.story_alternative',
-      'page.tasks.requirements.story_objective',
     ];
     for (const path of paths) {
       expect(crowdin.get(path), `${path} is no longer English in de.json; drop the override`).toBe(
@@ -272,7 +271,10 @@ describe('effective German locale', () => {
       'stash_import.excess',
     ]);
     const offenders = (test: (key: string, value: string) => boolean) =>
-      [...effective].filter(([key, value]) => test(key, value)).map(([key]) => key);
+      // Only keys the UI can reach: Crowdin keeps strings for keys upstream deleted from en.json.
+      [...effective]
+        .filter(([key, value]) => source.has(key) && test(key, value))
+        .map(([key]) => key);
     it('uses du-form: no polite Ihr/Ihnen/"Klicken Sie" forms in any effective string', () => {
       expect(offenders((_key, value) => POLITE_FORMS.test(value))).toEqual([]);
     });
@@ -359,7 +361,6 @@ describe('effective German locale', () => {
     // page.dashboard
     'page.dashboard.up_next.storyline.chapter',
     'page.dashboard.up_next.reason.kappa',
-    'page.dashboard.traders.rep_progress_label',
     // page.storyline
     'page.storyline.quest_route_unnamed',
     // page.tasks
@@ -430,8 +431,35 @@ describe('effective German locale', () => {
     'settings.log_import.default_path_value',
     'settings.log_import.session_folder_example_path',
     'settings.tarkov_dev_import.profile_url_placeholder',
-    'settings.tarkov_dev_import.profile_url_hint_link',
     'settings.tarkov_dev_import.refetch_mode_arena',
+    // Fork sync 2026-11-30: new strings that are identical in German (formats, loanwords, names).
+    'setup.stepper.start',
+    'setup.stepper.tarkov_dev',
+    'setup.stepper.eft_logs',
+    'setup.stepper.backup',
+    'setup.fills.level',
+    'setup.fills.skills',
+    'setup.hideout_blocked_tier',
+    'setup.ready.stat_pmc',
+    'setup.ready.edition_fallback',
+    'page.dashboard.traders.loyalty_short',
+    'page.dashboard.traders.karma_short',
+    'page.tasks.questcard.reward_quantity',
+    'page.tasks.questcard.reward_currency',
+    'page.tasks.questcard.purchase_unlock_trader',
+    'page.tasks.requirements.trader_reputation_group',
+    'page.tasks.requirements.prestige',
+    'page.tasks.requirements.status_prefix',
+    'page.tasks.requirements.story',
+    'page.seasonal_modifiers.season',
+    'page.seasonal_modifiers.suggestion_item',
+    'page.seasonal_modifiers.categories.skills',
+    'page.seasonal_modifiers.categories.hideout',
+    'page.seasonal_modifiers.perks_short',
+    'navigation_drawer.level_summary',
+    'navigation_drawer.level_prestige_summary',
+    'settings.skills.categories.mental',
+    'settings.skills.elite',
     // needed_items
     'needed_items.progress_format',
     'needed_items.craft.title',
@@ -443,13 +471,24 @@ describe('effective German locale', () => {
     'seo.site_name',
     'seo.routes.team.title',
   ]);
-  // Fork-hidden features: the supporter page and banner, the TarkovMonitor guide link and card.
+  // Fork-hidden features, deliberately left untranslated (FORK.md 3.19): the supporter page, banner
+  // and badges, the TarkovMonitor guide link and card, the API token cards and their activity
+  // panel, profile handle renaming, the light/auto theme picker, the admin and Resources
+  // navigation, the Resources guide texts that belong to the unlinked hub, and the guest sign-in
+  // block of the setup summary.
   const HIDDEN_FEATURE_KEYS = [
     /^page\.supporter\./,
     /^page\.dashboard\.support_banner\./,
     /^page\.resources\.items\.tarkovmonitor\./,
     /^page\.tasks\.auto_tracking_guide$/,
     /^settings\.account_data\.subscription_active$/,
+    /^app_bar\.(supporter_|current_supporter_tier|manage_supporter|api_tokens|theme_auto|confirm_light|switch_to_light)/,
+    /^page\.settings\.card\.apitokens\./,
+    /^page\.profile\.badge_/,
+    /^settings\.profile_sharing\.(show_supporter_badge|supporter_badge_failed|handle_change|handle_save|handle_rename_help|handle_cooldown)/,
+    /^navigation_drawer\.(admin|resources_toggle)$/,
+    /^page\.resources\.(guide_sections|guides|meta|browse_category|actions\.(open_imports|create_api_token))/,
+    /^setup\.ready\.(sync_title|sync_description|sign_in_cta|local_only|local_device|cards\.monitor_)/,
   ];
   it('leaves no visible string untranslated except the listed loanwords', () => {
     const missing = sameAsEnglish

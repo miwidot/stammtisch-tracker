@@ -44,6 +44,17 @@ describe('DrawerLinks (fork)', () => {
       expect(targets(wrapper).filter((to) => to === '/kappa')).toHaveLength(1);
     }
   });
+  it('has no admin navigation entry', () => {
+    expect(targets(mountLinks())).not.toContain('/admin');
+  });
+  it('links the Season 2 planner directly, since the Resources entry is hidden', () => {
+    for (const collapsed of [false, true]) {
+      const wrapper = mountLinks(collapsed);
+      const planner = wrapper.find('[data-to="/resources/seasonal-modifiers"]');
+      expect(planner.exists()).toBe(true);
+      expect(planner.attributes('data-key')).toBe('page.seasonal_modifiers.title');
+    }
+  });
   it('places Kappa after Team and before Settings', () => {
     const order = targets(mountLinks());
     expect(order.indexOf('/kappa')).toBeGreaterThan(order.indexOf('/team'));
