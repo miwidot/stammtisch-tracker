@@ -531,7 +531,8 @@ describe('/api/tarkov-dev/profile', () => {
         seasonal: expect.objectContaining({ status: 'stale', maxUpdatedAgeDays: 7 }),
       },
     });
-    expect(consumeSharedRateLimitWithResetMock).toHaveBeenCalledTimes(2);
+    // Fork: one minute and one hour unit per requested mode (3 modes = 6 charges).
+    expect(consumeSharedRateLimitWithResetMock).toHaveBeenCalledTimes(6);
     expect(setResponseHeaderMock).toHaveBeenCalledWith({}, 'Cache-Control', 'no-store');
   });
   it('rejects invalid modes query values with 400 before fetching upstream', async () => {

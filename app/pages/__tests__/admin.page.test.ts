@@ -7,6 +7,7 @@ import AdminPage from '@/pages/admin.vue';
 const state = {
   hasInitiallyLoaded: true,
   isAdmin: true,
+  rowUserId: 'admin-1' as string | null,
   loadError: null as Error | null,
 };
 const pushMock = vi.fn();
@@ -18,6 +19,7 @@ mockNuxtImport('useRouter', () => () => ({
 mockNuxtImport('useNuxtApp', () => () => ({
   $supabase: {
     user: {
+      id: 'admin-1',
       displayName: 'Admin',
       email: 'admin@example.com',
     },
@@ -30,6 +32,9 @@ vi.mock('@/stores/useSystemStore', () => ({
     systemStore: {
       get isAdmin() {
         return state.isAdmin;
+      },
+      get user_id() {
+        return state.rowUserId;
       },
     },
   }),
@@ -45,6 +50,7 @@ describe('admin page', () => {
     vi.clearAllMocks();
     state.hasInitiallyLoaded = true;
     state.isAdmin = true;
+    state.rowUserId = 'admin-1';
     state.loadError = null;
   });
   it('renders admin cards for authorized admins', () => {
@@ -83,4 +89,26 @@ describe('admin page', () => {
     await nextTick();
     expect(pushMock).toHaveBeenCalledWith('/');
   });
+  it.each([null, 'someone-else'])(
+    'refuses a system row that is not the signed-in account (row owner: %s)',
+    async (rowUserId) => {
+      state.rowUserId = rowUserId;
+      const wrapper = mount(AdminPage, {
+        global: {
+          stubs: {
+            AdminAuditLog: { template: '<div data-testid="audit-log" />' },
+            AdminCacheCard: { template: '<div data-testid="cache-card" />' },
+            AdminSupporterAccessCard: true,
+            AdminTwitchConfigCard: true,
+            UAlert: true,
+            UIcon: true,
+          },
+        },
+      });
+      await nextTick();
+      expect(pushMock).toHaveBeenCalledWith('/');
+      expect(wrapper.find('[data-testid="cache-card"]').exists()).toBe(false);
+      expect(wrapper.find('[data-testid="audit-log"]').exists()).toBe(false);
+    }
+  );
 });

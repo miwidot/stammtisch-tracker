@@ -222,6 +222,24 @@ export const sanitizeTraderMap = (value: unknown): UserProgressData['traders'] =
   }
   return sanitized;
 };
+/** Public form of the completion map: no real in-game completion times (FORK.md 3.21). */
+export const sanitizePublicTaskCompletionMap = (
+  value: unknown
+): UserProgressData['taskCompletions'] =>
+  Object.fromEntries(
+    Object.entries(sanitizeTaskCompletionMap(value)).map(([taskId, completion]) => {
+      const { eftCompletedAt: _private, ...rest } = completion;
+      return [taskId, rest];
+    })
+  );
+/** Public form of the trader map: level and reputation only, no checkpoint or clocks. */
+export const sanitizePublicTraderMap = (value: unknown): UserProgressData['traders'] =>
+  Object.fromEntries(
+    Object.entries(sanitizeTraderMap(value)).map(([traderId, trader]) => [
+      traderId,
+      { level: trader.level, reputation: trader.reputation },
+    ])
+  );
 export const sanitizeNumberMap = (value: unknown): Record<string, number> => {
   if (!isRecord(value)) {
     return {};

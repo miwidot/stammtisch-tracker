@@ -16,13 +16,12 @@
       ]
     }
   },
-  "optional": {
-    "20261129000744": "Admin audit retention: trigger + backfill of the cache-purge marker, then a daily job that DELETES admin_audit_log rows older than 90 days. Not needed at runtime (cache-meta falls back to the audit table). Skipped by default; apply only after a dump and an owner decision."
-  },
+  "optional": {},
   "skip": {
     "20261121121946": "API request activity (per-token request log with client names and quota). Telemetry, out by owner decision. Only caller is the guarded settings panel.",
     "20261127171744": "Hourly pg_stat_statements snapshots of the progress sync statement. Telemetry, out.",
-    "20261128225316": "Per-request payload timing table and a copy of private.sync_user_game_mode_progress that writes it (content-length, request id). Telemetry, out. The function stays as 20261106155525 defines it, which is identical apart from the collector."
+    "20261128225316": "Per-request payload timing table and a copy of private.sync_user_game_mode_progress that writes it (content-length, request id). Telemetry, out. The function stays as 20261106155525 defines it, which is identical apart from the collector.",
+    "20261129000744": "Admin audit retention: a daily job that DELETES admin_audit_log rows older than 90 days, plus a trigger and backfill for the cache-purge marker. Not needed at runtime (cache-meta falls back to the audit table), and the file wraps itself in BEGIN/COMMIT. Skipped by owner decision."
   },
   "skippedObjects": [
     "api_request_activity",
@@ -32,5 +31,8 @@
     "progress_sync_timing_snapshots",
     "progress_sync_payload_timing"
   ],
-  "allowedReferences": ["app/features/settings/useApiTokenActivity.ts"]
+  "allowedReferences": ["app/features/settings/useApiTokenActivity.ts"],
+  "fork": {
+    "20261130090000": "Fork migration, apply last and in file order on every stack: revokes UPDATE(handle) from authenticated, drops the rename policy (idempotent, so it also repairs a database that received all of 20261121122524) and reserves brand and role names with a NOT VALID check (existing handles untouched, new claims checked)."
+  }
 }

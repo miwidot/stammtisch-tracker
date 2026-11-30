@@ -8,6 +8,8 @@ import {
 } from 'h3';
 import { useRuntimeConfig } from '#imports';
 import { createLogger } from '@/server/utils/logger';
+import { createProfileMemoryCache } from '@/server/utils/profileMemoryCache';
+import { withRedactedAccountIds } from '@/server/utils/redactAccountIds';
 import { getProxyAwareClientIdentifier } from '@/server/utils/requestIdentity';
 import {
   consumeSharedRateLimitWithReset,
@@ -29,7 +31,8 @@ import {
 import { TURNSTILE_TEST_SECRET_KEY } from '@/utils/turnstileKeys';
 import type { ApiProtectionConfig } from '@/server/middleware/api-protection';
 import type { H3Event } from 'h3';
-const logger = createLogger('TarkovDevProfileApi');
+// Fork: log lines of this route never carry the player's Tarkov account id (FORK.md 3.20).
+const logger = withRedactedAccountIds(createLogger('TarkovDevProfileApi'));
 const PROFILE_FETCH_TIMEOUT_MS = 10_000;
 const DEFAULT_PROFILE_RATE_LIMIT_PER_MINUTE = 5;
 const DEFAULT_PROFILE_RATE_LIMIT_PER_HOUR = 20;
@@ -40,6 +43,12 @@ const PROFILE_CACHE_PREFIX = 'tarkov-dev-profile';
 const PROFILE_VERIFICATION_RATE_LIMIT_PREFIX = 'tarkov-dev-profile-verification-rate';
 const PROFILE_RATE_LIMIT_PREFIX = 'tarkov-dev-profile-rate';
 const PROFILE_HOURLY_RATE_LIMIT_PREFIX = 'tarkov-dev-profile-hourly-rate';
+// Fork (FORK.md 3.20): size cap for the upstream body, an in-process cache where the Node server
+// has no edge cache, and one upstream request for identical concurrent requests.
+const MAX_PROFILE_BYTES = 2 * 1024 * 1024;
+const MEMORY_CACHE_MAX_ENTRIES = 500;
+const profileMemoryCache = createProfileMemoryCache<CachedProfileEntry>(MEMORY_CACHE_MAX_ENTRIES);
+const inflightProfiles = new Map<string, Promise<unknown>>();
 const MINUTE_MS = 60_000;
 const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
@@ -172,7 +181,9 @@ async function readCachedProfile(
     key,
     logSharedStoreFailure('Tarkov.dev profile cache operation failed')
   );
-  return isCachedProfileEntry(payload) ? payload : null;
+  if (isCachedProfileEntry(payload)) return payload;
+  // No edge cache on this server (Node): fall back to the in-process one.
+  return handle.cache ? null : (profileMemoryCache.get(key) ?? null);
 }
 async function writeCachedProfile(
   handle: SharedCacheHandle,
@@ -180,6 +191,7 @@ async function writeCachedProfile(
   entry: CachedProfileEntry,
   ttlMs: number
 ): Promise<void> {
+  if (!handle.cache) profileMemoryCache.set(key, entry, ttlMs);
   await writeSharedCache(
     handle,
     PROFILE_CACHE_PREFIX,
@@ -203,6 +215,8 @@ function resolveAllowedTurnstileHostnames(appUrl: unknown, secretKey: string): s
   }
 }
 async function enforceProfileRequestGuards(params: {
+  /** One unit per requested game mode: each mode is its own upstream request. */
+  weight: number;
   appUrl: unknown;
   clientIdentifier: string;
   event: H3Event;
@@ -213,6 +227,7 @@ async function enforceProfileRequestGuards(params: {
 }): Promise<void> {
   const {
     appUrl,
+    weight,
     clientIdentifier,
     event,
     rateLimitPerHour,
@@ -270,6 +285,27 @@ async function enforceProfileRequestGuards(params: {
   if (!hourlyLimit.allowed) {
     throw createRateLimitError(event, hourlyLimit.resetAt, HOUR_MS);
   }
+  const minutePrefix = turnstileSecretKey
+    ? PROFILE_VERIFICATION_RATE_LIMIT_PREFIX
+    : PROFILE_RATE_LIMIT_PREFIX;
+  for (let extra = 1; extra < weight; extra += 1) {
+    const minute = await consumeRateLimit(
+      sharedCacheHandle,
+      minutePrefix,
+      rateLimitKey,
+      rateLimitPerMinute,
+      MINUTE_MS
+    );
+    if (!minute.allowed) throw createRateLimitError(event, minute.resetAt, MINUTE_MS);
+    const hour = await consumeRateLimit(
+      sharedCacheHandle,
+      PROFILE_HOURLY_RATE_LIMIT_PREFIX,
+      rateLimitKey,
+      rateLimitPerHour,
+      HOUR_MS
+    );
+    if (!hour.allowed) throw createRateLimitError(event, hour.resetAt, HOUR_MS);
+  }
 }
 async function fetchUpstreamProfileResponse(
   profileJsonUrl: string,
@@ -285,6 +321,8 @@ async function fetchUpstreamProfileResponse(
   try {
     return await fetch(profileJsonUrl, {
       headers: upstreamHeaders,
+      // The upstream host is fixed; a redirect would only be an attempt to point us elsewhere.
+      redirect: 'error',
       signal: AbortSignal.timeout(PROFILE_FETCH_TIMEOUT_MS),
     });
   } catch (error) {
@@ -296,13 +334,35 @@ async function fetchUpstreamProfileResponse(
     throw createProfileFetchError(isAbortError(error) ? 504 : 502);
   }
 }
+async function readBoundedJson(response: Response): Promise<unknown> {
+  const declared = Number(response.headers.get('content-length'));
+  if (Number.isFinite(declared) && declared > MAX_PROFILE_BYTES) {
+    throw new RangeError('profile response too large');
+  }
+  // Test doubles and some runtimes expose only json(); real responses stream through the cap.
+  if (!response.body) return (await response.json()) as unknown;
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > MAX_PROFILE_BYTES) {
+      await reader.cancel();
+      throw new RangeError('profile response too large');
+    }
+    chunks.push(value);
+  }
+  return JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown;
+}
 async function parseAndValidateProfileResponse(
   response: Response,
   profileJsonUrl: string
 ): Promise<unknown> {
   let body: unknown;
   try {
-    body = (await response.json()) as unknown;
+    body = await readBoundedJson(response);
   } catch (error) {
     logger.error('Tarkov.dev profile JSON parse failed', {
       error: readErrorForLog(error),
@@ -400,7 +460,7 @@ async function handleUpstreamProfileResponse(params: {
   );
   return body;
 }
-async function resolveSingleProfilePayload(params: {
+async function resolveSingleProfilePayloadOnce(params: {
   allowStale: boolean;
   cacheTtlMs: number;
   maxUpdatedAgeDays: number;
@@ -433,6 +493,28 @@ async function resolveSingleProfilePayload(params: {
     response,
     sharedCacheHandle,
   });
+}
+function resolveSingleProfilePayload(params: {
+  allowStale: boolean;
+  cacheTtlMs: number;
+  maxUpdatedAgeDays: number;
+  profileJsonUrl: string;
+  sharedCacheHandle: SharedCacheHandle;
+  wantsFresh: boolean;
+}): Promise<unknown> {
+  const key = [
+    params.profileJsonUrl,
+    params.wantsFresh,
+    params.allowStale,
+    params.maxUpdatedAgeDays,
+  ].join('|');
+  const running = inflightProfiles.get(key);
+  if (running) return running;
+  const started = resolveSingleProfilePayloadOnce(params).finally(() => {
+    inflightProfiles.delete(key);
+  });
+  inflightProfiles.set(key, started);
+  return started;
 }
 function classifyMultiModeError(error: unknown): MultiModeProfileEntry {
   const candidate = error as { statusCode?: number; data?: Record<string, unknown> };
@@ -538,6 +620,7 @@ export default defineEventHandler(async (event) => {
   const trustProxy = Boolean(typedConfig.apiProtection?.trustProxy);
   const clientIdentifier = getProxyAwareClientIdentifier(event, trustProxy);
   await enforceProfileRequestGuards({
+    weight: requestedModes?.length ?? 1,
     appUrl: typedConfig.public?.appUrl,
     clientIdentifier,
     event,

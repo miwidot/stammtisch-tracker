@@ -39,8 +39,10 @@ vi.mock('~/server/utils/precomputedTarkov', () => ({
 mockNuxtImport('useRuntimeConfig', () => () => runtimeConfig);
 describe('Tarkov API handlers', () => {
   const event = {} as H3Event;
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.clearAllMocks();
+    // Fork: cache-meta answers are memoized for a minute; every test starts without that memory.
+    (await import('~/server/utils/tarkovCachePurge')).resetTarkovCacheMetaMemo();
     runtimeConfig.supabaseServiceKey = '';
     runtimeConfig.supabaseUrl = '';
     vi.stubGlobal('defineEventHandler', (handler: unknown) => handler);

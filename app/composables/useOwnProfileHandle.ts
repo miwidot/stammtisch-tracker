@@ -6,12 +6,15 @@ const saveErrors: Partial<Record<string, 'taken' | 'invalid' | 'cooldown'>> = {
   '23514': 'invalid',
   PT429: 'cooldown',
 };
+const RENAME_DISABLED = { data: null, error: { code: 'fork_rename_disabled' } } as const;
 const writeProfileHandle = (
   client: SupabaseClient,
   id: string,
   previous: string | null,
   value: string
 ) => {
+  // Fork: a claimed handle is final until the owner decides otherwise (FORK.md 3.19). No request.
+  if (previous && !PROFILE_HANDLE_RENAME_ENABLED) return Promise.resolve(RENAME_DISABLED);
   const handles = client.from('profile_handles');
   return previous
     ? handles
@@ -66,8 +69,6 @@ export const useOwnProfileHandle = (enabled: Ref<boolean> = ref(true)) => {
     const id = userId.value;
     if (!id || !isProfileHandle(value)) return 'invalid';
     const previous = handle.value;
-    // Fork: a claimed handle is final until the owner decides otherwise (FORK.md 3.19).
-    if (previous && !PROFILE_HANDLE_RENAME_ENABLED) return 'failed';
     const { data, error } = await writeProfileHandle($supabase.client, id, previous, value);
     if (userId.value !== id) return 'invalid';
     if (error) return saveErrors[error.code] ?? 'failed';

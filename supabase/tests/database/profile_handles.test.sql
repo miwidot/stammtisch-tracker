@@ -34,43 +34,42 @@ SELECT throws_ok($$INSERT INTO public.profile_handles (handle) VALUES ('admin_2'
 SELECT throws_ok($$INSERT INTO public.profile_handles (handle, user_id)
   VALUES ('rat_two', '00000000-0000-4000-8000-000000000601')$$,
   '42501', NULL, 'an account cannot claim a handle for a different account');
-WITH renamed AS (
-  UPDATE public.profile_handles SET handle = 'rat_two' WHERE handle = 'rat_one' RETURNING handle
-)
-SELECT is((SELECT count(*) FROM renamed), 0::bigint, 'other accounts cannot rename a claim');
+-- Fork (20261130090000): clients have no UPDATE on the handle column; claims are final.
+SELECT throws_ok($$UPDATE public.profile_handles SET handle = 'rat_two' WHERE handle = 'rat_one'$$,
+  '42501', NULL, 'other accounts cannot rename a claim');
 SELECT lives_ok($$INSERT INTO public.profile_handles (handle) VALUES ('other_rat')$$,
   'a second account can claim its own handle');
 
 SET LOCAL request.jwt.claim.sub = '00000000-0000-4000-8000-000000000601';
 SELECT throws_ok($$UPDATE public.profile_handles SET handle = 'other_rat'$$,
-  '23505', NULL, 'a rename cannot take another account’s active handle');
+  '42501', NULL, 'a rename cannot take another account’s active handle');
 SELECT throws_ok($$UPDATE public.profile_handles SET handle = 'Rat_Two'$$,
-  '23514', NULL, 'renames enforce canonical lowercase');
+  '42501', NULL, 'renames are refused before canonical lowercase is even checked');
 SELECT throws_ok($$UPDATE public.profile_handles SET handle = 'admin_2'$$,
-  '23514', NULL, 'renames enforce the reserved list');
-SELECT lives_ok($$UPDATE public.profile_handles SET handle = 'rat_one'$$,
-  'saving the same handle does not use up the first rename');
-SELECT lives_ok($$UPDATE public.profile_handles SET handle = 'rat_two'$$,
-  'an existing account can rename immediately after claiming');
-SELECT is((SELECT handle FROM public.profile_handles), 'rat_two',
-  'only the active handle is associated with the owner');
+  '42501', NULL, 'renames are refused before the reserved list is even checked');
+SELECT throws_ok($$UPDATE public.profile_handles SET handle = 'rat_one'$$,
+  '42501', NULL, 'saving the same handle is also an update and is refused');
+SELECT throws_ok($$UPDATE public.profile_handles SET handle = 'rat_two'$$,
+  '42501', NULL, 'an existing account cannot rename after claiming');
+SELECT is((SELECT handle FROM public.profile_handles), 'rat_one',
+  'only the claimed handle is associated with the owner');
 SELECT throws_ok($$UPDATE public.profile_handles SET handle = 'rat_three'$$,
-  'PT429', NULL, 'a second rename is rejected during the cooldown');
+  '42501', NULL, 'a further rename is refused as well');
 
 SET LOCAL request.jwt.claim.sub = '00000000-0000-4000-8000-000000000602';
-SELECT lives_ok($$UPDATE public.profile_handles SET handle = 'rat_one'$$,
-  'another account can immediately acquire the previous handle');
+SELECT throws_ok($$UPDATE public.profile_handles SET handle = 'rat_one'$$,
+  '42501', NULL, 'another account cannot acquire a handle by renaming');
 
 RESET ROLE;
-UPDATE public.profile_handles SET renamed_at = now() - interval '720 hours' WHERE handle = 'rat_two';
+UPDATE public.profile_handles SET renamed_at = now() - interval '720 hours' WHERE handle = 'rat_one';
 SET LOCAL ROLE authenticated;
 SET LOCAL request.jwt.claim.sub = '00000000-0000-4000-8000-000000000601';
-SELECT lives_ok($$UPDATE public.profile_handles SET handle = 'rat_three'$$,
-  'the owner can rename again after 30 days');
+SELECT throws_ok($$UPDATE public.profile_handles SET handle = 'rat_three'$$,
+  '42501', NULL, 'the owner still cannot rename after 30 days');
 
 RESET ROLE;
 DELETE FROM auth.users WHERE id = '00000000-0000-4000-8000-000000000601';
-SELECT ok(EXISTS (SELECT FROM public.profile_handles WHERE handle = 'rat_three' AND user_id IS NULL),
+SELECT ok(EXISTS (SELECT FROM public.profile_handles WHERE handle = 'rat_one' AND user_id IS NULL),
   'a deleted account releases its identity while reserving the old address');
 
 SET LOCAL ROLE anon;

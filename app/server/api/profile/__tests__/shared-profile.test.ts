@@ -711,6 +711,86 @@ describe('Shared Profile API', () => {
     const result = await handler(mockEvent as H3Event);
     expect(result.data).toEqual({ displayName: 'PublicPlayer', level: 24 });
   });
+  const privateStanding = {
+    taskCompletions: {
+      done: { complete: true, failed: false, timestamp: 1000, eftCompletedAt: 1_790_000_123_456 },
+    },
+    traders: {
+      prapor: {
+        level: 3,
+        reputation: 0.42,
+        automaticLoyalty: true,
+        loyaltyUpdatedAt: 77,
+        reputationCheckpoint: {
+          completedTaskIds: ['done', 'secret-quest-list'],
+          excludedHistoricalTaskIds: ['hidden-failed'],
+          timestamp: 5,
+          observedAt: 1_790_000_999_999,
+          manual: true,
+          resumedTracking: { at: 1_790_000_888_888, completedTaskIds: ['done'] },
+        },
+      },
+    },
+  };
+  it('never sends real play times or reputation checkpoints to other viewers', async () => {
+    mockFetch
+      .mockResolvedValueOnce(progressResponse())
+      .mockResolvedValueOnce(modeProgressResponse({ level: 24, ...privateStanding }))
+      .mockResolvedValueOnce(preferencesResponse())
+      .mockResolvedValueOnce({ ok: true, json: async () => [] })
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ data: { tasks: {} } }), {
+          headers: { 'Content-Type': 'application/json' },
+          status: 200,
+        })
+      );
+    const { default: handler } = await import('@/server/api/profile/[userId]/[mode].get');
+    const result = await handler(mockEvent as H3Event);
+    expect(result.visibility).toBe('public');
+    expect(result.data?.taskCompletions).toEqual({
+      done: { complete: true, failed: false, timestamp: 1000 },
+    });
+    expect(result.data?.traders).toEqual({ prapor: { level: 3, reputation: 0.42 } });
+    const wire = JSON.stringify(result);
+    for (const secret of [
+      'eftCompletedAt',
+      'reputationCheckpoint',
+      'secret-quest-list',
+      'hidden-failed',
+      '1790000123456',
+      'observedAt',
+      'loyaltyUpdatedAt',
+    ]) {
+      expect(wire).not.toContain(secret);
+    }
+  });
+  it('still gives the owner viewing their own profile the full standing data', async () => {
+    mockGetRequestHeader.mockImplementation((_, key: string) =>
+      key === 'authorization' ? 'Bearer owner-token' : undefined
+    );
+    mockFetch
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ id: '11111111-1111-4111-8111-111111111111' }),
+      })
+      .mockResolvedValueOnce(progressResponse())
+      .mockResolvedValueOnce(modeProgressResponse({ level: 24, ...privateStanding }))
+      .mockResolvedValueOnce(preferencesResponse())
+      .mockResolvedValueOnce({ ok: true, json: async () => [] })
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ data: { tasks: {} } }), {
+          headers: { 'Content-Type': 'application/json' },
+          status: 200,
+        })
+      );
+    const { default: handler } = await import('@/server/api/profile/[userId]/[mode].get');
+    const result = await handler(mockEvent as H3Event);
+    expect(result.visibility).toBe('owner');
+    expect(result.data?.taskCompletions?.done?.eftCompletedAt).toBe(1_790_000_123_456);
+    expect(result.data?.traders?.prapor?.reputationCheckpoint?.completedTaskIds).toContain(
+      'secret-quest-list'
+    );
+  });
   it('hides display name for public pvp profile when privacy mode is enabled', async () => {
     mockFetch
       .mockResolvedValueOnce(progressResponse())

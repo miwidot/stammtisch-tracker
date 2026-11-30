@@ -1,16 +1,10 @@
-import { useEventListener } from '@vueuse/core';
-import {
-  readLocalModifierPlan,
-  writeGuestModifierPlan,
-} from '@/features/seasonal-modifiers/modifierPlanStorage';
+import { discardGuestModifierPlan } from '@/features/seasonal-modifiers/modifierPlanStorage';
 import {
   lowestNetCost,
   netCostOf,
   suggestBalance,
   type ModifierDisplay,
 } from '@/features/seasonal-modifiers/planner';
-import { logger } from '@/utils/logger';
-import { seasonTwoModifiersStorageKey } from '@/utils/storageKeys';
 import type { useAccountModifierPlanStore } from '@/features/seasonal-modifiers/accountModifierPlan';
 type AccountPlan = Pick<
   ReturnType<typeof useAccountModifierPlanStore>,
@@ -37,7 +31,9 @@ export function useModifierPlanner(
   const suggestion = computed(() => suggestBalance(net.value, available.value));
   const blocked = ref<{ name: string; attempted: number; minimum: number } | null>(null);
   function restoreGuest() {
-    guestIds.value = readLocalModifierPlan();
+    // Fork: signed out means an empty, in-memory-only plan; nothing is read back from storage.
+    discardGuestModifierPlan();
+    guestIds.value = [];
     guestSaveFailed.value = false;
     blocked.value = null;
   }
@@ -52,19 +48,8 @@ export function useModifierPlanner(
       { immediate: true, flush: 'sync' }
     );
   });
-  useEventListener('storage', (event) => {
-    if (userId.value || guestSaveFailed.value) return;
-    if (event.key === seasonTwoModifiersStorageKey(null) || event.key === null) restoreGuest();
-  });
   function saveGuest(ids: string[]) {
     guestIds.value = ids;
-    try {
-      writeGuestModifierPlan(ids);
-      guestSaveFailed.value = false;
-    } catch (error) {
-      guestSaveFailed.value = true;
-      logger.warn('[ModifierPlanner] Could not save modifier selections', error);
-    }
   }
   function saveSelection(ids: Set<string>) {
     if (userId.value) account.save([...ids]);

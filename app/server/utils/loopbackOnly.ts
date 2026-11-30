@@ -31,7 +31,7 @@ export function isLoopbackAddress(address: string | undefined | null): boolean {
   );
 }
 /** Names of forwarding headers present on the request, with any value (even empty). */
-export function presentForwardingHeaders(event: H3Event): string[] {
+function presentForwardingHeaders(event: H3Event): string[] {
   const headers = event.node?.req?.headers ?? {};
   return FORWARDING_HEADERS.filter((name) => Object.prototype.hasOwnProperty.call(headers, name));
 }

@@ -233,7 +233,8 @@ export function useAppInitialization() {
     if (isStaleInitialization(expectedUserId, expectedToken)) return;
     await runMigrationIfNeeded(expectedUserId, expectedToken);
     if (isStaleInitialization(expectedUserId, expectedToken)) return;
-    await loadSupporterStatusIfNeeded(expectedUserId, expectedToken);
+    // Fork: no supporter UI, so no supporters query and no realtime subscription (FORK.md 3.19).
+    if (SUPPORTER_UI_ENABLED) await loadSupporterStatusIfNeeded(expectedUserId, expectedToken);
     if (isStaleInitialization(expectedUserId, expectedToken)) return;
     await recordAccountActivityIfNeeded(expectedUserId, expectedToken);
   };
@@ -265,8 +266,6 @@ export function useAppInitialization() {
     (!expectedUserId || getAuthenticatedUserId() === expectedUserId) &&
     (expectedToken === undefined || expectedToken === authChangeToken);
   const loadSupporterStatusIfNeeded = async (expectedUserId?: string, expectedToken?: number) => {
-    // Fork: no supporter UI, so no supporters query and no realtime subscription (FORK.md 3.19).
-    if (!SUPPORTER_UI_ENABLED) return;
     const authenticatedUserId = getAuthenticatedUserId();
     if (!isCurrentSupporterRequest(expectedUserId, expectedToken)) return;
     if (!authenticatedUserId) return;

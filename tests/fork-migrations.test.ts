@@ -11,6 +11,7 @@ const plan = JSON.parse(readFileSync(join(root, 'supabase/fork-migration-plan.js
   partial: Record<string, { omit: string[] }>;
   optional: Record<string, string>;
   skip: Record<string, string>;
+  fork: Record<string, string>;
   skippedObjects: string[];
   allowedReferences: string[];
 };
@@ -50,7 +51,25 @@ describe('fork migration plan', () => {
       ).toBe(true);
     }
   });
-  it('keeps the skipped telemetry migrations in the repo unchanged in name and still skipped', () => {
+  it('lists every fork migration of this sync and keeps the handle migration shape', () => {
+    const forkFiles = migrations
+      .filter((name) => name.includes('_fork_') && versionOf(name) > plan.classifiedAfter)
+      .map(versionOf)
+      .filter((version) => version > '20261121150000');
+    expect(forkFiles.sort()).toEqual(Object.keys(plan.fork).sort());
+    const sql = readFileSync(
+      join(
+        migrationDir,
+        migrations.find((name) => name.startsWith('20261130090000'))!
+      ),
+      'utf8'
+    ).toLowerCase();
+    expect(sql).toContain('revoke update (handle) on public.profile_handles from authenticated');
+    expect(sql).toContain('drop policy if exists "rename own profile handle"');
+    expect(sql).toContain('not valid');
+    expect(sql).not.toContain('revoke insert');
+  });
+  it('keeps the skipped migrations (telemetry and audit retention) skipped and unclassified elsewhere', () => {
     for (const version of Object.keys(plan.skip)) {
       expect(plan.apply[version]).toBeUndefined();
       expect(plan.optional[version]).toBeUndefined();
@@ -59,6 +78,7 @@ describe('fork migration plan', () => {
       '20261121121946',
       '20261127171744',
       '20261128225316',
+      '20261129000744',
     ]);
   });
   it('has no runtime caller of an object that a skipped migration would create', () => {
@@ -99,7 +119,9 @@ describe('fork migration plan', () => {
   });
   it('documents the omitted statements and every decision in the RUNBOOK', () => {
     const runbook = readFileSync(join(root, 'RUNBOOK.md'), 'utf8');
-    for (const version of classified) expect(runbook, version).toContain(version);
+    for (const version of [...classified, ...Object.keys(plan.fork)]) {
+      expect(runbook, version).toContain(version);
+    }
     for (const statement of Object.values(plan.partial).flatMap((entry) => entry.omit)) {
       expect(runbook).toContain(statement);
     }

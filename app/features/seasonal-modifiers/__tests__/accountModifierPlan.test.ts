@@ -29,25 +29,29 @@ afterEach(() => {
   localStorage.clear();
 });
 describe('account modifier plans', () => {
-  it('uses a guest plan only when no account plan exists, including an explicitly empty plan', async () => {
-    localStorage.setItem(seasonTwoModifiersStorageKey(null), JSON.stringify([perk]));
+  it('imports only the account’s own earlier local copy, never a guest plan, and keeps an explicitly empty cloud plan', async () => {
+    localStorage.setItem(seasonTwoModifiersStorageKey(null), JSON.stringify([drawback]));
     const { plan, repo } = openAccount();
     repo.read.mockResolvedValueOnce([]);
     await plan.load();
     expect(plan.modifierIds.value).toEqual([]);
     expect(repo.initialize).not.toHaveBeenCalled();
     await plan.load();
+    expect(repo.initialize).not.toHaveBeenCalled();
+    expect(plan.modifierIds.value).toEqual([]);
+    localStorage.setItem(seasonTwoModifiersStorageKey('owner'), JSON.stringify([perk]));
+    await plan.load();
     expect(repo.initialize).toHaveBeenCalledWith('owner', [perk]);
     expect(plan.modifierIds.value).toEqual([perk]);
   });
   it('keeps the winning cloud plan if another browser creates it during import', async () => {
-    localStorage.setItem(seasonTwoModifiersStorageKey(null), JSON.stringify([perk]));
+    localStorage.setItem(seasonTwoModifiersStorageKey('owner'), JSON.stringify([perk]));
     const { plan, repo } = openAccount();
     repo.initialize.mockResolvedValueOnce([drawback]);
     await plan.load();
     expect(plan.modifierIds.value).toEqual([drawback]);
   });
-  it('prefers a legacy plan addressed to that owner, never a different owner’s plan', async () => {
+  it('lets nothing of a guest slot or of another account reach the next account', async () => {
     const { owner, plan, repo } = openAccount();
     localStorage.setItem(seasonTwoModifiersStorageKey('owner'), JSON.stringify([perk]));
     localStorage.setItem(seasonTwoModifiersStorageKey(null), JSON.stringify([drawback]));
@@ -55,11 +59,12 @@ describe('account modifier plans', () => {
     expect(plan.modifierIds.value).toEqual([perk]);
     owner.value = 'other';
     await plan.load();
-    expect(repo.initialize).toHaveBeenLastCalledWith('other', [drawback]);
-    expect(plan.modifierIds.value).toEqual([drawback]);
+    expect(repo.initialize).toHaveBeenCalledTimes(1);
+    expect(repo.initialize).not.toHaveBeenCalledWith('other', expect.anything());
+    expect(plan.modifierIds.value).toEqual([]);
   });
   it('does not import or accept edits until the cloud load succeeds', async () => {
-    localStorage.setItem(seasonTwoModifiersStorageKey(null), JSON.stringify([perk]));
+    localStorage.setItem(seasonTwoModifiersStorageKey('owner'), JSON.stringify([perk]));
     const { plan, repo } = openAccount();
     repo.read.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce([drawback]);
     await plan.load();
@@ -75,7 +80,7 @@ describe('account modifier plans', () => {
     const { owner, plan, repo } = openAccount();
     const read = Promise.withResolvers<string[] | null>();
     repo.read.mockReturnValueOnce(read.promise);
-    localStorage.setItem(seasonTwoModifiersStorageKey(null), JSON.stringify([perk]));
+    localStorage.setItem(seasonTwoModifiersStorageKey('owner'), JSON.stringify([perk]));
     const loading = plan.load();
     owner.value = 'other';
     repo.read.mockResolvedValueOnce([drawback]);
@@ -101,7 +106,7 @@ describe('account modifier plans', () => {
       ['owner', []],
     ]);
     const second = openAccount();
-    localStorage.setItem(seasonTwoModifiersStorageKey(null), JSON.stringify([drawback]));
+    localStorage.setItem(seasonTwoModifiersStorageKey('owner'), JSON.stringify([drawback]));
     second.repo.read.mockResolvedValueOnce(first.repo.save.mock.lastCall![1]);
     await second.plan.load();
     expect(second.plan.modifierIds.value).toEqual([]);

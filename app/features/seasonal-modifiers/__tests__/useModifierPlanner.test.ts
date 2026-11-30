@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { flushPromises, mount } from '@vue/test-utils';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { computed, defineComponent, reactive, ref, unref } from 'vue';
 import { createAccountModifierPlan } from '@/features/seasonal-modifiers/accountModifierPlan';
 import { useModifierPlanner } from '@/features/seasonal-modifiers/useModifierPlanner';
@@ -52,41 +52,28 @@ function toggle(planner: ReturnType<typeof useModifierPlanner>, item: ModifierDi
   input.addEventListener('change', (event) => planner.toggle(item, event), { once: true });
   input.dispatchEvent(new Event('change'));
 }
-describe('seasonal modifier selection persistence', () => {
+describe('seasonal modifier selection without a guest plan (fork)', () => {
   beforeEach(() => localStorage.clear());
-  it('restores picks when revisiting before the catalog is available', () => {
-    const first = openPlanner();
-    toggle(first, perk);
-    first.applySuggestion();
-    first.close();
-    const catalog = ref<ModifierDisplay[]>([]);
-    const reopened = openPlanner(undefined, catalog);
+  it('keeps signed-out picks in memory only and writes nothing to storage', () => {
+    const planner = openPlanner();
+    toggle(planner, drawback);
+    toggle(planner, perk);
+    expect([...unref(planner.selected)].sort()).toEqual([drawback.id, perk.id].sort());
+    expect(Object.keys(localStorage)).toEqual([]);
+    expect(planner.saveFailed.value).toBe(false);
+    planner.close();
+    const reopened = openPlanner();
     expect([...unref(reopened.selected)]).toEqual([]);
-    catalog.value = [perk, drawback];
-    expect([...unref(reopened.selected)]).toEqual([perk.id, drawback.id]);
-    expect(reopened.net.value).toBe(0);
     reopened.close();
   });
-  it('restores only current modifiers and remembers deselection and Clear all', () => {
-    const first = openPlanner();
-    toggle(first, perk);
-    first.applySuggestion();
-    first.close();
-    const catalog = ref([drawback, replacement]);
-    const second = openPlanner(undefined, catalog);
-    expect([...unref(second.selected)]).toEqual([drawback.id]);
-    toggle(second, drawback);
-    toggle(second, replacement);
-    second.close();
-    const third = openPlanner(undefined, catalog);
-    expect([...unref(third.selected)]).toEqual([replacement.id]);
-    third.clear();
-    third.close();
-    const fourth = openPlanner();
-    expect([...unref(fourth.selected)]).toEqual([]);
-    fourth.close();
+  it('deletes a leftover guest plan and never reads it', () => {
+    localStorage.setItem(seasonTwoModifiersStorageKey(null), JSON.stringify([drawback.id]));
+    const planner = openPlanner();
+    expect([...unref(planner.selected)]).toEqual([]);
+    expect(localStorage.getItem(seasonTwoModifiersStorageKey(null))).toBeNull();
+    planner.close();
   });
-  it('keeps plans separate when switching accounts and returning as a guest', async () => {
+  it('does not carry signed-out picks into an account, nor an account’s picks back out after sign-out or expiry', async () => {
     const owner = ref<string | null>(null);
     const planner = openPlanner(owner);
     toggle(planner, drawback);
@@ -94,57 +81,26 @@ describe('seasonal modifier selection persistence', () => {
     await flushPromises();
     expect([...unref(planner.selected)]).toEqual([]);
     toggle(planner, perk);
+    expect([...unref(planner.selected)]).toEqual([perk.id]);
+    owner.value = null;
+    expect([...unref(planner.selected)]).toEqual([]);
+    toggle(planner, replacement);
     owner.value = 'account-b';
     await flushPromises();
     expect([...unref(planner.selected)]).toEqual([]);
     owner.value = 'account-a';
     await flushPromises();
     expect([...unref(planner.selected)]).toEqual([perk.id]);
-    owner.value = null;
-    expect([...unref(planner.selected)]).toEqual([drawback.id]);
+    expect(Object.keys(localStorage)).toEqual([]);
     planner.close();
   });
-  it('updates an open planner when another tab clears its saved plan', () => {
+  it('ignores storage events from other tabs while signed out', () => {
     const key = seasonTwoModifiersStorageKey(null);
     const planner = openPlanner();
     toggle(planner, drawback);
-    localStorage.removeItem(key);
+    localStorage.setItem(key, JSON.stringify([perk.id]));
     window.dispatchEvent(new StorageEvent('storage', { key, storageArea: localStorage }));
-    expect([...unref(planner.selected)]).toEqual([]);
-    planner.close();
-  });
-  it('warns when a selection fails to save and retries the same picks', () => {
-    const key = seasonTwoModifiersStorageKey(null);
-    const planner = openPlanner();
-    vi.spyOn(localStorage, 'setItem').mockImplementationOnce(() => {
-      throw new DOMException('Storage full', 'QuotaExceededError');
-    });
-    toggle(planner, drawback);
-    expect(planner.saveFailed.value).toBe(true);
     expect([...unref(planner.selected)]).toEqual([drawback.id]);
-    expect(localStorage.getItem(key)).toBeNull();
-    window.dispatchEvent(new StorageEvent('storage', { key, storageArea: localStorage }));
-    expect(planner.saveFailed.value).toBe(true);
-    expect([...unref(planner.selected)]).toEqual([drawback.id]);
-    planner.retrySave();
-    expect(planner.saveFailed.value).toBe(false);
-    expect(localStorage.getItem(key)).toBe(JSON.stringify([drawback.id]));
-    planner.close();
-  });
-  it('lets users retry a failed Clear all with the current plan empty', () => {
-    const key = seasonTwoModifiersStorageKey(null);
-    const planner = openPlanner();
-    toggle(planner, drawback);
-    vi.spyOn(localStorage, 'removeItem').mockImplementationOnce(() => {
-      throw new DOMException('Storage unavailable', 'SecurityError');
-    });
-    planner.clear();
-    expect(planner.saveFailed.value).toBe(true);
-    expect([...unref(planner.selected)]).toEqual([]);
-    expect(localStorage.getItem(key)).toBe(JSON.stringify([drawback.id]));
-    planner.retrySave();
-    expect(planner.saveFailed.value).toBe(false);
-    expect(localStorage.getItem(key)).toBeNull();
     planner.close();
   });
 });

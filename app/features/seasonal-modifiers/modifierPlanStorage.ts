@@ -4,7 +4,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 const table = 'season_two_modifier_plans';
 const guestKey = seasonTwoModifiersStorageKey(null);
 const requestTimeout = 15_000;
-export function readLocalModifierPlan(key = guestKey): string[] {
+export function readLocalModifierPlan(key: string): string[] {
   try {
     const value: unknown = JSON.parse(localStorage.getItem(key) ?? '[]');
     return Array.isArray(value) ? value.filter((id) => typeof id === 'string') : [];
@@ -12,9 +12,17 @@ export function readLocalModifierPlan(key = guestKey): string[] {
     return [];
   }
 }
-export function writeGuestModifierPlan(ids: string[]) {
-  if (ids.length) localStorage.setItem(guestKey, JSON.stringify(ids));
-  else localStorage.removeItem(guestKey);
+/**
+ * Fork (FORK.md 3.19): there is no guest plan. This instance requires a login, and a plan kept
+ * under a shared "guest" key would be imported by whichever account signs in next on the same
+ * browser (after a sign-out or an expired session). Old guest data is deleted, never read.
+ */
+export function discardGuestModifierPlan() {
+  try {
+    localStorage.removeItem(guestKey);
+  } catch {
+    // Storage may be unavailable; nothing is read from it either way.
+  }
 }
 export function readModifierPlanCandidate(owner: string): string[] {
   const eligible = (ids: string[]) =>
@@ -23,8 +31,8 @@ export function readModifierPlanCandidate(owner: string): string[] {
         ids.filter((id) => id.startsWith(UNTAR_CONTROL_PREVIEW_ID + ':') && id.length <= 80)
       ),
     ].slice(0, 256);
-  const previous = eligible(readLocalModifierPlan(seasonTwoModifiersStorageKey(owner)));
-  return previous.length ? previous : eligible(readLocalModifierPlan());
+  // Only this account's own earlier local copy; never the guest slot.
+  return eligible(readLocalModifierPlan(seasonTwoModifiersStorageKey(owner)));
 }
 export function createModifierPlanRepository(getClient: () => SupabaseClient) {
   async function read(owner: string): Promise<string[] | null> {

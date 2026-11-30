@@ -9,6 +9,11 @@
   const { $supabase } = useNuxtApp();
   const router = useRouter();
   const { systemStore, hasInitiallyLoaded, loadError } = useSystemStoreWithSupabase();
+  // Fork: the drawer link that used to check row ownership is gone (no admin navigation), so the
+  // page itself refuses a system row that does not belong to the signed-in account.
+  const isAdminAccount = computed(
+    () => systemStore.isAdmin && systemStore.user_id === $supabase.user.id
+  );
   const errorReference = ref<string | null>(null);
   watch(loadError, (error) => {
     if (error) {
@@ -20,7 +25,7 @@
     }
   });
   watch(
-    [hasInitiallyLoaded, () => systemStore.isAdmin, loadError],
+    [hasInitiallyLoaded, isAdminAccount, loadError],
     ([loaded, adminStatus, error]) => {
       if (loaded && !adminStatus && !error) {
         router.push('/');
@@ -47,7 +52,7 @@
       "
     />
   </div>
-  <div v-else-if="systemStore.isAdmin" class="px-3 py-6 sm:px-6">
+  <div v-else-if="isAdminAccount" class="px-3 py-6 sm:px-6">
     <div class="mx-auto max-w-350 space-y-6">
       <PageHeader :title="t('common.admin_panel')" />
       <UAlert

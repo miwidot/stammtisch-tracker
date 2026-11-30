@@ -46,6 +46,8 @@ import {
   sanitizeNumberMap,
   sanitizeObjectiveProgressMap,
   sanitizeStoryChaptersMap,
+  sanitizePublicTaskCompletionMap,
+  sanitizePublicTraderMap,
   sanitizeTaskCompletionMap,
   sanitizeTraderMap,
   toFiniteNumber,
@@ -53,6 +55,7 @@ import {
 import { effectiveStoryProgress } from '@/utils/storylineCompletion';
 import { sanitizeTaskAvailabilityMap } from '@/utils/taskAvailabilityConfirmation';
 import type { ApiProtectionConfig } from '@/server/middleware/api-protection';
+import type { UserProgressData } from '@/types/progress';
 import type { StoryChapter } from '@/types/tarkov';
 const logger = createLogger('SharedProfileApi');
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -90,6 +93,8 @@ type SanitizedTaskCompletion = {
   failed?: boolean;
   manual?: boolean;
   timestamp?: number;
+  /** Owner view only: the real in-game completion time. */
+  eftCompletedAt?: number;
 };
 type SanitizedObjectiveProgress = {
   complete?: boolean;
@@ -100,10 +105,7 @@ type SanitizedHideoutModule = {
   complete?: boolean;
   timestamp?: number;
 };
-type SanitizedTrader = {
-  level: number;
-  reputation: number;
-};
+type SanitizedTrader = UserProgressData['traders'][string];
 type SanitizedApiUpdateMeta = {
   id: string;
   at: number;
@@ -188,7 +190,7 @@ const sanitizeApiUpdateMeta = (value: unknown): SanitizedApiUpdateMeta | null =>
 };
 const sanitizeProgressPayload = (
   value: unknown,
-  options: { includeDisplayName: boolean }
+  options: { includeDisplayName: boolean; includeOwnerFields: boolean }
 ): SanitizedProgressData | null => {
   if (!isRecord(value)) {
     return null;
@@ -207,7 +209,11 @@ const sanitizeProgressPayload = (
   if (value.pmcFaction === 'BEAR' || value.pmcFaction === 'USEC') {
     sanitized.pmcFaction = sanitizeFaction(value.pmcFaction);
   }
-  const taskCompletions = sanitizeTaskCompletionMap(value.taskCompletions);
+  // Fork (FORK.md 3.21): real play times and the reputation checkpoint (lists of completed
+  // quests) go to the owner only; everyone else gets the same fields as before 580a510e.
+  const taskCompletions = options.includeOwnerFields
+    ? sanitizeTaskCompletionMap(value.taskCompletions)
+    : sanitizePublicTaskCompletionMap(value.taskCompletions);
   if (Object.keys(taskCompletions).length > 0) {
     sanitized.taskCompletions = taskCompletions;
   }
@@ -223,7 +229,9 @@ const sanitizeProgressPayload = (
   if (Object.keys(hideoutModules).length > 0) {
     sanitized.hideoutModules = hideoutModules;
   }
-  const traders = sanitizeTraderMap(value.traders);
+  const traders = options.includeOwnerFields
+    ? sanitizeTraderMap(value.traders)
+    : sanitizePublicTraderMap(value.traders);
   if (Object.keys(traders).length > 0) {
     sanitized.traders = traders;
   }
@@ -761,6 +769,7 @@ const readSharedProgress = ({
     : null;
   return sanitizeProgressPayload(profileData, {
     includeDisplayName: isOwner || !streamerMode,
+    includeOwnerFields: isOwner,
   });
 };
 export default defineEventHandler(async (event) => {

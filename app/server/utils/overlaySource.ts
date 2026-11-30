@@ -14,7 +14,7 @@ import { isLoopbackHostname } from '@/server/utils/loopbackHost';
  *    accident. The path is checked lexically and again after resolving symlinks.
  * Everything else is rejected and the caller falls back to its trusted default.
  */
-export const OVERLAY_FILE_ROOT_ENV = 'OVERLAY_FILE_ROOT';
+const OVERLAY_FILE_ROOT_ENV = 'OVERLAY_FILE_ROOT';
 /** The producer's overlay is a few MB; anything near this is a wrong file, not an overlay. */
 const MAX_OVERLAY_FILE_BYTES = 64 * 1024 * 1024;
 const OVERLAY_FILE_EXTENSION = '.json';
