@@ -354,6 +354,16 @@ Jeder Händlereintrag trägt jetzt `reputationCheckpoint` mit Listen abgeschloss
 
 Drei volle Modi zusammen überschreiten 1 MiB; der Client teilt dann je Modus auf (`progressPersistence.ts`, `retainOversizedBatch`), kein Modus liegt allein in der Nähe der Grenze. Über der Grenze lehnt die Datenbank mit `p_modes exceeds the maximum payload size` ab; der Client behält den lokalen Stand (Test: unveränderter Zustand, andere Modi gespeichert), zeigt "zu groß" und versucht es nicht endlos. Der Vorgänger `ff2cf93b` lädt und führt solche Daten ohne Fehler zusammen (er liest nur Level und Reputation, die Prüfpunkte gehen bei seinem nächsten Schreiben verloren; geprüft gegen einen frischen Checkout von `ff2cf93b` mit der Messdatei).
 
+### 3.22 Season-2-Planer in der Sprache der Oberfläche (Upstream-PR offen)
+
+Der Planer liest neben `season_en` die optionale Tabelle `season_<Sprache>` des Vorschaukatalogs (bei uns `season_de`, vom Overlay erzeugt) und fällt je Schlüssel auf Englisch zurück. Der Patch kommt aus einem Upstream-PR, der noch nicht gemergt ist; bis dahin liegt er hier als eigener Commit.
+
+- **Code:** `app/features/seasonal-modifiers/seasonTwo.ts` (Auswahl der Tabelle nach Oberflächensprache, Regionsvarianten wie `de-AT` lesen die Basissprache, nur eigene Eigenschaften), `modifierHighlight.ts` (neu, Hervorhebung je Sprache; Englisch unverändert), `planner.ts` (Suche und Sortierung nach dem angezeigten Text), `app/server/utils/seasonPreview.ts` (die englische Tabelle bleibt Pflicht; unbrauchbare Fremdsprach-Tabellen und -Einträge werden verworfen, nie 503), `app/types/seasonPreview.ts`.
+- **Größe:** `season_de` macht die Datei von rund 31 KB auf rund 47 KB; die Obergrenze 256 KiB aus 3.18 bleibt unverändert und lässt das zu.
+- **Konfliktflächen:** `app/pages/resources/seasonal-modifiers.vue` (nur die Sprachübergabe an `previewModifiers`/`previewRules`), die Tests `seasonPreview.test.ts` und `useModifierPlanner.test.ts`.
+- **Rückkehr zu Upstream:** nach dem Merge des Upstream-PRs entfällt dieser Abschnitt, es ist kein eigener Code mehr übrig.
+- Tests: `app/server/utils/__tests__/seasonPreview.test.ts` (Route über den echten Verzeichnisleser: `season_de` kommt an, kaputtes `season_de` ergibt kein 503, Größe), `planner.test.ts`, `useModifierPlanner.test.ts` (Sprachwechsel behält die Auswahl).
+
 ---
 
 ## 4. Overlay-Quelle (`OVERLAY_URL`)
@@ -472,7 +482,7 @@ Die teuren Fehler sind die stillen (verschwundene deutsche Texte, tote Spieldate
 
 Öffentlicher Fork dafür: `MiwiDots/TarkovTrackerNuxt` (remote `fork`; dieses private Repo kann keine PRs stellen). Remotes hier: `origin` = `miwidot/stammtisch-tracker` (hier pushen), `upstream` = tarkovtracker-org (**nie pushen**), `fork` = MiwiDots (nur für Upstream-PRs).
 
-Offene Kandidaten: fehlender Publication-Eintrag für `teams`; ein Node-Pfad für die Spieldaten (Verzeichnis statt KV, unsicher ob gewollt); der Hinweis, dass `account-delete` (#1446) Anmeldungen ohne OAuth dauerhaft ausschließt; Realtime-Policy auf `teams` (mit `service_role` kommen Events, mit User-Token nicht). **Nicht zurückgeben:** alles Stammtisch-Spezifische (Branding, SSO, Supporter-Entfernung).
+Offener Upstream-PR: Season-2-Planer in der Oberflächensprache (3.22). Offene Kandidaten: fehlender Publication-Eintrag für `teams`; ein Node-Pfad für die Spieldaten (Verzeichnis statt KV, unsicher ob gewollt); der Hinweis, dass `account-delete` (#1446) Anmeldungen ohne OAuth dauerhaft ausschließt; Realtime-Policy auf `teams` (mit `service_role` kommen Events, mit User-Token nicht). **Nicht zurückgeben:** alles Stammtisch-Spezifische (Branding, SSO, Supporter-Entfernung).
 
 ## Lizenz
 
