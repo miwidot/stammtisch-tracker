@@ -9,7 +9,7 @@ menu link to `/setup`. Setup uses the same import controls and confirmation rule
 reusing `DataManagementCard` with restore-only mode.
 
 Players choose between **Quick import** (starting with Tarkov.dev profile import, which detects
-the game mode from the profile URL and auto-fills level, faction, edition, prestige, and skills,
+the game mode from the profile URL and imports level, faction, edition, prestige, skills, and earned achievements,
 followed by optional EFT game logs), **Set up manually / Fresh wipe** (mode selection, account-wide
 game edition, and per-mode faction, level, and PvP/PvE prestige), or **Restore a backup** (which
 jumps straight to the ready summary after restore). If Tarkov.dev is skipped on the import path,
@@ -35,12 +35,16 @@ The ready summary shows configured progress,
 offers optional cloud sign-in for guests, and links to Dashboard, Tasks, Needed Items, and
 TarkovMonitor.
 
+Hideout and Trader Overview use the same effective standing for the active mode. Setup
+evaluates planned quest reputation and manual loyalty together without saving the draft.
+Saved upgrades are not removed based on unresolved automatic standing during catalog loading.
+
 ## Stash screenshot import
 
 Needed Items → Import items from a screenshot reads one PNG, JPEG, or WebP on the device. Players
 drop, paste (Ctrl+V or the clipboard button) or choose the image, check the detected items, then
 pick how to save them. A dedicated worker decodes bounded pixels, detects grid regions, and
-matches the MIT-licensed Cultist Circle recognition features against static, hashed catalog shards. Screenshots,
+calls RatEye-TS to match item artwork and short names against static, hashed catalog shards. Screenshots,
 pixel features, and corrections are neither uploaded nor persisted. The save contains
 reviewed requirement counts, an image fingerprint, and an idempotency key.
 
@@ -180,7 +184,8 @@ It never silently substitutes the store for a caller-supplied detached snapshot.
 ### Files and validation
 
 - `app/features/stash-import/` — review, selection, preview, and save adapter.
-- `app/workers/stashScan.worker.ts`, `app/utils/stashScan/` — local decoding and recognition.
+- `app/workers/stashScan.worker.ts`, `app/utils/stashScan/` — local decoding, catalog loading, and worker integration.
+- [RatEye-TS](https://github.com/tarkovtracker-org/RatEye-TS/tree/v0.1.0) — browser recognition for grids, items, FIR badges, and stack counts.
 - `scripts/stash-scan/build-index.ts`, `public/stash-scan/` — offline catalog build and assets.
 - `supabase/migrations/20261115033731_commit_stash_item_import.sql` — atomic save and receipts.
 - `supabase/tests/database/stash_item_import.test.sql` and
@@ -218,6 +223,36 @@ It also checks current meds matching, the old-reference skip regression, flash-d
 and scaled/JPEG copies. The PNG is a calibration fixture, not held-out accuracy evidence. The
 checked-in original is never recompressed by the test.
 
+### Recognition comparison with native RatEye
+
+TarkovTracker keeps the same review and persistence workflow with RatEye-TS. The checked-in
+screenshot tests exercise the released package. Native RatEye uses OpenCV inventory and
+template processing, can use the cursor and hover geometry for single-item scans, and can
+verify an exact catalog short name with Tesseract. RatEye-TS finds grid regions across the
+frame and compares artwork and rendered label features against catalog templates. It reports
+candidate rankings, Found in Raid (FIR) evidence, and stack counts for review. The two engines
+have different geometry, identity, and abstention rules. Report a capability as unsupported
+when the tested native revision cannot produce it.
+
+Compare pinned engine revisions on the same captures with a frozen catalog and template
+bundle for each engine. Run whole-frame detection separately from identity recognition on
+supplied rectangles. Label item IDs, bounds, empty cells, visible FIR badges, and rendered
+stack counts. Include ambiguous artwork, rotated icons, wishlist and hover tints, raised and
+obscured badges, different scales and languages, and JPEG compression. Keep captures and
+labels local and share aggregate results by category. Reserve a set of entire captures for
+held-out evaluation so crops of one screenshot cannot enter both calibration and evaluation.
+
+For every revision, report matched-region precision and recall, exact top-1 ID among
+auto-accepted items, top-5 recall, the wrong auto-accept rate and review rate, separate FIR
+precision and recall on visible badges, and exact stack-count accuracy and abstentions.
+Report sample counts and p50 and p95 cold and warm browser timings on the same machine.
+Start with exact-label verification on the ambiguous-item cases where native RatEye resolves
+the correct item. Adopt a candidate only when held-out exact-ID accuracy improves at the
+same or lower wrong auto-accept rate, the known ambiguous controls still prompt review, and
+FIR false positives, stack-count errors, and p95 browser time stay within the baseline noise
+measured on repeated runs. Consider rotated or tinted template changes using the same
+protocol when the category breakdown shows a remaining gap.
+
 ### Rollout and rollback
 
 Apply the additive migration before deploying the importing frontend. To roll back the feature,
@@ -244,12 +279,15 @@ COMMIT;
 ## Tarkov.dev profile import
 
 **Summary.** Settings → Data Management lets a user import their in-game profile (level derived
-from cumulative XP, skills, faction, prestige, edition guess) from tarkov.dev's player-profile snapshots on the
-players.tarkov.dev host (the `profile/{aid}` path for PvP, `pve/{aid}` for PvE, and
-`pvp-season/{aid}` for Seasonal, each with a JSON suffix). Profile URLs fix the target mode, so
-Seasonal snapshots write only into active Seasonal progress. Opening the matching player page on tarkov.dev is the documented refresh workflow (Turnstile-guarded
-there); refetching here retrieves that snapshot, not live game progress. Snapshot freshness is
-checked independently, and propagation timing is not guaranteed.
+from cumulative XP, skills, faction, prestige, edition guess, and earned achievements) from
+tarkov.dev's player-profile snapshots on the players.tarkov.dev host (the `profile/{aid}` path for
+PvP, `pve/{aid}` for PvE, and `pvp-season/{aid}` for Seasonal, each with a JSON suffix). Profile
+URLs fix the target mode, so Seasonal snapshots write only into active Seasonal progress.
+Achievement imports add earned achievements to the selected mode's checklist after confirmation.
+Missing or empty achievement data leaves existing checklist progress intact. Opening the matching
+player page on tarkov.dev is the documented refresh workflow (Turnstile-guarded there). Refetching
+here retrieves the saved snapshot, which can lag behind live in-game progress. Snapshot freshness is checked independently, and propagation
+timing is not guaranteed.
 The upstream sends no CORS headers, so the browser cannot fetch it directly — everything goes
 through the Nitro proxy `/api/tarkov-dev/profile`, which layers cost and abuse controls.
 
@@ -286,18 +324,33 @@ through the Nitro proxy `/api/tarkov-dev/profile`, which layers cost and abuse c
 5. The client parser surfaces `updated` as `updatedAt`; the preview UI shows the snapshot date and
    warns when it is 2+ days old. Structured error codes (`profile_stale`, `profile_not_generated`,
    `rate_limited`, `cooldown_active`, `turnstile_failed`) map to localized, actionable messages.
+6. When a PvP/PvE profile reports a higher prestige than that mode's tracker level, the preview
+   (`TarkovDevPrestigeChoice`) stops and asks. **Archive** (signed in only, typed `PRESTIGE`
+   confirmation) archives the current run straight to the profile's level, which stamps
+   `prestigeStartedAt` with the archive time (the copy tells players to move it earlier if they
+   prestiged earlier), and then applies the profile to the fresh run. If the import fails after
+   that mode's archive committed, the error code `archived_import_failed` says so; a retry does
+   not archive again because the levels now match. A batch tracks archives per mode, so a mode
+   that archived and saved does not turn a later mode's failure into `archived_import_failed`.
+   If the tracker's prestige level changes during the confirm (another device), the import
+   stops before applying the affected mode and reports `prestige_changed` (or
+   `archived_import_failed` when that mode's archive already committed). Modes an earlier step of
+   a batch already applied stay applied. **Update the number** keeps current progress and
+   clears the stored start time, since it described the previous level. The composable refuses
+   single and batch confirms until every mismatched mode has an answer. A lower in-game prestige
+   shows a warning and keeps the previous lowering behavior.
 
 ### Files
 
 - `app/server/api/tarkov-dev/profile.get.ts` — proxy: limits, Turnstile, cache, freshness gate
 - `app/server/utils/turnstile.ts` — siteverify wrapper (fail-open on availability errors)
 - `app/utils/tarkovDevProfileSource.ts`, `app/utils/tarkovDevProfileParser.ts` — URL resolution and
-  payload parsing (`updatedAt`)
-- `app/composables/useTarkovDevImport.ts` — client flow, cooldown check, error-code mapping,
+  profile link generation, payload parsing (`updatedAt`), and localStorage cooldown bookkeeping
+- `app/features/settings/useTarkovDevImport.ts` — client flow, cooldown check, error-code mapping,
   automatic `fresh=1` retry after a stale rejection
 - `app/composables/useTurnstile.ts`, `app/utils/turnstileKeys.ts` — widget lifecycle + test keys
-- `app/utils/tarkovDevImportCooldown.ts` — localStorage cooldown bookkeeping
-- `app/features/settings/DataManagementCard.vue` — import UI, snapshot age, cooldown countdown
+- `app/features/settings/TarkovDevImportCard.vue` — import UI, snapshot age, cooldown countdown,
+  rendered by `app/features/settings/DataManagementCard.vue`
 - `docs/rate-limiting.md` — limiter ownership for this route
 
 ### Invariants
@@ -335,6 +388,13 @@ through the Nitro proxy `/api/tarkov-dev/profile`, which layers cost and abuse c
 - Ordinary success responses are browser-cacheable (`private`); explicit `fresh=1` responses and
   error responses never are.
 - The client accepts the verified Tarkov.dev `pvp-season` profile source for Seasonal progress.
+- A Seasonal profile, from a URL or a file, is importable only when its `updated` time falls inside
+  the `ACTIVE_SEASON` window. An earlier, later or missing time returns `profile_other_season`, is
+  checked again at confirmation, and is not overridable with `allowStale`. A stale response is
+  classified the same way from its `updatedAt`, so another season's profile offers a fresh recheck
+  but never the stale override. `updated` records when Tarkov.dev refreshed the profile, so it is
+  the best available evidence rather than proof of season.
+  PvP and PvE imports ignore the window.
   Seasonal EFT-log imports use the event and active-season safeguards specified in [EFT log import](#eft-log-import).
 
 ## EFT log import
@@ -419,6 +479,7 @@ Destination catalogs determine task eligibility and objective counts, and the or
 mode is restored. Application is not transactional across modes:
 failures explicitly warn that some progress may remain applied. Users can select the same logs
 to retry; state-setting operations preserve successful completions.
+Season 1 ends at 12:00 UTC on December 7, 2026, per [Battlestate’s shutdown announcement](https://t.me/escapefromtarkovEN/7033).
 Seasonal events outside the active season are skipped; assigning unresolved out-of-season
 events to Seasonal is blocked. Preview counts exclude those events and the shared confirmation
 guard shows the date warning and disables confirmation immediately for an invalid selection.
@@ -439,7 +500,7 @@ four-character suffix. Switching accounts resets version and data selection to t
 
 ### EFT log import resource budgets
 
-`app/utils/eftLogImportBudget.ts` caps a selection at 1 GiB supported input, 1 GiB actual expanded bytes, 100,000 evidence items, 16 Mi UTF-16 evidence characters, 8,192 files and archive entries, and 1 Mi UTF-16 characters in aggregate names. Count ignored entries and duplicate events and mode signals before retention. For loose-file selections, finish each session before reading the next, then reclaim evidence slots by keeping only mode transitions after combining all of its log channels. Keep the original source order for review. Archive and mixed selections retain the existing shared evidence accounting because later archive entries can add context to any session. Charge expanded bytes before decoding and copy retained strings to release decoded batches.
+`app/utils/eft-logs/sources.ts` caps a selection at 1 GiB supported input, 1 GiB actual expanded bytes, 100,000 evidence items, 16 Mi UTF-16 evidence characters, 8,192 files and archive entries, and 1 Mi UTF-16 characters in aggregate names. Count ignored entries and duplicate events and mode signals before retention. For loose-file selections, finish each session before reading the next, then reclaim evidence slots by keeping only mode transitions after combining all of its log channels. Keep the original source order for review. Archive and mixed selections retain the existing shared evidence accounting because later archive entries can add context to any session. Charge expanded bytes before decoding and copy retained strings to release decoded batches.
 
 Filesystem reads and decoded batches are 256 KiB, with 1 KiB compressed inflation slices and an independent 8 Mi-character unfinished-record ceiling. Yield after expanded batches and check cancellation between slices. Ignore unsupported entries without inflating them. An exceeded budget aborts the whole selection without a partial preview or progress write. Retry with fewer sessions or only relevant files.
 
@@ -455,8 +516,19 @@ Use privacy-normalized fixtures. Never commit raw logs. An October 2026 sample t
 - Saved cutoffs remain editable when a version filter removes that mode's events.
 - A per-destination **import since** time is an inclusive lower bound, entered in browser-local
   time. It applies to the original notification time (`dt`) when available, otherwise the receipt
-  timestamp; undated evidence is excluded when a cutoff exists. Unidentified evidence uses its
+  timestamp; undated evidence is excluded when a cutoff exists, and the skipped list labels it
+  `Unknown time`. Unidentified evidence uses its
   chosen destination's cutoff. Clearing a cutoff includes all selected history for that mode.
+- **Prestige cutoffs.** Each persistent mode's stored `prestigeStartedAt` (set when a run is
+  archived (the Settings → Prestige archive dialog asks for the in-game prestige time; a Tarkov.dev
+  import archive uses now), or edited in Settings → Prestige) seeds that mode's import-since cutoff when a preview
+  opens, so re-importing a Logs folder skips the previous prestige run by default. The preview
+  (`EftLogImportPrestigeCutoff`) lists the quests the cutoff skips with their event times, warns
+  when a prestige cutoff is cleared or when a mode at prestige 1+ has no start time, and offers to
+  save an edited cutoff as the start time for prestige 1 and above. Live sync applies the same
+  stored cutoffs, because the game replays old notifications on login. Live sync checkpoints
+  skipped events, so after moving a start time earlier, run a manual import or Full Re-scan to
+  pick up the quests it skipped. Prestige 0 and unset start times apply no cutoff.
 - Mode/history filters run before destination reconciliation. State filters run **after** choosing
   each quest's latest state, so excluding a later failure/restart cannot resurrect an earlier
   completion. Preview totals and confirmation use the same selection helper. Empty selections
@@ -468,10 +540,67 @@ Use privacy-normalized fixtures. Never commit raw logs. An October 2026 sample t
   self-prestige/reset event was established by the corpus: `/client/prestige/list` is a catalogue
   request; `PrestigeLevel` in friend/group snapshots may describe other players. Neither clears
   quests nor assigns the importing user's prestige. Do not infer reset boundaries from build
-  versions or a profile ID changing between modes.
+  versions or a profile ID changing between modes. A future prestige-request detector may only
+  suggest a start time from verified, privacy-normalized log evidence; it must never apply one.
 
 Completed-task imports restore objectives and may infer prerequisite states and story gates.
 They do not provide exact self XP, skill snapshots, partial objective handovers, or hideout
 progress. Missing history remains missing. If combining log and profile
 imports, apply the selected logs first, then a refreshed matching profile to align level/skills to
 that snapshot. The profile importer derives and saves the level from cumulative profile XP.
+
+### Remembered Logs folder, 1-click sync, account names, and delta preview
+
+- **Remembered folder handle (`useRememberedEftLogsFolder`)**: On browsers supporting
+  `window.showDirectoryPicker`, players can link their EFT `Logs` folder once and persist the
+  read-only `FileSystemDirectoryHandle` in IndexedDB (`tarkovtracker-eft-logs`). On revisit,
+  `queryPermission({ mode: 'read' })` checks whether persistent access (_"Allow on every visit"_)
+  is already active without prompting; otherwise `requestPermission` prompts once on **Sync Logs**.
+  Firefox and Brave with default settings lack this access. In an unsupported browser,
+  **Import Logs Once** in Live Sync opens Settings → Imports for a one-time folder or file
+  selection (`<input webkitdirectory>`, drag-and-drop, or `.log`/`.zip`).
+- **Direct incremental reader (`eftLogDirectoryReader`)**: Directory handle scans skip `log_arena_*`
+  directories and non-import files before opening `File` handles. Subsequent **Sync Logs** runs
+  pass `lastSyncedAt` (recorded per user/guest via `userScopedStorage`) and skip session folders
+  older than a 24-hour overlap window while always including the newest session and offering a
+  **Full Re-scan** option. If an incremental scan skips older sessions and finds no new quest
+  events, the UI shows an **All caught up** summary instead of an error.
+- **Account nicknames & pinning (`useEftLogAccountNames`, `/api/tarkov-dev/account-names`)**:
+  Detected numeric `AccountId`s are resolved client-side in three tiers—local user-defined alias
+  (`accountAliases`), linked TarkovTracker profile (`tarkovUid` + `displayName`), or a cached,
+  rate-limited public lookup against `players.tarkov.dev` returning only `nickname`. Full numeric
+  `AccountId`s are never rendered in the DOM (only the four-character suffix alongside the resolved
+  name and detected game modes). Confirming an import pins the selected account per user/guest so
+  future syncs pre-select it automatically.
+- **Delta preview (`eftLogImportDelta`)**: Compares selected log events read-only against the
+  tracker's stored per-mode `taskCompletions` without switching modes, highlighting new
+  completed, active, failed, and already-up-to-date counts alongside changing quest titles while
+  tucking raw scan counters under **Scan details**.
+
+### Live Auto-Sync (in-browser TarkovMonitor mode)
+
+- **App-scoped store & shell indicator (`useEftLogLiveSyncStore`, `AppBarLogSyncIndicator.vue`)**:
+  Live log watching lives in an app-scoped Pinia store hydrated during startup and auth session
+  transitions (`useAppInitialization`), keeping folder tailing active across SPA navigation while
+  serving both guest sessions and signed-in accounts.
+- **Incremental byte-offset tailing (`eftLogLiveTailer`, `eftLogRecordReader.peekPending`, `createEftLogFileParser.snapshot`)**:
+  Live sync starts with the newest non-Arena session and drains unread bytes from the previous
+  session before advancing. Files are read in bounded slices from their last offset. Routing
+  waits for a complete record. When a session ends with unresolved routing or mode evidence, its
+  original logs remain available through a full rescan, and live sync can continue on new sessions. An
+  account mismatch in a retired session likewise leaves that history for manual review and allows
+  a newer session for the pinned account to sync.
+- **Zero-click reload recovery & 1-click fallback**: When `queryPermission({ mode: 'read' })` is
+  already `'granted'` (_"Allow on every visit"_), live watching resumes automatically on load with
+  zero clicks. When permission is `'prompt'`, the status transitions to `needs_permission` with a
+  1-click **Resume Live Sync** action in the top bar indicator and Settings dropzone.
+- **Change detection & cross-tab coordination**: Uses `FileSystemObserver` when supported alongside
+  4-second polling in the elected tab and `visibilitychange`/`focus` catch-up ticks. Multiple open tabs
+  use Web Locks (`tt-eft-live-log-sync`) to hand off the active watcher. Follower tabs send
+  pause, pin, and Sync Now changes via `BroadcastChannel` (`tarkovtracker-eft-log-sync`).
+- **Session and save guards**: A batch waits for review when its detected profiles exclude the
+  pin, when multiple accounts need a pin, or when its game mode is unknown. Account changes stop
+  the watcher before progress initialization. A confirmed manual mode choice acknowledges the
+  corresponding live events while keeping the live event-time cutoff. Live sync retains failed batches for retry and
+  records an event-time checkpoint after a confirmed save or a no-op batch with no pending save.
+  The manual folder scan keeps its own cutoff. Successful quest changes record history and surface summary toasts.

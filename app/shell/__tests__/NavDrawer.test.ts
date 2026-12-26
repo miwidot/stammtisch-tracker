@@ -9,6 +9,7 @@ vi.mock('@/stores/useApp', () => ({
   useAppStore: () => ({
     mobileDrawerExpanded: false,
     drawerRail: false,
+    winterEnabled: false,
     setMobileDrawerExpanded: vi.fn(),
   }),
 }));
@@ -25,6 +26,7 @@ const mountDrawer = () =>
       stubs: {
         DrawerGameSettings: true,
         DrawerLevel: true,
+        WinterToggle: true,
         DrawerLinks: { template: '<div data-testid="drawer-links" />' },
         NuxtImg: { props: ['src', 'alt'], template: '<img :src="src" :alt="alt" />' },
         NuxtLink: { props: ['to'], template: '<a :href="to"><slot /></a>' },

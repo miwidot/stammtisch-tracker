@@ -1,9 +1,7 @@
 <template>
-  <div id="skills" class="scroll-mt-16">
+  <div id="skills" class="scroll-mt-32 lg:scroll-mt-24">
     <GenericCard
       icon="mdi-brain"
-      icon-color="info"
-      highlight-color="info"
       :fill-height="false"
       :title="$t('settings.skills.title')"
       title-classes="text-lg font-semibold"
@@ -29,64 +27,29 @@
           <p class="text-surface-400 text-xs">
             {{ $t('settings.skills.intro', { max: MAX_SKILL_LEVEL }) }}
           </p>
-          <div
+          <SkillsToolbar
             v-if="allGameSkills.length > 0"
-            class="flex flex-col gap-3 md:flex-row md:flex-wrap md:items-center"
+            v-model:search="searchQuery"
+            v-model:filter="skillFilter"
+            :filter-options="filterOptions"
+            :can-reset-all="adjustedSkills.length > 0"
+            :search-input-id="SEARCH_INPUT_ID"
+            :reset-all-button-id="RESET_ALL_BUTTON_ID"
+            @reset-all="openResetAllDialog"
+          />
+          <UButton
+            v-if="canPreview"
+            color="neutral"
+            variant="soft"
+            :icon="previewToggle.icon"
+            :aria-expanded="expanded"
+            aria-controls="skill-rows"
+            @click="expanded = !expanded"
           >
-            <UInput
-              :id="SEARCH_INPUT_ID"
-              v-model="searchQuery"
-              type="text"
-              autocomplete="off"
-              icon="i-mdi-magnify"
-              size="sm"
-              class="w-full md:w-60"
-              :placeholder="$t('settings.skills.search_placeholder')"
-              :aria-label="$t('settings.skills.search_placeholder')"
-            >
-              <template v-if="searchQuery" #trailing>
-                <UButton
-                  icon="i-mdi-close"
-                  size="xs"
-                  variant="link"
-                  color="neutral"
-                  :aria-label="$t('common.clear_search')"
-                  @click="searchQuery = ''"
-                />
-              </template>
-            </UInput>
-            <div
-              class="flex flex-wrap items-center gap-1"
-              role="group"
-              :aria-label="$t('settings.skills.filter_label')"
-            >
-              <UButton
-                v-for="option in filterOptions"
-                :key="option.value"
-                size="xs"
-                v-bind="getToggleProps(skillFilter === option.value, 'soft', 'ghost')"
-                :disabled="option.disabled"
-                @click="skillFilter = option.value"
-              >
-                {{ option.label }}
-                <span class="text-surface-400 tabular-nums">{{ option.count }}</span>
-              </UButton>
-            </div>
-            <UButton
-              v-if="adjustedSkills.length > 0"
-              :id="RESET_ALL_BUTTON_ID"
-              icon="i-mdi-restore"
-              size="xs"
-              variant="ghost"
-              color="neutral"
-              class="md:ml-auto"
-              @click="openResetAllDialog"
-            >
-              {{ $t('settings.skills.reset_all') }}
-            </UButton>
-          </div>
-          <div v-if="visibleSkills.length > 0" class="@container space-y-5">
-            <div v-for="group in skillGroups" :key="group.category ?? 'all'">
+            {{ previewToggle.label }}
+          </UButton>
+          <div v-if="visibleSkills.length > 0" id="skill-rows" class="@container space-y-5">
+            <div v-for="group in skillGroups" :key="group.category">
               <h3
                 v-if="group.label"
                 class="text-surface-400 mb-2 flex items-center gap-2 text-xs font-semibold tracking-wide uppercase"
@@ -168,6 +131,7 @@
   import { useSkillCalculation } from '@/composables/useSkillCalculation';
   import SkillLevelRow from '@/features/settings/SkillLevelRow.vue';
   import { getSkillCardId, getSkillInputId } from '@/features/settings/skillsCardIds';
+  import SkillsToolbar from '@/features/settings/SkillsToolbar.vue';
   import { usePreferencesStore } from '@/stores/usePreferences';
   import {
     getSkillCategory,
@@ -177,12 +141,12 @@
     type SkillSortMode,
   } from '@/utils/constants';
   import { getQueryString } from '@/utils/routeHelpers';
-  import { formatSkillName } from '@/utils/skillHelpers';
+  import { classifySkillLevelKeystroke, formatSkillName } from '@/utils/skillHelpers';
   type GameSkill = ReturnType<typeof useSkillCalculation>['allGameSkills']['value'][number];
   type SkillFilter = 'all' | 'needed' | 'adjusted';
   type ButtonVariant = 'solid' | 'outline' | 'soft' | 'ghost';
   interface SkillGroup {
-    category: SkillCategory | null;
+    category: SkillCategory | 'all';
     label?: string;
     skills: GameSkill[];
   }
@@ -229,6 +193,7 @@
     label,
     count,
     disabled: count === 0 && skillFilter.value !== value,
+    toggle: getToggleProps(skillFilter.value === value, 'soft', 'ghost'),
   });
   const filterOptions = computed(() => [
     createFilterOption('all', t('common.all'), allGameSkills.value.length),
@@ -252,16 +217,39 @@
       value.toLocaleLowerCase().includes(query)
     );
   };
-  const visibleSkills = computed(() =>
+  const matchedSkills = computed(() =>
     allGameSkills.value.filter(
       (skill) =>
         skill.key === editingSkillKey.value ||
         (FILTER_PREDICATES[skillFilter.value](skill) && matchesSearch(skill))
     )
   );
+  const previewCount = 4;
+  const expanded = ref(false);
+  const previewToggle = computed(() =>
+    expanded.value
+      ? { icon: 'i-mdi-chevron-up', label: t('settings.skills.show_less') }
+      : {
+          icon: 'i-mdi-chevron-down',
+          label: t('settings.skills.show_all', { count: allGameSkills.value.length }),
+        }
+  );
+  const canPreview = computed(
+    () =>
+      skillFilter.value === 'all' &&
+      !normalizedSearch.value &&
+      allGameSkills.value.length > previewCount
+  );
+  const visibleSkills = computed(() => {
+    if (!canPreview.value || expanded.value) return matchedSkills.value;
+    // Keep a focused editor mounted if late quest metadata changes priority order.
+    return matchedSkills.value.filter(
+      (skill, index) => index < previewCount || skill.key === editingSkillKey.value
+    );
+  });
   const skillGroups = computed<SkillGroup[]>(() => {
     if (skillSortMode.value !== 'ingame') {
-      return [{ category: null, skills: visibleSkills.value }];
+      return [{ category: 'all', skills: visibleSkills.value }];
     }
     return SKILL_CATEGORY_ORDER.map((category) => ({
       category,
@@ -309,45 +297,11 @@
     }
   };
   const preventInvalidInput = (e: KeyboardEvent) => {
-    if (e.ctrlKey || e.metaKey) {
-      return;
-    }
-    if (['-', '+', 'e'].includes(e.key)) {
-      e.preventDefault();
-      return;
-    }
-    if (
-      [
-        'Backspace',
-        'Delete',
-        'ArrowLeft',
-        'ArrowRight',
-        'ArrowUp',
-        'ArrowDown',
-        'Home',
-        'End',
-        'PageUp',
-        'PageDown',
-        'Tab',
-        'Enter',
-      ].includes(e.key)
-    ) {
-      return;
-    }
-    const target = e.currentTarget instanceof HTMLInputElement ? e.currentTarget : null;
-    if (!target) {
-      return;
-    }
-    const currentVal = target.value;
-    const selectionStart = target.selectionStart ?? 0;
-    const selectionEnd = target.selectionEnd ?? currentVal.length;
-    const nextValStr = currentVal.slice(0, selectionStart) + e.key + currentVal.slice(selectionEnd);
-    const nextVal = parseFloat(nextValStr);
-    const isNumeric = /^\d*\.?\d{0,2}$/.test(nextValStr);
-    if (!isNumeric || Number.isNaN(nextVal) || nextVal > MAX_SKILL_LEVEL) {
-      e.preventDefault();
-      showSkillLimitToast();
-    }
+    const input = e.currentTarget instanceof HTMLInputElement ? e.currentTarget : null;
+    const outcome = classifySkillLevelKeystroke(e, input);
+    if (outcome === 'allow') return;
+    e.preventDefault();
+    if (outcome === 'warn') showSkillLimitToast();
   };
   const showSkillLimitToast = () => {
     if (skillLimitToastShown.value) return;
@@ -446,7 +400,8 @@
     return skillCalculation.getSkillMetadata(skillQuery);
   };
   const revealSkillCard = async (skillKey: string): Promise<HTMLElement | null> => {
-    if (!visibleSkills.value.some((skill) => skill.key === skillKey)) {
+    expanded.value = true;
+    if (!matchedSkills.value.some((skill) => skill.key === skillKey)) {
       clearFilters();
       await nextTick();
     }

@@ -1,6 +1,6 @@
-import { RESOURCES } from '../features/resources/resourceData';
 import english from '../locales/en.json';
 // Fork: instance name comes from one constant.
+import { RESOURCES } from './resources/resourceData';
 import { SITE_NAME, SITE_TITLE_SUFFIX } from './siteBrand';
 export const SEO_ORIGIN = 'https://tarkovtracker.org';
 const PUBLIC_PAGE_KEYS = {
@@ -24,8 +24,14 @@ export const PUBLIC_SEO_ROUTES: string[] = [
   ...GUIDES.map((resource) => `/resources/${resource.slug}`),
 ];
 const CLIENT_PAGE_KEYS = {
+  '/leaderboards': 'leaderboards',
+  '/resources/ammo': 'ammo',
+  '/resources/armor-plates': 'armor_plates',
   '/resources/seasonal-modifiers': 'seasonal_modifiers',
   '/tasks/traders': 'tasks_traders',
+  '/traders': 'traders',
+  '/traders/tasks': 'trader_tasks',
+  '/traders/unlocks': 'trader_unlocks',
   '/tasks/maps': 'tasks_maps',
   '/tasks/graph': 'tasks_graph',
   '/settings': 'settings',

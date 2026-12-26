@@ -132,7 +132,7 @@
   });
   const sectionClasses = 'bg-surface-900/80 rounded-lg border border-white/10 p-5 sm:p-6';
   const linkClasses =
-    'text-info-400 hover:text-info-300 focus-visible:ring-primary-500 rounded underline transition-colors focus-visible:ring-2 focus-visible:outline-none';
+    'text-info-400 hover:text-info-300 focus-visible:ring-primary-400 rounded underline transition-colors focus-visible:ring-2 focus-visible:outline-none';
   interface RelatedProject {
     href: string;
     labelKey: string;

@@ -7,6 +7,7 @@ import {
   setResponseHeaders,
 } from 'h3';
 import { useRuntimeConfig } from '#imports';
+import { readBoundedJson } from '@/server/utils/boundedJson';
 import { createLogger } from '@/server/utils/logger';
 import { createProfileMemoryCache } from '@/server/utils/profileMemoryCache';
 import { withRedactedAccountIds } from '@/server/utils/redactAccountIds';
@@ -20,6 +21,8 @@ import {
   type SharedCacheHandle,
   type SharedRateLimitResult,
 } from '@/server/utils/sharedEdgeStore';
+import { logSharedStoreFailure } from '@/server/utils/sharedStoreFailureLogger';
+import { toPositiveInteger } from '@/server/utils/tarkovAccessConfig';
 import { verifyTurnstileToken } from '@/server/utils/turnstile';
 import { TARKOVTRACKER_USER_AGENT } from '@/server/utils/userAgent';
 import { isGameMode, type GameMode } from '@/utils/constants';
@@ -61,12 +64,6 @@ type CachedProfileEntry = {
 function readSingleQueryValue(value: unknown): string {
   if (Array.isArray(value)) return typeof value[0] === 'string' ? value[0] : '';
   return typeof value === 'string' ? value : '';
-}
-function toPositiveInteger(value: unknown, fallback: number): number {
-  const numeric = typeof value === 'number' ? value : Number(value);
-  if (!Number.isFinite(numeric)) return fallback;
-  const integer = Math.trunc(numeric);
-  return integer > 0 ? integer : fallback;
 }
 function toNonNegativeInteger(value: unknown, fallback: number): number {
   const numeric = typeof value === 'number' ? value : Number(value);
@@ -146,15 +143,6 @@ function setSuccessCacheHeaders(event: H3Event, cacheTtlMs: number, wantsFresh: 
   const maxAgeSeconds = Math.max(1, Math.floor(cacheTtlMs / 1000));
   setResponseHeader(event, 'Cache-Control', `private, max-age=${maxAgeSeconds}`);
 }
-function logSharedStoreFailure(message: string) {
-  return ({ action, error, key }: { action: string; error: unknown; key: string }) => {
-    logger.warn(message, {
-      action,
-      error: error instanceof Error ? error.message : String(error),
-      key,
-    });
-  };
-}
 async function consumeRateLimit(
   handle: SharedCacheHandle,
   prefix: string,
@@ -168,7 +156,7 @@ async function consumeRateLimit(
     key,
     limit,
     windowMs,
-    logSharedStoreFailure('Tarkov.dev profile rate-limit cache operation failed')
+    logSharedStoreFailure(logger, 'Tarkov.dev profile rate-limit cache operation failed')
   );
 }
 async function readCachedProfile(
@@ -179,7 +167,7 @@ async function readCachedProfile(
     handle,
     PROFILE_CACHE_PREFIX,
     key,
-    logSharedStoreFailure('Tarkov.dev profile cache operation failed')
+    logSharedStoreFailure(logger, 'Tarkov.dev profile cache operation failed')
   );
   if (isCachedProfileEntry(payload)) return payload;
   // No edge cache on this server (Node): fall back to the in-process one.
@@ -198,7 +186,7 @@ async function writeCachedProfile(
     key,
     entry,
     ttlMs,
-    logSharedStoreFailure('Tarkov.dev profile cache operation failed')
+    logSharedStoreFailure(logger, 'Tarkov.dev profile cache operation failed')
   );
 }
 function resolveAllowedTurnstileHostnames(appUrl: unknown, secretKey: string): string[] {
@@ -334,35 +322,13 @@ async function fetchUpstreamProfileResponse(
     throw createProfileFetchError(isAbortError(error) ? 504 : 502);
   }
 }
-async function readBoundedJson(response: Response): Promise<unknown> {
-  const declared = Number(response.headers.get('content-length'));
-  if (Number.isFinite(declared) && declared > MAX_PROFILE_BYTES) {
-    throw new RangeError('profile response too large');
-  }
-  // Test doubles and some runtimes expose only json(); real responses stream through the cap.
-  if (!response.body) return (await response.json()) as unknown;
-  const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.byteLength;
-    if (total > MAX_PROFILE_BYTES) {
-      await reader.cancel();
-      throw new RangeError('profile response too large');
-    }
-    chunks.push(value);
-  }
-  return JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown;
-}
 async function parseAndValidateProfileResponse(
   response: Response,
   profileJsonUrl: string
 ): Promise<unknown> {
   let body: unknown;
   try {
-    body = await readBoundedJson(response);
+    body = await readBoundedJson(response, MAX_PROFILE_BYTES);
   } catch (error) {
     logger.error('Tarkov.dev profile JSON parse failed', {
       error: readErrorForLog(error),

@@ -1,312 +1,226 @@
 // @vitest-environment happy-dom
-import { formatWithOptions } from 'node:util';
-import { mockNuxtImport } from '@nuxt/test-utils/runtime';
+import { emptyTaskIdAliases } from '@tarkovtracker/progress-contracts/taskIdAliases';
+import { createApp, createRouter, getRequestHeader, toWebHandler, type H3Event } from 'h3';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { BASE_SITE_CONTEXT, createRouterStub } from '@/server/utils/__tests__/eventStubs';
-import type { H3Event } from 'h3';
-const {
-  mockComputeStreamerKappaMetrics,
-  mockFetchOverlay,
-  mockGetRequestHeader,
-  mockGetRouterParam,
-  mockProcessTaskData,
-  mockSetResponseHeader,
-  mockUseRuntimeConfig,
-} = vi.hoisted(() => ({
-  mockComputeStreamerKappaMetrics: vi.fn(),
-  mockFetchOverlay: vi.fn(),
-  mockGetRequestHeader: vi.fn(),
-  mockGetRouterParam: vi.fn(),
-  mockProcessTaskData: vi.fn(),
-  mockSetResponseHeader: vi.fn(),
-  mockUseRuntimeConfig: vi.fn(),
+import handler from '@/server/api/streamer/[userId]/[mode]/kappa.get';
+import { testOverlayEditions } from '@/server/utils/__tests__/overlayFixtures';
+import { COLLECTOR_TASK_ID } from '@/server/utils/streamerKappa';
+const { batch, neutral, profile } = vi.hoisted(() => ({
+  batch: vi.fn(),
+  neutral: vi.fn(),
+  profile: vi.fn(),
 }));
-const mockDollarFetch = vi.fn();
-vi.mock('h3', async () => {
-  const actual = await vi.importActual('h3');
-  return {
-    ...actual,
-    getRequestHeader: mockGetRequestHeader,
-    getRouterParam: mockGetRouterParam,
-    setResponseHeader: mockSetResponseHeader,
-  };
-});
-vi.mock('@/composables/useGraphBuilder', () => ({
-  useGraphBuilder: () => ({
-    processTaskData: mockProcessTaskData,
-  }),
+vi.mock('@/server/api/profile/[userId]/[mode].get', () => ({ loadSharedProfile: profile }));
+vi.mock('@/server/utils/serveCatalog', () => ({
+  readCatalogBatch: batch,
+  readNeutralCatalog: neutral,
 }));
-vi.mock('@/server/utils/overlay', () => ({ fetchOverlay: mockFetchOverlay }));
-vi.mock('@/server/utils/streamerKappa', () => ({
-  computeStreamerKappaMetrics: mockComputeStreamerKappaMetrics,
-}));
-mockNuxtImport('useRouter', () => () => createRouterStub());
-mockNuxtImport('useRuntimeConfig', () => mockUseRuntimeConfig);
-describe('Streamer Kappa API', () => {
-  const USER_ID = '11111111-1111-4111-8111-111111111111';
-  let mockEvent: Partial<H3Event>;
-  let originalFetch: typeof mockDollarFetch | undefined;
-  beforeEach(() => {
-    vi.resetAllMocks();
-    vi.resetModules();
-    vi.stubEnv('OVERLAY_TOKEN', '');
-    mockFetchOverlay.mockResolvedValue({
-      overlay: {
-        editions: {
-          standard: {
-            defaultCultistCircleLevel: 0,
-            defaultStashLevel: 1,
-            excludedTaskIds: [],
-            id: 'standard',
-            title: 'Standard',
-            traderRepBonus: {},
-            value: 4,
-          },
-        },
-      },
-      meta: { status: 'fresh', sourceUrl: 'https://overlay.example.test/overlay.json' },
-    });
-    mockUseRuntimeConfig.mockReturnValue({ public: { appUrl: 'https://tarkovtracker.org' } });
-    mockEvent = {
-      context: {
-        ...BASE_SITE_CONTEXT,
-      },
-    };
-    mockGetRouterParam.mockImplementation((_, key: string) => {
-      if (key === 'userId') return USER_ID;
-      if (key === 'mode') return 'pvp';
-      return undefined;
-    });
-    mockGetRequestHeader.mockImplementation((_, key: string) => {
-      if (key === 'host') return 'tarkovtracker.org';
-      if (key === 'x-forwarded-for') return '203.0.113.5';
-      return undefined;
-    });
-    mockProcessTaskData.mockReturnValue({
-      neededItemTaskObjectives: [],
-      tasks: [{ id: 'task-1' }],
-    });
-    mockComputeStreamerKappaMetrics.mockReturnValue({
-      items: { collected: 10, percentage: 50, remaining: 10, total: 20 },
-      tasks: { completed: 20, percentage: 40, remaining: 30, total: 50 },
-    });
-    originalFetch = (globalThis as unknown as { $fetch?: typeof mockDollarFetch }).$fetch;
-    (globalThis as unknown as { $fetch?: typeof mockDollarFetch }).$fetch = mockDollarFetch;
-  });
-  afterEach(() => {
-    vi.unstubAllEnvs();
-    if (typeof originalFetch === 'undefined') {
-      delete (globalThis as unknown as { $fetch?: typeof mockDollarFetch }).$fetch;
-      return;
-    }
-    (globalThis as unknown as { $fetch?: typeof mockDollarFetch }).$fetch = originalFetch;
-  });
-  it.each(['', 'overlay-test-sentinel'])(
-    'returns computed streamer kappa metrics with overlay token %j',
-    async (overlayToken) => {
-      vi.stubEnv('OVERLAY_TOKEN', overlayToken);
-      mockDollarFetch.mockImplementation(async (input: string) => {
-        if (input === `/api/profile/${USER_ID}/pvp`) {
-          return {
-            data: {
-              displayName: 'PublicPlayer',
-              pmcFaction: 'USEC',
-              taskCompletions: { 'task-1': { complete: true, failed: false } },
-              taskObjectives: {},
-            },
-            gameEdition: 4,
-            mode: 'pvp',
-            userId: USER_ID,
-            visibility: 'public',
-          };
-        }
-        if (input === '/api/tarkov/strings') return { data: { strings: {} } };
-        if (input === '/api/tarkov/tasks-core') {
-          return { data: { tasks: [{ id: 'task-1' }] } };
-        }
-        if (input === '/api/tarkov/tasks-objectives') {
-          return { data: { tasks: [{ id: 'task-1', failConditions: [], objectives: [] }] } };
-        }
-        throw new Error(`Unexpected fetch: ${input}`);
-      });
-      const { default: handler } = await import('@/server/api/streamer/[userId]/[mode]/kappa.get');
-      const result = await handler(mockEvent as H3Event);
-      expect(mockDollarFetch).toHaveBeenCalledWith(`/api/profile/${USER_ID}/pvp`, {
-        headers: {
-          host: 'tarkovtracker.org',
-          'x-forwarded-for': '203.0.113.5',
-        },
-      });
-      expect(mockDollarFetch).toHaveBeenCalledWith('/api/tarkov/tasks-core', {
-        headers: {
-          host: 'tarkovtracker.org',
-          'x-forwarded-for': '203.0.113.5',
-        },
-        query: { gameMode: 'regular' },
-        onResponse: expect.any(Function),
-      });
-      expect(mockDollarFetch).toHaveBeenCalledWith('/api/tarkov/tasks-objectives', {
-        headers: {
-          host: 'tarkovtracker.org',
-          'x-forwarded-for': '203.0.113.5',
-        },
-        query: { gameMode: 'regular' },
-        onResponse: expect.any(Function),
-      });
-      expect(mockSetResponseHeader).toHaveBeenCalledWith(
-        mockEvent,
-        'Cache-Control',
-        'no-store, max-age=0'
-      );
-      expect(mockComputeStreamerKappaMetrics).toHaveBeenCalled();
-      // The editions come from the configured overlay source; no request is aimed at a hardcoded
-      // upstream host and nothing but the profile and catalog routes goes through $fetch.
-      expect(mockFetchOverlay).toHaveBeenCalledTimes(1);
-      expect(mockDollarFetch.mock.calls.every(([input]) => String(input).startsWith('/api/'))).toBe(
-        true
-      );
-      expect(result).toMatchObject({
-        displayName: 'PublicPlayer',
-        items: { collected: 10, percentage: 50, remaining: 10, total: 20 },
-        mode: 'pvp',
-        tasks: { completed: 20, percentage: 40, remaining: 30, total: 50 },
-        userId: USER_ID,
-        visibility: 'public',
-      });
-    }
+const request = toWebHandler(createApp().use(createRouter().get('/:userId/:mode/kappa', handler)));
+const userId = '11111111-1111-4111-8111-111111111111';
+const call = (mode = 'pvp', ip = '192.0.2.1') =>
+  request(
+    new Request(`https://tracker.test/${userId}/${mode}/kappa`, {
+      headers: { 'cf-connecting-ip': ip },
+    })
   );
-  it('does not log the configured token when the overlay is unavailable', async () => {
-    const token = 'overlay-test-sentinel';
-    vi.stubEnv('OVERLAY_TOKEN', token);
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    mockFetchOverlay.mockResolvedValue({
-      overlay: null,
-      meta: {
-        status: 'missing',
-        sourceUrl: 'https://overlay.example.test/overlay.json',
-        error: 'HTTP 403',
-      },
-    });
-    mockDollarFetch.mockImplementation(async (input: string) => {
-      if (input === `/api/profile/${USER_ID}/pvp`) {
-        return { data: {}, gameEdition: 4, mode: 'pvp', userId: USER_ID, visibility: 'public' };
-      }
-      return { data: { tasks: [] } };
-    });
-    const { default: handler } = await import('@/server/api/streamer/[userId]/[mode]/kappa.get');
-    await handler(mockEvent as H3Event);
-    expect(warn).toHaveBeenCalledWith(
-      '[StreamerKappaApi]',
-      'Editions overlay unavailable for streamer metrics',
-      'HTTP 403'
-    );
-    const logged = warn.mock.calls.map((args) => formatWithOptions({}, ...args)).join('\n');
-    expect(logged).not.toContain(token);
+const standard = { id: 'standard', ...testOverlayEditions.standard };
+let release = 0;
+let englishEntry: { key: string; bytes: number };
+let size: number;
+let data: Record<string, unknown>;
+function fixtures(id: string) {
+  return {
+    'tasks-core': {
+      tasks: [{ id, name: '@tt:quest', trader: { name: '@tt:vendor' }, kappaRequired: true }],
+    },
+    'tasks-objectives': {
+      tasks: [
+        {
+          id,
+          objectives: [
+            { id: 'give', type: 'giveItem', item: { id: 'item' }, count: 3 },
+            { id: 'find', type: 'findItem', item: { id: 'item' }, count: 3 },
+          ],
+        },
+      ],
+    },
+    editions: { editions: [standard] },
+    strings: { strings: { '@tt:quest': 'Collector', '@tt:vendor': 'Fence' } },
+  };
+}
+beforeEach(() => {
+  vi.resetAllMocks();
+  vi.stubGlobal('$fetch', vi.fn());
+  release++;
+  size = 1024;
+  englishEntry = { key: 'neutral-catalog-v1/strings/en/first', bytes: 1024 };
+  data = fixtures(COLLECTOR_TASK_ID);
+  profile.mockResolvedValue({
+    visibility: 'public',
+    data: { taskObjectives: { give: { count: 1 } } },
   });
-  it('never calls an upstream overlay host itself, even when the configured overlay fails', async () => {
-    const hostFetch = vi.spyOn(globalThis, 'fetch');
-    mockFetchOverlay.mockRejectedValue(new Error('boom'));
-    mockDollarFetch.mockImplementation(async (input: string) => {
-      if (input === `/api/profile/${USER_ID}/pvp`) {
-        return { data: {}, gameEdition: 4, mode: 'pvp', userId: USER_ID, visibility: 'public' };
-      }
-      return { data: { tasks: [] } };
-    });
-    const { default: handler } = await import('@/server/api/streamer/[userId]/[mode]/kappa.get');
-    await handler(mockEvent as H3Event);
-    expect(hostFetch).not.toHaveBeenCalled();
-    expect(mockDollarFetch.mock.calls.some(([input]) => /^https?:/.test(String(input)))).toBe(
-      false
-    );
-    hostFetch.mockRestore();
-  });
-  it('conceals legacy private shared profile errors with the generic not-found response', async () => {
-    mockDollarFetch.mockRejectedValueOnce({
-      statusCode: 403,
-      statusMessage: 'Profile is private for this mode',
-    });
-    const { default: handler } = await import('@/server/api/streamer/[userId]/[mode]/kappa.get');
-    await expect(handler(mockEvent as H3Event)).rejects.toMatchObject({
-      statusCode: 404,
-      statusMessage: 'Profile not found',
-    });
-  });
-  it('maps non-private 403 shared profile errors to service unavailable', async () => {
-    mockDollarFetch.mockRejectedValueOnce({ statusCode: 403, statusMessage: 'Forbidden' });
-    const { default: handler } = await import('@/server/api/streamer/[userId]/[mode]/kappa.get');
-    await expect(handler(mockEvent as H3Event)).rejects.toThrow('Shared profiles unavailable');
-  });
+  batch.mockImplementation(async () => ({
+    identity: String(release),
+    manifest: { completedAt: release, entries: { 'strings/en': englishEntry } },
+    size,
+  }));
+  neutral.mockImplementation(async (_, name) => ({ release: String(release), data: data[name] }));
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+describe('streamer Kappa', () => {
   it.each([
     ['pvp', 'regular'],
     ['pve', 'pve'],
     ['seasonal', 'pvp-season'],
-  ])(
-    'retries a complete %s snapshot and always requests English strings',
-    async (mode, gameMode) => {
-      mockGetRouterParam.mockImplementation((_, key) => (key === 'mode' ? mode : USER_ID));
-      let coreRequests = 0;
-      const key = '@tt:regular:tasks:name';
-      mockDollarFetch.mockImplementation(async (input: string, options) => {
-        if (input.startsWith('/api/profile/')) return { data: {}, visibility: 'public' };
-        if (!input.startsWith('/api/tarkov/')) return {};
-        if (input.endsWith('/tasks-core')) coreRequests++;
-        const release = input.endsWith('/strings') || coreRequests > 1 ? '2' : '1';
-        options.onResponse({
-          response: { headers: new Headers({ 'X-Catalog-Release': release }) },
-        });
-        if (input.endsWith('/strings')) return { data: { strings: { [key]: 'Second release' } } };
-        if (input.endsWith('/tasks-core'))
-          return { data: { tasks: [{ id: 'task-1', name: key, experience: coreRequests }] } };
-        return {
-          data: { tasks: [{ id: 'task-1', objectives: [{ id: 'objective', description: key }] }] },
-        };
-      });
-      const { default: handler } = await import('@/server/api/streamer/[userId]/[mode]/kappa.get');
-      await handler(mockEvent as H3Event);
-      expect(coreRequests).toBe(2);
-      expect(mockProcessTaskData).toHaveBeenCalledWith([
-        expect.objectContaining({
-          id: 'task-1',
-          name: 'Second release',
-          experience: 2,
-          objectives: [{ id: 'objective', description: 'Second release' }],
-        }),
-      ]);
-      const requests = mockDollarFetch.mock.calls.filter(([url]) => url.startsWith('/api/tarkov/'));
-      expect(requests).toHaveLength(6);
-      for (const [url, options] of requests) {
-        expect(options.query).toEqual(url.endsWith('/strings') ? { lang: 'en' } : { gameMode });
-      }
+  ])('prepares neutral %s once and checks every viewer', async (mode, catalogMode) => {
+    const first = await call(mode);
+    expect(first.headers.get('cache-control')).toBe('no-store, max-age=0');
+    expect(await first.json()).toMatchObject({
+      userId,
+      mode,
+      visibility: 'public',
+      displayName: null,
+      items: { collected: 1, total: 3 },
+      tasks: { total: 1, completed: 0 },
+    });
+    profile.mockResolvedValueOnce({
+      visibility: 'owner',
+      data: { displayName: 'Viewer', taskCompletions: { [COLLECTOR_TASK_ID]: { complete: true } } },
+    });
+    expect(await (await call(mode, '192.0.2.2')).json()).toMatchObject({
+      visibility: 'owner',
+      displayName: 'Viewer',
+      items: { collected: 3 },
+      tasks: { completed: 1 },
+    });
+    expect(
+      profile.mock.calls.map(([event]) => getRequestHeader(event as H3Event, 'cf-connecting-ip'))
+    ).toEqual(['192.0.2.1', '192.0.2.2']);
+    expect(neutral.mock.calls.map(([, name, apiMode]) => [name, apiMode])).toEqual(
+      ['tasks-core', 'tasks-objectives', 'editions'].map((name) => [name, catalogMode])
+    );
+    expect(batch).toHaveBeenCalledTimes(2);
+    expect($fetch).not.toHaveBeenCalled();
+    profile.mockRejectedValueOnce({ statusCode: 404 });
+    expect((await call(mode)).status).toBe(404);
+    expect(batch).toHaveBeenCalledTimes(2);
+  });
+  it('loads English only once for the fallback and refreshes on manifest change', async () => {
+    data = fixtures('fallback');
+    expect((await (await call()).json()).items.total).toBe(3);
+    await call();
+    expect(neutral).toHaveBeenCalledTimes(4);
+    release++;
+    data.strings = { strings: { '@tt:quest': 'Collector', '@tt:vendor': 'Other' } };
+    expect((await (await call()).json()).items.total).toBe(0);
+    expect(neutral).toHaveBeenCalledTimes(8);
+  });
+  it.each(['key', 'bytes'] as const)(
+    'refreshes fallback when only the English entry %s changes',
+    async (field) => {
+      data = fixtures('fallback');
+      expect((await (await call()).json()).items.total).toBe(3);
+      await call();
+      expect(neutral).toHaveBeenCalledTimes(4);
+      englishEntry =
+        field === 'key'
+          ? { ...englishEntry, key: 'neutral-catalog-v1/strings/en/replacement' }
+          : { ...englishEntry, bytes: englishEntry.bytes + 1 };
+      data.strings = { strings: { '@tt:quest': 'Collector', '@tt:vendor': 'Other' } };
+      expect((await (await call()).json()).items.total).toBe(0);
+      await call();
+      expect(neutral).toHaveBeenCalledTimes(8);
+    }
+  );
+  it('projects task and objective aliases before computing metrics', async () => {
+    const ledger = emptyTaskIdAliases();
+    const objective = '222222222222222222222222';
+    ledger.modes.regular = {
+      tasks: { placeholder_quest: COLLECTOR_TASK_ID },
+      objectives: { placeholder_quest_obj1: { id: objective, taskId: COLLECTOR_TASK_ID } },
+    };
+    const fixture = fixtures(COLLECTOR_TASK_ID);
+    fixture['tasks-objectives'].tasks[0]!.objectives[0]!.id = objective;
+    data = { ...fixture, 'tasks-core': { ...fixture['tasks-core'], taskIdAliases: ledger } };
+    profile.mockResolvedValueOnce({
+      data: { taskObjectives: { placeholder_quest_obj1: { count: 2, timestamp: 19 } } },
+    });
+    expect((await (await call()).json()).items.collected).toBe(2);
+    profile.mockResolvedValueOnce({
+      data: { taskCompletions: { placeholder_quest: { complete: true, timestamp: 19 } } },
+    });
+    expect((await (await call()).json()).tasks.completed).toBe(1);
+  });
+  it('serves a consistent stale bundle without retaining it', async () => {
+    neutral.mockImplementation(async (_, name) => ({
+      release: 'old',
+      stale: true,
+      data: data[name],
+    }));
+    expect((await call()).status).toBe(200);
+    expect((await call()).status).toBe(200);
+    expect(neutral).toHaveBeenCalledTimes(6);
+  });
+  it('isolates cached invalidation by faction and edition', async () => {
+    const fixture = fixtures(COLLECTOR_TASK_ID);
+    data['tasks-core'] = { tasks: [{ ...fixture['tasks-core'].tasks[0], factionName: 'USEC' }] };
+    data.editions = {
+      editions: [standard, { ...standard, value: 9, excludedTaskIds: [COLLECTOR_TASK_ID] }],
+    };
+    expect((await (await call()).json()).tasks.total).toBe(1);
+    profile.mockResolvedValueOnce({ data: { pmcFaction: 'BEAR' } });
+    expect((await (await call()).json()).tasks.total).toBe(0);
+    profile.mockResolvedValueOnce({ gameEdition: 9, data: {} });
+    expect((await (await call()).json()).tasks.total).toBe(0);
+    expect((await (await call()).json()).tasks.total).toBe(1);
+    expect(neutral).toHaveBeenCalledTimes(3);
+  });
+  it('does not retain oversized batches', async () => {
+    size = 7 * 1024 * 1024;
+    await call();
+    await call();
+    expect(neutral).toHaveBeenCalledTimes(6);
+  });
+  it('retries the entire batch after skew', async () => {
+    neutral.mockResolvedValueOnce({ release: 'old', data: data['tasks-core'] });
+    expect((await call()).status).toBe(200);
+    expect(neutral).toHaveBeenCalledTimes(6);
+  });
+  it.each([null, {}, { editions: [] }, { editions: [{}] }])(
+    'rejects malformed editions %j',
+    async (value) => {
+      data.editions = value;
+      expect((await call()).status).toBe(503);
+      expect(batch).toHaveBeenCalledTimes(2);
     }
   );
   it.each(['skew', 'missing-key', 'unavailable'])(
-    'returns 503 after bounded snapshot failure: %s',
+    'fails closed on persistent fallback %s',
     async (failure) => {
-      let coreRequests = 0;
-      mockDollarFetch.mockImplementation(async (input: string, options) => {
-        if (input.startsWith('/api/profile/')) return { data: {}, visibility: 'public' };
-        if (!input.startsWith('/api/tarkov/')) return {};
-        if (input.endsWith('/tasks-core')) coreRequests++;
+      data = fixtures('fallback');
+      neutral.mockImplementation(async (_, name) => {
+        if (name !== 'strings') return { release: String(release), data: data[name] };
         if (failure === 'unavailable') throw { statusCode: 503 };
-        const table = input.endsWith('/strings');
-        options.onResponse({
-          response: {
-            headers: new Headers({ 'X-Catalog-Release': table && failure === 'skew' ? '2' : '1' }),
-          },
-        });
-        if (table)
-          return {
-            data: { strings: failure === 'missing-key' ? {} : { '@tt:key': 'Wrong release' } },
-          };
-        return { data: { tasks: [{ id: 'task-1', name: '@tt:key' }] } };
+        return { release: failure === 'skew' ? 'old' : String(release), data: { strings: {} } };
       });
-      const { default: handler } = await import('@/server/api/streamer/[userId]/[mode]/kappa.get');
-      await expect(handler(mockEvent as H3Event)).rejects.toMatchObject({
-        statusCode: 503,
-        statusMessage: 'Catalog snapshot unavailable',
-      });
-      expect(coreRequests).toBe(2);
-      expect(mockComputeStreamerKappaMetrics).not.toHaveBeenCalled();
+      expect((await call()).status).toBe(503);
+      expect(batch).toHaveBeenCalledTimes(2);
     }
   );
+  it.each([
+    [{ statusCode: 404 }, 404],
+    [{ statusCode: 429 }, 429],
+    [{ statusCode: 503 }, 503],
+    [{ statusCode: 403, statusMessage: 'Profile is private for this mode' }, 404],
+    [{ statusCode: 403, statusText: 'Profile is private for this mode' }, 404],
+    [{ statusCode: 403, data: { statusMessage: 'Profile is private for this mode' } }, 404],
+    [{ statusCode: 403, statusMessage: 'Forbidden' }, 503],
+    [{ statusCode: '404' }, 500],
+  ] as const)('handles profile failure %j without catalog reads', async (failure, code) => {
+    profile.mockRejectedValueOnce(failure);
+    expect((await call()).status).toBe(code);
+    expect(batch).not.toHaveBeenCalled();
+  });
 });

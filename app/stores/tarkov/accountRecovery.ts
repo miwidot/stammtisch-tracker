@@ -9,6 +9,7 @@ import {
   safeGetItem,
   safeRemoveItem,
   safeSetItem,
+  rawModeEvidence,
   setActiveProgressRetentionGuard,
   type PersistedProgressSnapshot,
   setActiveProgressWritesBlocked,
@@ -18,17 +19,29 @@ import {
   mergePreferringSingleValues,
   toProgressEpoch,
 } from '@/stores/tarkov/progressMerge';
-import { saveSupersededProgressCopy } from '@/stores/tarkov/supersededProgress';
+import {
+  saveSupersededProgressCopy,
+  supersededCopyOwner,
+} from '@/stores/tarkov/supersededProgress';
+import {
+  retainRecoveryTaskIdentitySources,
+  taskAliasesForMode,
+} from '@/stores/tarkov/taskIdentityProgress';
 import { GAME_MODE_VALUES, ACTIVE_SEASON_NUMBER, type GameMode } from '@/utils/constants';
 import { logger } from '@/utils/logger';
+import { resolveSeasonStamp } from '@/utils/season';
 import { STORAGE_KEYS } from '@/utils/storageKeys';
 import {
-  mergeTaskAvailabilityCandidates,
+  mergeTaskAvailabilityCandidatesWithAllowance,
   sanitizeTaskAvailabilityMap,
   taskAvailabilityCandidates,
   type ConfirmationMap,
 } from '@/utils/taskAvailabilityConfirmation';
 import { parseUserScopedStorage } from '@/utils/userScopedStorage';
+import type {
+  TaskIdAliases,
+  TaskIdAliasMapping,
+} from '@tarkovtracker/progress-contracts/taskIdAliases';
 /**
  * Account recovery copies (see `CONTEXT.md`): locally saved progress retained for its
  * owning account after sign-out or an account switch, restored only for that owner.
@@ -46,35 +59,38 @@ const writeRecoveryCopy = (ownerId: string, raw: string): boolean => {
 };
 const isRetainable = (raw: string | null, ownerId: string | null): ownerId is string =>
   Boolean(raw && ownerId && isOwnedBy(raw, ownerId));
-const staleSeasonalData = (
-  data: Record<string, unknown> | undefined
-): { seasonNumber: number; progress: UserProgressData } | null => {
-  const seasonNumber = data?.seasonalSeasonNumber;
-  const progress = data?.seasonal;
-  if (typeof seasonNumber !== 'number') return null;
+type StoredProgress = Record<string, unknown>;
+type OtherSeasonProgress = { seasonNumber: number | null; progress: UserProgressData };
+const otherSeasonProgress = (data: StoredProgress | undefined): OtherSeasonProgress | null => {
+  const seasonNumber = resolveSeasonStamp(data?.seasonalSeasonNumber);
   if (seasonNumber === ACTIVE_SEASON_NUMBER) return null;
-  if (!hasRetainableModeProgress(progress as UserProgressData)) return null;
-  return { seasonNumber, progress: progress as UserProgressData };
+  const progress = rawModeEvidence(data, 'seasonal') as UserProgressData;
+  return hasRetainableModeProgress(progress) ? { seasonNumber, progress } : null;
 };
-const archiveStaleSeasonalData = (
-  userId: string,
-  stale: { seasonNumber: number; progress: UserProgressData }
+const archiveOtherSeasonProgress = (
+  ownerId: string | null,
+  { seasonNumber, progress }: OtherSeasonProgress
 ): boolean => {
-  const retained = saveSupersededProgressCopy(
-    userId,
-    'seasonal',
-    stale.seasonNumber,
-    stale.progress
-  );
-  if (!retained) blockAccountRecoveryRetentionForOwner(userId);
-  return retained !== null;
+  const owner = supersededCopyOwner(ownerId);
+  if (saveSupersededProgressCopy(owner, 'seasonal', seasonNumber, progress)) return true;
+  if (ownerId) blockAccountRecoveryRetentionForOwner(ownerId);
+  return false;
 };
-function preserveRawMismatchedSeason(userId: string, raw: string): boolean {
-  const wrapped = parseUserScopedStorage<Record<string, unknown>>(raw);
-  if (!wrapped || wrapped._userId !== userId) return false;
-  const stale = staleSeasonalData(wrapped.data);
-  return stale ? archiveStaleSeasonalData(userId, stale) : true;
-}
+/** Envelopes written before user scoping hold the progress itself and have no owner. */
+const readStoredProgress = (raw: string): { ownerId: string | null; data: StoredProgress } => {
+  const wrapped = parseUserScopedStorage<StoredProgress>(raw);
+  if (wrapped) return { ownerId: wrapped._userId, data: wrapped.data };
+  return { ownerId: null, data: JSON.parse(raw) as StoredProgress };
+};
+/**
+ * Keeps Seasonal progress from another or unknown season as a superseded copy before a load or
+ * write drops it. False means it could not be kept, so the stored progress must not be replaced.
+ */
+export const retainOtherSeasonProgress = (raw: string): boolean => {
+  const { ownerId, data } = readStoredProgress(raw);
+  const other = otherSeasonProgress(data);
+  return other === null || archiveOtherSeasonProgress(ownerId, other);
+};
 const validClock = (value: number | null | undefined): number =>
   typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : 0;
 const snapshotMetadataClock = (snapshot: PersistedProgressSnapshot): number =>
@@ -84,8 +100,9 @@ const snapshotModeClock = (snapshot: PersistedProgressSnapshot, mode: GameMode):
     ? 0
     : validClock(snapshot.modeTimestamps?.[mode] ?? snapshot.timestamp);
 const isCurrentSeasonalSnapshot = (snapshot: PersistedProgressSnapshot): boolean =>
-  (snapshot.seasonalSourceSeasonNumber ?? snapshot.state.seasonalSeasonNumber) ===
-  ACTIVE_SEASON_NUMBER;
+  (snapshot.seasonalSourceSeasonNumber === undefined
+    ? snapshot.state.seasonalSeasonNumber
+    : snapshot.seasonalSourceSeasonNumber) === ACTIVE_SEASON_NUMBER;
 const currentSeasonSnapshots = (
   snapshots: PersistedProgressSnapshot[]
 ): PersistedProgressSnapshot[] => snapshots.filter(isCurrentSeasonalSnapshot);
@@ -107,12 +124,19 @@ type ModeCandidate = {
 };
 const isUneditedModePlaceholder = (snapshot: PersistedProgressSnapshot, mode: GameMode): boolean =>
   snapshot.modeTimestamps?.[mode] === 0 && deepEqual(snapshot.state[mode], defaultState[mode]);
-const toModeCandidate = (snapshot: PersistedProgressSnapshot, mode: GameMode): ModeCandidate => {
+const aliasAllowance = (aliases?: TaskIdAliasMapping): number =>
+  Object.keys(aliases?.tasks ?? {}).length;
+const toModeCandidate = (
+  snapshot: PersistedProgressSnapshot,
+  mode: GameMode,
+  aliases?: TaskIdAliasMapping
+): ModeCandidate => {
   const clock = snapshotModeClock(snapshot, mode);
   return {
     progress: snapshot.state[mode],
     confirmations: taskAvailabilityCandidates(
-      snapshot.confirmationCandidates?.[mode] ?? snapshot.state[mode].taskAvailability
+      snapshot.confirmationCandidates?.[mode] ?? snapshot.state[mode].taskAvailability,
+      aliasAllowance(aliases)
     ),
     clock,
     hasModeClock: validClock(snapshot.modeTimestamps?.[mode]) > 0,
@@ -148,10 +172,23 @@ const mergeRecoveryProgress = (older: ModeCandidate, newer: ModeCandidate): User
   if (!newer.hasModeClock) progress.level = Math.max(older.progress.level, newer.progress.level);
   return progress;
 };
-const mergeEqualEpochModes = (left: ModeCandidate, right: ModeCandidate): ModeCandidate => {
+const mergeEqualEpochModes = (
+  left: ModeCandidate,
+  right: ModeCandidate,
+  aliases?: TaskIdAliasMapping
+): ModeCandidate => {
   const [older, newer] = right.order >= left.order ? [left, right] : [right, left];
-  const progress = mergeRecoveryProgress(older, newer);
-  const confirmations = mergeTaskAvailabilityCandidates(older.confirmations, newer.confirmations);
+  const progress = retainRecoveryTaskIdentitySources(
+    mergeRecoveryProgress(older, newer),
+    older.progress,
+    newer.progress,
+    aliases
+  );
+  const confirmations = mergeTaskAvailabilityCandidatesWithAllowance(
+    older.confirmations,
+    newer.confirmations,
+    aliasAllowance(aliases)
+  );
   progress.taskAvailability = sanitizeTaskAvailabilityMap(confirmations);
   const olderAlone = mergePreferringSingleValues(older.progress, older.progress);
   const unchanged =
@@ -162,7 +199,8 @@ const preferModeCandidate = (
   winner: ModeCandidate,
   candidate: ModeCandidate,
   ownerId: string | null,
-  mode: GameMode
+  mode: GameMode,
+  aliases?: TaskIdAliasMapping
 ): ModeCandidate | null => {
   const winnerEpoch = toProgressEpoch(winner.progress);
   const candidateEpoch = toProgressEpoch(candidate.progress);
@@ -172,16 +210,23 @@ const preferModeCandidate = (
   if (candidateEpoch < winnerEpoch) {
     return archiveDisplacedMode(ownerId, candidate, mode) ? winner : null;
   }
-  return mergeEqualEpochModes(winner, candidate);
+  return mergeEqualEpochModes(winner, candidate, aliases);
 };
 const newestModeCandidate = (
   snapshots: PersistedProgressSnapshot[],
   ownerId: string | null,
-  mode: GameMode
+  mode: GameMode,
+  aliases?: TaskIdAliasMapping
 ): ModeCandidate | null => {
-  let winner: ModeCandidate | null = toModeCandidate(snapshots[0]!, mode);
+  let winner: ModeCandidate | null = toModeCandidate(snapshots[0]!, mode, aliases);
   for (const snapshot of snapshots.slice(1)) {
-    winner = preferModeCandidate(winner, toModeCandidate(snapshot, mode), ownerId, mode);
+    winner = preferModeCandidate(
+      winner,
+      toModeCandidate(snapshot, mode, aliases),
+      ownerId,
+      mode,
+      aliases
+    );
     if (!winner) return null;
   }
   return winner;
@@ -189,7 +234,8 @@ const newestModeCandidate = (
 /** Compose wrapper snapshots by the clocks that own each independent field. */
 const composeOwnerSnapshots = (
   snapshots: PersistedProgressSnapshot[],
-  ownerId: string | null
+  ownerId: string | null,
+  ledger?: TaskIdAliases | null
 ): PersistedProgressSnapshot | null => {
   if (!snapshots.length) return null;
   const metadataWinner = latestSnapshotByClock(snapshots, snapshotMetadataClock);
@@ -198,7 +244,9 @@ const composeOwnerSnapshots = (
   const confirmationCandidates: Partial<Record<GameMode, ConfirmationMap>> = {};
   for (const mode of GAME_MODE_VALUES) {
     const candidates = mode === 'seasonal' ? currentSeasonSnapshots(snapshots) : snapshots;
-    const winner = candidates.length ? newestModeCandidate(candidates, ownerId, mode) : null;
+    const winner = candidates.length
+      ? newestModeCandidate(candidates, ownerId, mode, taskAliasesForMode(ledger, mode))
+      : null;
     if (!candidates.length) {
       state.seasonal = cloneStateSnapshot(defaultState.seasonal);
       modeTimestamps[mode] = 0;
@@ -229,7 +277,7 @@ const parseOwnedRecoverySnapshot = (
 ): PersistedProgressSnapshot | null => {
   const wrapped = parseUserScopedStorage<UserState>(raw);
   if (!wrapped || wrapped._userId !== ownerId) return null;
-  if (!preserveRawMismatchedSeason(ownerId, raw)) return null;
+  if (!retainOtherSeasonProgress(raw)) return null;
   return parsePersistedProgressState(raw, ownerId);
 };
 const readRecoveryStorage = (ownerId: string): { ok: boolean; raw: string | null } => {
@@ -458,7 +506,8 @@ export const removeAccountRecoveryCopy = (userId: string): boolean =>
 export const selectFreshestOwnerProgressSnapshot = (
   recovery: PersistedProgressSnapshot | null,
   active: PersistedProgressSnapshot | null,
-  handoff: PersistedProgressSnapshot | null = null
+  handoff: PersistedProgressSnapshot | null = null,
+  ledger?: TaskIdAliases | null
 ): PersistedProgressSnapshot | null => {
   const snapshots = [recovery, handoff, active].filter(
     (snapshot): snapshot is PersistedProgressSnapshot => snapshot !== null
@@ -476,7 +525,8 @@ export const selectFreshestOwnerProgressSnapshot = (
   }
   return composeOwnerSnapshots(
     snapshots.filter((snapshot) => snapshot.storedUserId === ownerId),
-    ownerId
+    ownerId,
+    ledger
   );
 };
 /** Retains the active copy for its owner when it belongs to an account other than `userId`. */
@@ -533,6 +583,8 @@ const retainActiveProgressBeforeChange = (
   if (isUnparseableProgressStorageValue(current)) {
     return preserveUnparseableActiveProgress(current);
   }
-  return retainParseableActiveProgress(current, next, cloudHeld);
+  return (
+    retainOtherSeasonProgress(current) && retainParseableActiveProgress(current, next, cloudHeld)
+  );
 };
 setActiveProgressRetentionGuard(retainActiveProgressBeforeChange);

@@ -1,4 +1,3 @@
-import { BackupImportError } from '@/utils/backup/errors';
 import {
   MAX_BACKUP_SIZE,
   MAX_RECOVERY_ARCHIVE_SIZE,
@@ -17,7 +16,12 @@ import {
   type SupersededArchiveCopy,
   type ValidatedBackup,
 } from '@/utils/backup/parsing';
-import { backupTokens, readBackupBatch, type BackupToken } from '@/utils/backup/transfer';
+import {
+  BackupImportError,
+  backupTokens,
+  readBackupBatch,
+  type BackupToken,
+} from '@/utils/backup/transfer';
 export type BackupMetadata = Pick<
   ValidatedBackup['export'],
   'exportedAt' | 'appVersion' | 'currentGameMode' | 'gameEdition' | 'tarkovUid'
@@ -49,9 +53,7 @@ const fileSizeError = (size: number, value: unknown): string | null => {
   }
   return size > MAX_BACKUP_SIZE ? 'Backup file is too large (max 5 MB)' : null;
 };
-/** Copies belong to an account, so a guest file is refused before its copies are parsed. */
-function supersededReply(value: Record<string, unknown>, owner: string | null): BackupReply {
-  if (owner === null) return fail('settings.data_management.recovery_copies_sign_in');
+function supersededReply(value: Record<string, unknown>): BackupReply {
   const copies = parseSupersededArchive(value);
   return copies
     ? { supersededCopies: copies }
@@ -78,6 +80,7 @@ export function createBackupImportSession() {
       pve: result.data.pve,
       seasonal: result.data.seasonal,
       export: metadata,
+      confirmationCandidates: result.data.confirmationCandidates,
     };
     stream = undefined;
     return {
@@ -119,7 +122,7 @@ export function createBackupImportSession() {
     selected = undefined;
     stream = undefined;
     const value = await readFile(file);
-    if (isSupersededArchive(value)) return supersededReply(value, owner);
+    if (isSupersededArchive(value)) return supersededReply(value);
     const result = resolveRecoveryArchive(value, owner);
     if (!result.ok) return fail(`settings.data_management.${result.error}`);
     if (!result.entries) return summarize(result.value, null);

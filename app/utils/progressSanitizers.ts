@@ -6,6 +6,7 @@ import {
   type ManualActivityEntry,
   type ManualActivityType,
 } from '@/types/progress';
+import { sanitizeAchievements } from '@/utils/achievementProgress';
 import {
   ACTIVE_SEASON_NUMBER,
   GAME_MODE_VALUES,
@@ -13,6 +14,7 @@ import {
   MAX_SKILL_LEVEL,
   type GameMode,
 } from '@/utils/constants';
+import { isActiveSeasonStamp } from '@/utils/season';
 import { sanitizeTaskAvailabilityMap } from '@/utils/taskAvailabilityConfirmation';
 import type { ApiUpdateMeta, UserState } from '@/stores/progressState';
 type UserProgressData = UserState['pvp'];
@@ -61,33 +63,26 @@ const sanitizeTaskCompletionTimes = (completion: Record<string, unknown>) => {
       : {}),
   };
 };
-export const sanitizeTaskCompletionMap = (value: unknown): UserProgressData['taskCompletions'] => {
-  if (!isRecord(value)) {
-    return {};
+const TASK_COMPLETION_FLAGS = ['complete', 'failed', 'active', 'manual'] as const;
+const sanitizeTaskCompletionRecord = (completion: Record<string, unknown>) => {
+  const normalized: UserProgressData['taskCompletions'][string] =
+    sanitizeTaskCompletionTimes(completion);
+  for (const flag of TASK_COMPLETION_FLAGS) {
+    if (typeof completion[flag] === 'boolean') normalized[flag] = completion[flag];
   }
+  return normalized;
+};
+const sanitizeTaskCompletion = (completion: unknown) => {
+  if (typeof completion === 'boolean') return { complete: completion, failed: false };
+  if (!isRecord(completion)) return {};
+  return sanitizeTaskCompletionRecord(completion);
+};
+export const sanitizeTaskCompletionMap = (value: unknown): UserProgressData['taskCompletions'] => {
+  if (!isRecord(value)) return {};
   const sanitized: UserProgressData['taskCompletions'] = {};
   for (const [taskId, completion] of Object.entries(value)) {
-    if (typeof completion === 'boolean') {
-      sanitized[taskId] = { complete: completion, failed: false };
-      continue;
-    }
-    if (!isRecord(completion)) {
-      continue;
-    }
-    const normalized: UserProgressData['taskCompletions'][string] =
-      sanitizeTaskCompletionTimes(completion);
-    if (typeof completion.complete === 'boolean') {
-      normalized.complete = completion.complete;
-    }
-    if (typeof completion.failed === 'boolean') {
-      normalized.failed = completion.failed;
-    }
-    if (typeof completion.manual === 'boolean') {
-      normalized.manual = completion.manual;
-    }
-    if (Object.keys(normalized).length > 0) {
-      sanitized[taskId] = normalized;
-    }
+    const normalized = sanitizeTaskCompletion(completion);
+    if (Object.keys(normalized).length > 0) sanitized[taskId] = normalized;
   }
   return sanitized;
 };
@@ -120,29 +115,36 @@ export const sanitizeObjectiveProgressMap = (
   }
   return sanitized;
 };
-export const sanitizeHideoutModuleMap = (value: unknown): UserProgressData['hideoutModules'] => {
-  if (!isRecord(value)) {
-    return {};
-  }
-  const sanitized: UserProgressData['hideoutModules'] = {};
-  for (const [moduleId, moduleValue] of Object.entries(value)) {
-    if (!isRecord(moduleValue)) {
-      continue;
-    }
-    const normalized: UserProgressData['hideoutModules'][string] = {};
-    if (typeof moduleValue.complete === 'boolean') {
-      normalized.complete = moduleValue.complete;
-    }
-    const timestamp = toFiniteNumber(moduleValue.timestamp);
-    if (timestamp !== null) {
-      normalized.timestamp = Math.max(0, Math.trunc(timestamp));
-    }
-    if (Object.keys(normalized).length > 0) {
-      sanitized[moduleId] = normalized;
-    }
+type CompletionEntry = { complete?: boolean; timestamp?: number };
+/** Keeps a boolean `complete` and a whole, non-negative clock; drops everything else. */
+const sanitizeCompletionEntry = (value: Record<string, unknown>): CompletionEntry => {
+  const timestamp = toFiniteNumber(value.timestamp);
+  return {
+    ...(typeof value.complete === 'boolean' ? { complete: value.complete } : {}),
+    ...(timestamp !== null ? { timestamp: Math.max(0, Math.trunc(timestamp)) } : {}),
+  };
+};
+/** The record-valued entries of a record; any other value has none. */
+const recordEntries = (value: unknown): [string, Record<string, unknown>][] =>
+  isRecord(value)
+    ? Object.entries(value).filter((entry): entry is [string, Record<string, unknown>] =>
+        isRecord(entry[1])
+      )
+    : [];
+/** Sanitizes each record entry and keeps the ones left with at least one field. */
+const sanitizeRecordMap = <T extends object>(
+  value: unknown,
+  sanitizeEntry: (entry: Record<string, unknown>) => T
+): Record<string, T> => {
+  const sanitized: Record<string, T> = {};
+  for (const [id, entry] of recordEntries(value)) {
+    const normalized = sanitizeEntry(entry);
+    if (Object.keys(normalized).length > 0) sanitized[id] = normalized;
   }
   return sanitized;
 };
+export const sanitizeHideoutModuleMap = (value: unknown): UserProgressData['hideoutModules'] =>
+  sanitizeRecordMap(value, sanitizeCompletionEntry);
 const sanitizeCheckpointTaskIds = (ids: unknown[]) => [
   ...new Set(ids.filter((id): id is string => typeof id === 'string' && id.length > 0)),
 ];
@@ -196,6 +198,7 @@ const sanitizeTraderLoyalty = (value: Record<string, unknown>, level: number | n
   return {
     level: level === null ? 1 : Math.max(1, Math.trunc(level)),
     ...sanitizeAutomaticLoyalty(value.automaticLoyalty, level),
+    ...(value.resumeOnEligibility === true ? { resumeOnEligibility: true } : {}),
     ...(timestamp === null ? {} : { loyaltyUpdatedAt: timestamp }),
   };
 };
@@ -222,15 +225,20 @@ export const sanitizeTraderMap = (value: unknown): UserProgressData['traders'] =
   }
   return sanitized;
 };
-/** Public form of the completion map: no real in-game completion times (FORK.md 3.21). */
+// An accepted quest is not an outcome; entries that only record acceptance stay private.
+const isAcceptanceOnly = (completion: UserProgressData['taskCompletions'][string]): boolean =>
+  completion.active === true && !completion.complete && !completion.failed;
+/** Public form of the completion map: no completion times or accepted quests (FORK.md 3.21). */
 export const sanitizePublicTaskCompletionMap = (
   value: unknown
 ): UserProgressData['taskCompletions'] =>
   Object.fromEntries(
-    Object.entries(sanitizeTaskCompletionMap(value)).map(([taskId, completion]) => {
-      const { eftCompletedAt: _private, ...rest } = completion;
-      return [taskId, rest];
-    })
+    Object.entries(sanitizeTaskCompletionMap(value))
+      .filter(([, completion]) => !isAcceptanceOnly(completion))
+      .map(([taskId, completion]) => {
+        const { eftCompletedAt: _time, active: _accepted, ...rest } = completion;
+        return [taskId, rest];
+      })
   );
 /** Public form of the trader map: level and reputation only, no checkpoint or clocks. */
 export const sanitizePublicTraderMap = (value: unknown): UserProgressData['traders'] =>
@@ -253,47 +261,18 @@ export const sanitizeNumberMap = (value: unknown): Record<string, number> => {
   }
   return sanitized;
 };
-export const sanitizeStoryChaptersMap = (value: unknown): UserProgressData['storyChapters'] => {
-  if (!isRecord(value)) {
-    return {};
-  }
-  const sanitized: UserProgressData['storyChapters'] = {};
-  for (const [chapterId, chapter] of Object.entries(value)) {
-    if (!isRecord(chapter)) {
-      continue;
-    }
-    const normalized: UserProgressData['storyChapters'][string] = {};
-    if (typeof chapter.complete === 'boolean') {
-      normalized.complete = chapter.complete;
-    }
-    if (isRecord(chapter.objectives)) {
-      const objectives: Record<string, { complete?: boolean; timestamp?: number }> = {};
-      for (const [objectiveId, objective] of Object.entries(chapter.objectives)) {
-        if (!isRecord(objective)) {
-          continue;
-        }
-        const normalizedObjective: { complete?: boolean; timestamp?: number } = {};
-        if (typeof objective.complete === 'boolean') {
-          normalizedObjective.complete = objective.complete;
-        }
-        const timestamp = toFiniteNumber(objective.timestamp);
-        if (timestamp !== null) {
-          normalizedObjective.timestamp = Math.max(0, Math.trunc(timestamp));
-        }
-        if (Object.keys(normalizedObjective).length > 0) {
-          objectives[objectiveId] = normalizedObjective;
-        }
-      }
-      if (Object.keys(objectives).length > 0) {
-        normalized.objectives = objectives;
-      }
-    }
-    if (Object.keys(normalized).length > 0) {
-      sanitized[chapterId] = normalized;
-    }
-  }
-  return sanitized;
+/** A chapter keeps its boolean flag and valid objectives; its own clock is not stored. */
+const sanitizeStoryChapter = (
+  chapter: Record<string, unknown>
+): UserProgressData['storyChapters'][string] => {
+  const objectives = sanitizeRecordMap(chapter.objectives, sanitizeCompletionEntry);
+  return {
+    ...(typeof chapter.complete === 'boolean' ? { complete: chapter.complete } : {}),
+    ...(Object.keys(objectives).length > 0 ? { objectives } : {}),
+  };
 };
+export const sanitizeStoryChaptersMap = (value: unknown): UserProgressData['storyChapters'] =>
+  sanitizeRecordMap(value, sanitizeStoryChapter);
 const API_UPDATE_HISTORY_LIMIT = 50;
 // Manual activity entries are cosmetic feed rows that ride along in the synced
 // progress blob. Limits bound this cosmetic history, not the size of complete
@@ -316,8 +295,10 @@ export const createDefaultOwnedProgressData = (): UserProgressData => ({
   traders: {},
   skills: {},
   prestigeLevel: 0,
+  prestigeStartedAt: 0,
   progressEpoch: 0,
   skillOffsets: {},
+  achievements: {},
   storyChapters: {},
   apiUpdateHistory: [],
   manualActivityHistory: [],
@@ -417,6 +398,11 @@ export const sanitizeManualActivityEpoch = (value: unknown): number => {
   const epoch = toFiniteNumber(value) ?? 0;
   return Math.max(0, Math.min(2147483647, Math.trunc(epoch)));
 };
+/** Mirrors the DB rule: whole epoch ms in the safe integer range; 0 means not set. */
+export const sanitizePrestigeStartedAt = (value: unknown): number => {
+  const time = toFiniteNumber(value) ?? 0;
+  return Math.max(0, Math.min(Number.MAX_SAFE_INTEGER, Math.trunc(time)));
+};
 // PostgreSQL uses UTF-8 byte order (COLLATE "C") for the same tie-break fields.
 const activityTextKey = (value: string): string =>
   Array.from(value, (character) => character.codePointAt(0)!.toString(16).padStart(6, '0')).join(
@@ -505,6 +491,7 @@ export const sanitizeOwnedProgressData = (value: unknown): UserProgressData => {
       Math.max(0, Math.min(MAX_SKILL_LEVEL, level)),
     ])
   );
+  sanitized.achievements = sanitizeAchievements(value.achievements);
   sanitized.storyChapters = sanitizeStoryChaptersMap(value.storyChapters);
   sanitized.taskCompletions = sanitizeTaskCompletionMap(value.taskCompletions);
   sanitized.taskAvailability = sanitizeTaskAvailabilityMap(value.taskAvailability);
@@ -519,6 +506,7 @@ export const sanitizeOwnedProgressData = (value: unknown): UserProgressData => {
   if (prestigeLevel !== null) {
     sanitized.prestigeLevel = Math.max(0, Math.min(6, Math.trunc(prestigeLevel)));
   }
+  sanitized.prestigeStartedAt = sanitizePrestigeStartedAt(value.prestigeStartedAt);
   if (progressEpoch !== null) {
     sanitized.progressEpoch = Math.max(0, Math.trunc(progressEpoch));
   }
@@ -533,13 +521,12 @@ export const sanitizeOwnedProgressData = (value: unknown): UserProgressData => {
   }
   return sanitized;
 };
-const isStaleSeasonNumber = (value: unknown): boolean =>
-  typeof value === 'number' && Number.isFinite(value) && value !== ACTIVE_SEASON_NUMBER;
+/** Progress not proven to be from the active season is dropped here; callers retain it first. */
 export const reconcileSeasonalProgressSeason = (
   seasonal: UserProgressData,
   storedSeasonNumber: unknown
 ): { seasonal: UserProgressData; seasonalSeasonNumber: number } => ({
-  seasonal: isStaleSeasonNumber(storedSeasonNumber) ? createDefaultOwnedProgressData() : seasonal,
+  seasonal: isActiveSeasonStamp(storedSeasonNumber) ? seasonal : createDefaultOwnedProgressData(),
   seasonalSeasonNumber: ACTIVE_SEASON_NUMBER,
 });
 export const sanitizeOwnedUserState = (value: unknown): UserState => {

@@ -1,5 +1,10 @@
 // @vitest-environment happy-dom
 import { mockNuxtImport } from '@nuxt/test-utils/runtime';
+import taskAliasesFixture from '@tarkovtracker/progress-contracts/fixtures/task-id-aliases.json';
+import {
+  parseTaskIdAliases,
+  type TaskIdAliases,
+} from '@tarkovtracker/progress-contracts/taskIdAliases';
 import { flushPromises } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import piniaPluginPersistedstate from 'pinia-plugin-persistedstate';
@@ -22,6 +27,7 @@ import {
   persistActiveProgressValue,
   getPendingProgressWritesForOwners,
 } from '@/stores/tarkov/localStorage';
+import { initializeProgressAuthority } from '@/stores/tarkov/progressAuthority';
 import { syncProgressState, type ProgressRpcClient } from '@/stores/tarkov/progressPersistence';
 import { listSupersededProgressCopies } from '@/stores/tarkov/supersededProgress';
 import {
@@ -33,11 +39,22 @@ import {
   hasPendingProgressHandoff,
   settlePendingProgressHandoffs,
 } from '@/stores/useTarkov';
-import { ACTIVE_SEASON_NUMBER, GAME_MODE_VALUES, getGameModeSeasonNumber } from '@/utils/constants';
+import {
+  ACTIVE_SEASON_NUMBER,
+  GAME_MODE_VALUES,
+  getGameModeSeasonNumber,
+  type GameMode,
+} from '@/utils/constants';
 import { STORAGE_KEYS } from '@/utils/storageKeys';
 import { mergeTaskAvailability } from '@/utils/taskAvailabilityConfirmation';
 import type { UserProgressData, UserState } from '@/stores/progressState';
 import type { Task } from '@/types/tarkov';
+import { createDeferred } from '#tests/test-helpers/createDeferred';
+const trackingModes = vi.hoisted((): GameMode[] => ['pvp', 'pve']);
+vi.mock('@/utils/constants', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/utils/constants')>()),
+  TRACKING_GAME_MODES: trackingModes,
+}));
 const {
   channel,
   cleanupSync,
@@ -61,6 +78,7 @@ const {
   showLoadFailed,
   showLocalIgnored,
   showProgressMerged,
+  showRemoteResetRecovery,
   select,
   single,
   supabaseContext,
@@ -114,6 +132,7 @@ const {
   const showLoadFailed = vi.fn();
   const showLocalIgnored = vi.fn();
   const showProgressMerged = vi.fn();
+  const showRemoteResetRecovery = vi.fn();
   const cleanupSync = vi.fn();
   const syncInitialState = vi.fn(async (): Promise<Record<string, unknown> | null> => ({}));
   const pauseSync = vi.fn();
@@ -132,6 +151,8 @@ const {
     }),
     initialize: vi.fn(async () => {}),
     refresh: vi.fn(async () => {}),
+    taskIdAliases: undefined as TaskIdAliases | null | undefined,
+    loadTaskIdAliases: vi.fn(async (): Promise<TaskIdAliases | null> => null),
     tasks: [] as Task[],
   };
   type RemoteRow = ReturnType<typeof createRemoteRow>;
@@ -349,6 +370,7 @@ const {
     showLoadFailed,
     showLocalIgnored,
     showProgressMerged,
+    showRemoteResetRecovery,
     select,
     single,
     supabaseContext,
@@ -377,6 +399,7 @@ vi.mock('@/composables/useToastI18n', () => ({
     showLoadFailed,
     showLocalIgnored,
     showProgressMerged,
+    showRemoteResetRecovery,
   }),
 }));
 vi.mock('@/stores/useMetadata', () => ({
@@ -570,6 +593,12 @@ const readPersistedEnvelope = (): PersistedProgressEnvelope => {
   expect(raw).not.toBeNull();
   return JSON.parse(raw ?? '{}') as PersistedProgressEnvelope;
 };
+const openPersistedGuestStore = () => {
+  const pinia = createPinia().use(piniaPluginPersistedstate);
+  createApp({}).use(pinia);
+  setActivePinia(pinia);
+  return useTarkovStore();
+};
 const compoundProgress = (level: number, taskId: string): UserProgressData => ({
   ...progressWithTaskState(taskId, true),
   level,
@@ -696,6 +725,59 @@ describe('useTarkov sync integration', () => {
       db.close();
     }
   });
+  it.each(GAME_MODE_VALUES)(
+    'drops queued pre-reset edits but saves other modes and edits made during the reset pause: %s',
+    async (mode) => {
+      const actual = await vi.importActual<typeof import('@/composables/supabase/useSupabaseSync')>(
+        '@/composables/supabase/useSupabaseSync'
+      );
+      useSupabaseSyncMock.mockImplementation(
+        (options) =>
+          actual.useSupabaseSync(
+            options as Parameters<typeof actual.useSupabaseSync>[0]
+          ) as unknown as ReturnType<typeof useSupabaseSyncMock>
+      );
+      await initializeTarkovSync();
+      await flushPromises();
+      const store = useTarkovStore();
+      const controller = useSupabaseSyncMock.mock.results.at(-1)?.value as ReturnType<
+        typeof actual.useSupabaseSync
+      >;
+      const other = mode === 'pvp' ? 'pve' : 'pvp';
+      vi.useFakeTimers();
+      rpc.mockClear();
+      store[mode].level = 42;
+      store[other].level = 17;
+      await nextTick();
+      expect(controller.hasPendingChanges?.()).toBe(true);
+      const timestamp = new Date(Date.now() + 1000).toISOString();
+      getModeProgressCallback()!({
+        new: {
+          game_mode: mode,
+          season_number: getGameModeSeasonNumber(mode),
+          progress_data: { ...progressWithLevel(1), progressEpoch: 1 },
+          updated_at: timestamp,
+          progress_updated_at: timestamp,
+        },
+        old: null,
+      });
+      await nextTick();
+      expect(controller.isPaused.value).toBe(true);
+      expect(store[mode]).toMatchObject({ level: 1, progressEpoch: 1 });
+      store[mode].displayName = 'After reset';
+      await nextTick();
+      expect(rpc).not.toHaveBeenCalled();
+      // Let the listener resume and the queued save debounce expire without forcing a sync.
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(controller.isPaused.value).toBe(false);
+      expect(rpc).toHaveBeenCalledOnce();
+      expect(getLastSyncPayload().p_modes).toMatchObject({
+        [mode]: { level: 1, progressEpoch: 1, displayName: 'After reset' },
+        [other]: { level: 17 },
+      });
+      expect(controller.hasPendingChanges?.()).toBe(false);
+    }
+  );
   it('holds cloud startup when the authoritative repository is unavailable', async () => {
     const authority = await import('@/stores/tarkov/progressAuthority');
     const ready = vi.spyOn(authority, 'isProgressAuthorityReady').mockReturnValue(false);
@@ -1249,9 +1331,21 @@ describe('useTarkov sync integration', () => {
     expect(rpc).not.toHaveBeenCalled();
     writes.mockRestore();
   });
-  it.each(['pvp', 'pve', 'seasonal', 'all'] as const)(
-    'retains guest modes and clocks across a persisted %s reset and reload',
-    async (mode) => {
+  const guestResetCases: {
+    mode: GameMode | 'all';
+    seasonalOpen: boolean;
+    resetModes: GameMode[];
+  }[] = [
+    { mode: 'pvp', seasonalOpen: false, resetModes: ['pvp'] },
+    { mode: 'pve', seasonalOpen: false, resetModes: ['pve'] },
+    { mode: 'seasonal', seasonalOpen: true, resetModes: ['seasonal'] },
+    { mode: 'all', seasonalOpen: true, resetModes: ['pvp', 'pve', 'seasonal'] },
+    { mode: 'all', seasonalOpen: false, resetModes: ['pvp', 'pve'] },
+  ];
+  it.each(guestResetCases)(
+    'retains guest modes and clocks across a persisted $mode reset and reload (Seasonal open: $seasonalOpen)',
+    async ({ mode, seasonalOpen, resetModes }) => {
+      if (seasonalOpen) trackingModes.push('seasonal');
       supabaseContext.user.id = null;
       supabaseContext.user.loggedIn = false;
       const makePersistedStore = () => {
@@ -1282,7 +1376,7 @@ describe('useTarkov sync integration', () => {
       await flushActiveProgressWrites();
       const after = JSON.parse(localStorage.getItem(STORAGE_KEYS.progress)!);
       expect(after).not.toBeNull();
-      for (const resetMode of mode === 'all' ? GAME_MODE_VALUES : [mode]) {
+      for (const resetMode of resetModes) {
         expect(after.data[resetMode]).toEqual({ ...defaultState[resetMode], progressEpoch: 1 });
       }
       // A later local edit must retain adopted clocks for the other modes.
@@ -1296,7 +1390,7 @@ describe('useTarkov sync integration', () => {
       expect(edited._modeTimestamps.seasonal).toBe(after._modeTimestamps.seasonal);
       const reloaded = makePersistedStore();
       for (const other of GAME_MODE_VALUES) {
-        if (mode === 'all' || mode === other) {
+        if (resetModes.includes(other)) {
           expect(reloaded[other]).toEqual({
             ...defaultState[other],
             progressEpoch: 1,
@@ -1318,6 +1412,7 @@ describe('useTarkov sync integration', () => {
     }
   );
   beforeEach(async () => {
+    trackingModes.splice(0, trackingModes.length, 'pvp', 'pve');
     await flushActiveProgressWrites();
     resetTarkovSync('test setup');
     resetAccountRecoveryRetentionBlock();
@@ -1337,6 +1432,8 @@ describe('useTarkov sync integration', () => {
     metadataStoreMock.initialize.mockResolvedValue(undefined);
     metadataStoreMock.refresh.mockClear();
     metadataStoreMock.refresh.mockResolvedValue(undefined);
+    metadataStoreMock.taskIdAliases = undefined;
+    metadataStoreMock.loadTaskIdAliases.mockReset().mockResolvedValue(null);
     metadataStoreMock.tasks = [];
     resetModeFixtures();
     modeProgressResult.error = null;
@@ -1525,6 +1622,373 @@ describe('useTarkov sync integration', () => {
       request.mockRestore();
     }
   );
+  it('preserves saved placeholder quest progress at startup after task ID replacement', async () => {
+    const ledger = parseTaskIdAliases(taskAliasesFixture);
+    metadataStoreMock.taskIdAliases = ledger;
+    const task = 'placeholder_honest_review';
+    const objective = 'placeholder_honest_review_obj01';
+    const mapped = ledger.modes.regular;
+    const local = structuredClone(defaultState);
+    local.pvp.taskCompletions[task] = { complete: true, failed: false, timestamp: 25 };
+    local.pvp.taskCompletions.placeholder_unmapped = {
+      complete: true,
+      failed: false,
+      timestamp: 15,
+    };
+    local.pvp.taskObjectives[objective] = { count: 4, timestamp: 28 };
+    seedOwnedEnvelope('user-1', local);
+    modeProgressResult.data = [modeRow('pve', local.pvp)];
+    await initializeTarkovSync();
+    const store = useTarkovStore();
+    expect(store.pvp.taskCompletions).toEqual({
+      [mapped.tasks[task]!]: local.pvp.taskCompletions[task],
+      placeholder_unmapped: local.pvp.taskCompletions.placeholder_unmapped,
+    });
+    expect(store.pvp.taskObjectives).toEqual({
+      [mapped.objectives[objective]!.id]: { count: 4, timestamp: 28 },
+    });
+    expect(store.pve.taskObjectives).toEqual(local.pvp.taskObjectives);
+    expect(rpc).toHaveBeenCalledWith(
+      'sync_user_game_mode_progress',
+      expect.objectContaining({
+        p_modes: expect.objectContaining({
+          pvp: expect.objectContaining({
+            taskCompletions: store.pvp.taskCompletions,
+            taskObjectives: store.pvp.taskObjectives,
+          }),
+        }),
+      })
+    );
+  });
+  it('persists a guest quest ID replacement through reload and sign-in', async () => {
+    const ledger = parseTaskIdAliases(taskAliasesFixture);
+    const retired = 'placeholder_honest_review';
+    const oldObjective = 'placeholder_honest_review_obj01';
+    const canonical = ledger.modes.regular.tasks[retired]!;
+    const canonicalObjective = ledger.modes.regular.objectives[oldObjective]!.id;
+    supabaseContext.user.id = null;
+    supabaseContext.user.loggedIn = false;
+    const state = structuredClone(defaultState);
+    state.pvp.taskCompletions[retired] = { complete: true, timestamp: 25 };
+    state.pvp.taskObjectives[oldObjective] = { count: 4, timestamp: 26 };
+    state.pvp.taskAvailability = { [retired]: { requirements: 'confirmed', timestamp: 27 } };
+    state.pve.taskCompletions[retired] = { complete: true, timestamp: 28 };
+    const initial = {
+      _userId: null,
+      _timestamp: SESSION_BASE_MS,
+      _metadataTimestamp: SESSION_BASE_MS - 3,
+      _modeTimestamps: { pvp: SESSION_BASE_MS - 2, pve: SESSION_BASE_MS - 1 },
+      data: state,
+    };
+    localStorage.setItem(STORAGE_KEYS.progress, JSON.stringify(initial));
+    const guest = openPersistedGuestStore();
+    expect(guest.pvp.taskCompletions[retired]?.complete).toBe(true);
+    await guest.reconcileGuestTaskAliases(ledger);
+    expect(guest.pvp.taskCompletions).toEqual({ [canonical]: state.pvp.taskCompletions[retired] });
+    expect(guest.pvp.taskObjectives).toEqual({
+      [canonicalObjective]: state.pvp.taskObjectives[oldObjective],
+    });
+    expect(guest.pvp.taskAvailability).toEqual({
+      [canonical]: state.pvp.taskAvailability[retired],
+    });
+    expect(guest.pve.taskCompletions).toEqual(state.pve.taskCompletions);
+    expect(readPersistedEnvelope()).toMatchObject({
+      _timestamp: initial._timestamp,
+      _metadataTimestamp: initial._metadataTimestamp,
+      _modeTimestamps: initial._modeTimestamps,
+      data: {
+        pvp: {
+          taskCompletions: guest.pvp.taskCompletions,
+          taskObjectives: guest.pvp.taskObjectives,
+        },
+      },
+    });
+    const reopened = openPersistedGuestStore();
+    expect(reopened.pvp.taskCompletions).toEqual(guest.pvp.taskCompletions);
+    expect(reopened.pvp.taskObjectives).toEqual(guest.pvp.taskObjectives);
+    supabaseContext.user.id = 'user-1';
+    supabaseContext.user.loggedIn = true;
+    await initializeProgressAuthority('user-1');
+    single.mockResolvedValue({ data: null, error: { code: 'PGRST116', message: 'No rows' } });
+    modeProgressResult.data = [];
+    metadataStoreMock.loadTaskIdAliases.mockResolvedValue(ledger);
+    await initializeTarkovSync();
+    expect(reopened.pvp.taskCompletions).toEqual({
+      [canonical]: state.pvp.taskCompletions[retired],
+    });
+    expect(reopened.pvp.taskObjectives[canonicalObjective]?.count).toBe(4);
+    expect(getLastSyncPayload().p_modes.pvp).toMatchObject({
+      taskCompletions: reopened.pvp.taskCompletions,
+      taskObjectives: reopened.pvp.taskObjectives,
+      taskAvailability: reopened.pvp.taskAvailability,
+    });
+  });
+  it.each([false, true])(
+    'replays an edit during guest ID replacement (queued: %s)',
+    async (queued) => {
+      const ledger = parseTaskIdAliases(taskAliasesFixture);
+      const retired = 'placeholder_honest_review_obj01';
+      const canonical = ledger.modes.regular.objectives[retired]!.id;
+      supabaseContext.user.id = null;
+      supabaseContext.user.loggedIn = false;
+      const state = structuredClone(defaultState);
+      state.pvp.taskObjectives[retired] = { count: 8 };
+      localStorage.setItem(
+        STORAGE_KEYS.progress,
+        JSON.stringify({
+          _userId: null,
+          _timestamp: SESSION_BASE_MS,
+          data: state,
+        })
+      );
+      const guest = openPersistedGuestStore();
+      const authority = await import('@/stores/tarkov/progressAuthority');
+      const afterCommit = authority.afterProgressCommit;
+      vi.spyOn(authority, 'afterProgressCommit').mockImplementationOnce(
+        (action, requiresRevision) => {
+          afterCommit(() => {
+            guest.setObjectiveCount(retired, 2);
+            if (queued) guest.$persist();
+            action();
+          }, requiresRevision);
+        }
+      );
+      await guest.reconcileGuestTaskAliases(ledger);
+      await nextTick();
+      await flushActiveProgressWrites();
+      expect(guest.pvp.taskObjectives[canonical]?.count).toBe(2);
+      expect(guest.pvp.taskObjectives).not.toHaveProperty(retired);
+      expect(readPersistedEnvelope().data?.pvp.taskObjectives).toEqual(guest.pvp.taskObjectives);
+    }
+  );
+  it('keeps confirmation evidence through a guest save before the alias ledger arrives', async () => {
+    const ledger = parseTaskIdAliases(taskAliasesFixture);
+    const retired = 'placeholder_honest_review';
+    const canonical = ledger.modes.regular.tasks[retired]!;
+    supabaseContext.user.id = null;
+    supabaseContext.user.loggedIn = false;
+    const state = structuredClone(defaultState);
+    const confirmations = {
+      [canonical]: { requirements: 'current', timestamp: 3000 },
+      [retired]: { requirements: 'retired', timestamp: 2000 },
+      ...Object.fromEntries(
+        Array.from({ length: 999 }, (_, index) => [
+          'other-' + index,
+          { requirements: 'kept', timestamp: index + 1 },
+        ])
+      ),
+    };
+    state.pvp.taskAvailability = confirmations;
+    localStorage.setItem(
+      STORAGE_KEYS.progress,
+      JSON.stringify({
+        _userId: null,
+        _timestamp: SESSION_BASE_MS,
+        data: state,
+      })
+    );
+    const guest = openPersistedGuestStore();
+    guest.$patch((local) => {
+      local.pvp.level = 2;
+    });
+    await nextTick();
+    await flushActiveProgressWrites();
+    await guest.reconcileGuestTaskAliases(ledger);
+    expect(guest.pvp.level).toBe(2);
+    expect(Object.keys(guest.pvp.taskAvailability ?? {})).toHaveLength(1000);
+    expect(guest.pvp.taskAvailability?.['other-0']).toEqual(confirmations['other-0']);
+    expect(guest.pvp.taskAvailability?.[canonical]).toEqual(confirmations[canonical]);
+    expect(guest.pvp.taskAvailability).not.toHaveProperty(retired);
+  });
+  it('rekeys eligible guest progress loaded from storage at sign-in', async () => {
+    const ledger = parseTaskIdAliases(taskAliasesFixture);
+    const retired = 'placeholder_honest_review';
+    const canonical = ledger.modes.regular.tasks[retired]!;
+    const data = structuredClone(defaultState);
+    data.pvp.taskCompletions[retired] = { complete: true, timestamp: 25 };
+    localStorage.setItem(
+      STORAGE_KEYS.progress,
+      JSON.stringify({ _userId: null, _timestamp: SESSION_BASE_MS, data })
+    );
+    single.mockResolvedValue({ data: null, error: { code: 'PGRST116', message: 'No rows' } });
+    modeProgressResult.data = [];
+    metadataStoreMock.loadTaskIdAliases.mockResolvedValue(ledger);
+    await initializeTarkovSync();
+    expect(useTarkovStore().pvp.taskCompletions[canonical]?.complete).toBe(true);
+    expect(useTarkovStore().pvp.taskCompletions[retired]).toBeUndefined();
+  });
+  it('skips the alias lookup for in-memory progress that sign-in discards', async () => {
+    const store = useTarkovStore();
+    store.pvp.taskCompletions.placeholder_honest_review = { complete: true };
+    metadataStoreMock.loadTaskIdAliases.mockRejectedValue(new Error('Catalog offline'));
+    await initializeTarkovSync();
+    expect(showLocalIgnored).toHaveBeenCalledWith('unsaved');
+    expect(metadataStoreMock.loadTaskIdAliases).not.toHaveBeenCalled();
+    expect(store.pvp.taskCompletions).not.toHaveProperty('placeholder_honest_review');
+  });
+  it.each([false, true])(
+    'compares original recovery clocks when only cloud has the alias: %s',
+    async (onlyCloudHasAlias) => {
+      const ledger = parseTaskIdAliases(taskAliasesFixture);
+      if (onlyCloudHasAlias) {
+        metadataStoreMock.loadTaskIdAliases.mockImplementationOnce(async () => {
+          metadataStoreMock.taskIdAliases = ledger;
+          return ledger;
+        });
+      } else metadataStoreMock.taskIdAliases = ledger;
+      const retired = 'placeholder_honest_review';
+      const canonical = ledger.modes.regular.tasks[retired]!;
+      const localId = onlyCloudHasAlias ? canonical : retired;
+      const remoteId = onlyCloudHasAlias ? retired : canonical;
+      const former = {
+        ...defaultState.pvp,
+        taskCompletions: { [localId]: { complete: true, timestamp: 40 } },
+      };
+      const latest = {
+        ...defaultState.pvp,
+        taskCompletions: { [localId]: { complete: false, failed: false } },
+      };
+      localStorage.setItem(
+        `${STORAGE_KEYS.progressRecoveryPrefix}user-1`,
+        JSON.stringify({
+          _userId: 'user-1',
+          _timestamp: SESSION_BASE_MS - 1000,
+          data: { ...defaultState, pvp: former },
+        })
+      );
+      seedOwnedEnvelope('user-1', { pvp: latest });
+      modeProgressResult.data = [
+        modeRow('pvp', {
+          ...defaultState.pvp,
+          taskCompletions: { [remoteId]: { complete: false, failed: false, timestamp: 20 } },
+        }),
+      ];
+      await initializeTarkovSync();
+      expect(useTarkovStore().pvp.taskCompletions).toEqual({
+        [canonical]: {
+          complete: false,
+          failed: false,
+          ...(onlyCloudHasAlias ? {} : { timestamp: 20 }),
+        },
+      });
+    }
+  );
+  it.each([false, true])(
+    'retains unrelated confirmations with another recovery copy: %s',
+    async (hasRecoveryCopy) => {
+      const ledger = parseTaskIdAliases(taskAliasesFixture);
+      metadataStoreMock.taskIdAliases = ledger;
+      const retired = 'placeholder_honest_review';
+      const canonical = ledger.modes.regular.tasks[retired]!;
+      const taskAvailability = {
+        [canonical]: { requirements: 'current', timestamp: 3000 },
+        [retired]: { requirements: 'retired', timestamp: 2000 },
+        ...Object.fromEntries(
+          Array.from({ length: 999 }, (_, index) => [
+            'other-' + index,
+            { requirements: 'kept', timestamp: index },
+          ])
+        ),
+      };
+      seedOwnedEnvelope('user-1', { pvp: { ...defaultState.pvp, level: 2, taskAvailability } });
+      if (hasRecoveryCopy) {
+        localStorage.setItem(
+          `${STORAGE_KEYS.progressRecoveryPrefix}user-1`,
+          JSON.stringify({
+            _userId: 'user-1',
+            _timestamp: SESSION_BASE_MS - 1000,
+            data: defaultState,
+          })
+        );
+      }
+      await initializeTarkovSync();
+      const confirmations = useTarkovStore().pvp.taskAvailability!;
+      expect(Object.keys(confirmations)).toHaveLength(1000);
+      expect(confirmations[canonical]).toEqual(taskAvailability[canonical]);
+      expect(confirmations['other-0']).toEqual(taskAvailability['other-0']);
+      expect(confirmations).not.toHaveProperty(retired);
+    }
+  );
+  it('keeps a newer uncheck and reduced count when realtime receives a retired ID', async () => {
+    const ledger = parseTaskIdAliases(taskAliasesFixture);
+    metadataStoreMock.taskIdAliases = ledger;
+    const task = 'placeholder_honest_review';
+    const objective = 'placeholder_honest_review_obj01';
+    const canonical = ledger.modes.regular.tasks[task]!;
+    const canonicalObjective = ledger.modes.regular.objectives[objective]!.id;
+    const current = structuredClone(defaultState.pvp);
+    current.taskCompletions[canonical] = { complete: false, failed: false, timestamp: 30 };
+    current.taskObjectives[canonicalObjective] = { count: 2, timestamp: 31 };
+    modeProgressResult.data = [modeRow('pvp', current)];
+    await initializeTarkovSync();
+    const old = structuredClone(defaultState.pvp);
+    old.taskCompletions[task] = { complete: true, timestamp: 10 };
+    old.taskObjectives[objective] = { count: 6, timestamp: 11 };
+    const callback = getModeProgressCallback();
+    expect(callback).toBeTypeOf('function');
+    callback?.({ new: { ...modeRow('pvp', old), updated_at: '2026-02-23T12:00:00Z' }, old: {} });
+    const store = useTarkovStore();
+    expect(store.pvp.taskCompletions).toEqual(current.taskCompletions);
+    expect(store.pvp.taskObjectives).toEqual(current.taskObjectives);
+  });
+  it('waits for the catalog before merging or uploading placeholder progress at startup', async () => {
+    const ledger = parseTaskIdAliases(taskAliasesFixture);
+    const catalog = createDeferred<TaskIdAliases | null>();
+    metadataStoreMock.loadTaskIdAliases.mockReturnValueOnce(catalog.promise);
+    const task = 'placeholder_honest_review';
+    const canonical = ledger.modes.regular.tasks[task]!;
+    const local = structuredClone(defaultState);
+    local.pvp.taskCompletions[task] = { complete: false, failed: false, timestamp: 35 };
+    seedOwnedEnvelope('user-1', local);
+    modeProgressResult.data = [
+      modeRow('pvp', {
+        ...defaultState.pvp,
+        taskCompletions: { [canonical]: { complete: true, failed: false, timestamp: 30 } },
+      }),
+    ];
+    const startup = initializeTarkovSync();
+    try {
+      await vi.waitFor(() => expect(metadataStoreMock.loadTaskIdAliases).toHaveBeenCalledTimes(1));
+      expect(rpc).not.toHaveBeenCalled();
+      expect(useSupabaseSyncMock).not.toHaveBeenCalled();
+    } finally {
+      metadataStoreMock.taskIdAliases = ledger;
+      catalog.resolve(ledger);
+      await startup;
+    }
+    expect(useTarkovStore().pvp.taskCompletions).toEqual({
+      [canonical]: local.pvp.taskCompletions[task],
+    });
+  });
+  it('recovers a realtime placeholder update when the first catalog read fails', async () => {
+    const ledger = parseTaskIdAliases(taskAliasesFixture);
+    const objective = 'placeholder_honest_review_obj01';
+    const canonical = ledger.modes.regular.objectives[objective]!.id;
+    await initializeTarkovSync();
+    await settleBackgroundWork();
+    metadataStoreMock.loadTaskIdAliases.mockRejectedValueOnce(new Error('Catalog unavailable'));
+    metadataStoreMock.loadTaskIdAliases.mockImplementationOnce(async () => {
+      metadataStoreMock.taskIdAliases = ledger;
+      return ledger;
+    });
+    const row = {
+      ...modeRow('pvp', {
+        ...defaultState.pvp,
+        taskObjectives: { [objective]: { count: 5, timestamp: 40 } },
+      }),
+      updated_at: '2026-02-23T12:00:00Z',
+    };
+    modeProgressResult.data = [row];
+    const callback = getModeProgressCallback();
+    expect(callback).toBeTypeOf('function');
+    callback?.({ new: row, old: {} });
+    await vi.waitFor(() => {
+      expect(metadataStoreMock.loadTaskIdAliases).toHaveBeenCalledTimes(2);
+      expect(useTarkovStore().pvp.taskObjectives).toEqual({
+        [canonical]: { count: 5, timestamp: 40 },
+      });
+    });
+  });
   it('keeps offline Seasonal edits when historical mode freshness is unknown and metadata is newer', async () => {
     const base = Date.parse('2026-09-06T12:00:00Z');
     const local = structuredClone(defaultState);
@@ -4513,12 +4977,40 @@ describe('useTarkov sync integration', () => {
       expect.objectContaining({ message: 'Failed to reset online profile: reset failed' })
     );
   });
+  it('preserves Seasonal progress when resetting an online profile during the pause', async () => {
+    const store = useTarkovStore();
+    store.$patch((state) => {
+      state.pvp.level = 42;
+      state.seasonal.level = 17;
+    });
+    const response = createDeferred<{ error: null }>();
+    rpc.mockReturnValueOnce(response.promise);
+    const reset = store.resetOnlineProfile();
+    await vi.waitFor(() => expect(rpc).toHaveBeenCalledTimes(1));
+    const submittedSeasonal = getLastSyncPayload().p_modes.seasonal;
+    store.$patch((state) => {
+      state.seasonal.level = 18;
+    });
+    response.resolve({ error: null });
+    await reset;
+    expect(submittedSeasonal).toMatchObject({ level: 17 });
+    expect(store.pvp.level).toBe(defaultState.pvp.level);
+    expect(store.seasonal.level).toBe(18);
+    expect(listSupersededProgressCopies('user-1')).toEqual([
+      expect.objectContaining({
+        mode: 'seasonal',
+        progress: expect.objectContaining({ level: 17 }),
+      }),
+    ]);
+    expect(loggerMock.error).not.toHaveBeenCalled();
+  });
   it.each([
     { scenario: 'saved', locking: true },
     { scenario: 'save failed', locking: false },
   ])(
     'reports a signed-out Seasonal reset only once its replacement is saved: $scenario',
     async ({ locking }) => {
+      trackingModes.push('seasonal');
       supabaseContext.user.id = null;
       supabaseContext.user.loggedIn = false;
       const original = JSON.stringify({
@@ -5403,6 +5895,8 @@ describe('useTarkov sync integration', () => {
       ]);
       expect(useTarkovStore().pvp.progressEpoch).toBe(localEpoch + 1);
       expect(localStorage.getItem(recoveryKey('user-1'))).toBeNull();
+      expect(showRemoteResetRecovery).toHaveBeenCalledExactlyOnceWith('pvp', 'retained');
+      expect(rpc).not.toHaveBeenCalled();
     });
     it('retains displaced Seasonal progress with its active season before a remote reset', async () => {
       const localEpoch = 1;
@@ -5432,6 +5926,7 @@ describe('useTarkov sync integration', () => {
         }),
       ]);
       expect(useTarkovStore().seasonal.progressEpoch).toBe(localEpoch + 1);
+      expect(showRemoteResetRecovery).toHaveBeenCalledExactlyOnceWith('seasonal', 'retained');
     });
     it('keeps recovery-only progress and aborts reconciliation when reset archival fails', async () => {
       const raw = JSON.stringify({
@@ -5456,8 +5951,11 @@ describe('useTarkov sync integration', () => {
       expect(listSupersededProgressCopies('user-1')).toEqual([]);
       expect(useTarkovStore().pvp.progressEpoch).toBe(1);
       expect(useSupabaseSyncMock).not.toHaveBeenCalled();
+      expect(showRemoteResetRecovery).toHaveBeenCalledExactlyOnceWith('pvp', 'blocked');
+      expect(rpc).not.toHaveBeenCalled();
       setItem.mockRestore();
       await initializeTarkovSync();
+      expect(showRemoteResetRecovery).toHaveBeenLastCalledWith('pvp', 'retained');
       expect(listSupersededProgressCopies('user-1')).toEqual([
         expect.objectContaining({
           mode: 'pvp',

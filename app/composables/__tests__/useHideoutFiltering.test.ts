@@ -144,6 +144,7 @@ const initHideoutTest = async ({
     }),
     getSkillLevel: (name: string) => skillLevels[name as keyof typeof skillLevels] ?? 0,
     getTraderLevel: (_id: string) => 1,
+    effectiveTraders: {},
   };
   const preferencesStore = {
     getHideoutPrimaryView: view,
@@ -184,8 +185,10 @@ const initHideoutTest = async ({
     }),
   }));
   const { useHideoutFiltering } = await import('@/composables/useHideoutFiltering');
+  const sortOrder = ref<'readiness' | 'name'>('readiness');
   return {
-    hideoutFiltering: useHideoutFiltering(),
+    sortOrder,
+    hideoutFiltering: useHideoutFiltering(sortOrder, ref('en')),
     metadataStore,
     preferencesStore,
     progressStore,
@@ -230,6 +233,35 @@ describe('useHideoutFiltering', () => {
       'station-maxed',
       'station-locked',
     ]);
+  });
+  it('sorts by displayed name without mutating the catalog or changing status counts', async () => {
+    const { hideoutFiltering, metadataStore, sortOrder } = await setup('all');
+    const defaultOrder = [
+      'station-available',
+      'station-skill-locked',
+      'station-maxed',
+      'station-locked',
+    ];
+    const ids = (stations: HideoutStation[]) => stations.map(({ id }) => id);
+    sortOrder.value = 'name';
+    expect(ids(hideoutFiltering.visibleStations.value)).toEqual([
+      'station-available',
+      'station-locked',
+      'station-maxed',
+      'station-skill-locked',
+    ]);
+    expect(
+      ids(hideoutFiltering.stationsForView(metadataStore.hideoutStations.value, 'locked'))
+    ).toEqual(['station-locked', 'station-skill-locked']);
+    expect(ids(metadataStore.hideoutStations.value)).toEqual(defaultOrder);
+    expect(hideoutFiltering.stationCounts.value).toEqual({
+      all: 4,
+      available: 1,
+      locked: 2,
+      maxed: 1,
+    });
+    sortOrder.value = 'readiness';
+    expect(ids(hideoutFiltering.visibleStations.value)).toEqual(defaultOrder);
   });
   describe('ready-to-build ordering', () => {
     it('always lists stations ready to build first and keeps upstream order otherwise', async () => {

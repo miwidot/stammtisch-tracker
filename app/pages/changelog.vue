@@ -18,69 +18,7 @@
         <p>{{ t('page.changelog.empty') }}</p>
       </div>
       <div v-else class="space-y-8">
-        <section v-for="group in groupedEntries" :key="group.month" class="space-y-4">
-          <h2 class="text-surface-400 text-sm font-semibold tracking-wide uppercase">
-            {{ group.month }}
-          </h2>
-          <div class="space-y-3">
-            <article
-              v-for="(entry, index) in group.entries"
-              :key="`${entry.date}-${index}`"
-              class="bg-surface-900/60 rounded-xl border border-white/5 p-4"
-            >
-              <div class="mb-3 flex flex-wrap items-center gap-2">
-                <time class="text-surface-300 text-sm font-medium">
-                  {{ formatDate(entry.date) }}
-                </time>
-                <span
-                  v-if="entry.label"
-                  class="bg-primary-500/20 text-primary-300 rounded px-2 py-0.5 text-xs font-medium"
-                >
-                  {{ entry.label }}
-                </span>
-                <span
-                  v-if="entry.stats"
-                  class="text-surface-500 ml-auto flex items-center gap-1.5 font-mono text-xs"
-                >
-                  <span class="text-success-400">+{{ formatNumber(entry.stats.additions) }}</span>
-                  <span class="text-surface-600">/</span>
-                  <span class="text-error-400">-{{ formatNumber(entry.stats.deletions) }}</span>
-                </span>
-              </div>
-              <ul class="space-y-2">
-                <li
-                  v-for="(bullet, bulletIndex) in entry.bullets"
-                  :key="bulletIndex"
-                  class="flex items-start gap-2"
-                >
-                  <UBadge
-                    :color="getBulletColor(getBulletText(bullet))"
-                    variant="subtle"
-                    size="xs"
-                    class="mt-0.5 shrink-0"
-                  >
-                    {{ getBulletType(getBulletText(bullet)) }}
-                  </UBadge>
-                  <span class="text-surface-200 flex-1 text-sm">
-                    {{ cleanBulletText(getBulletText(bullet)) }}
-                  </span>
-                  <span
-                    v-if="getBulletStats(bullet)"
-                    class="text-surface-500 shrink-0 font-mono text-[10px]"
-                  >
-                    <span class="text-success-500 light:text-success-800">
-                      +{{ getBulletStats(bullet)?.additions }}
-                    </span>
-                    <span class="text-surface-600">/</span>
-                    <span class="text-error-500 light:text-error-800">
-                      -{{ getBulletStats(bullet)?.deletions }}
-                    </span>
-                  </span>
-                </li>
-              </ul>
-            </article>
-          </div>
-        </section>
+        <ChangelogMonthSection v-for="group in groupedEntries" :key="group.month" :group="group" />
         <div v-if="hasMore" class="space-y-2 pt-4">
           <div class="flex justify-center">
             <UButton
@@ -104,7 +42,7 @@
           :href="UPSTREAM_RELEASES_URL"
           target="_blank"
           rel="noopener noreferrer"
-          class="text-info-400 hover:text-info-300 underline-offset-2 hover:underline"
+          class="text-link hover:text-link-hover underline-offset-2 hover:underline"
         >
           {{ t('page.changelog.upstream_link') }}
         </a>
@@ -113,14 +51,11 @@
   </UContainer>
 </template>
 <script setup lang="ts">
+  import ChangelogMonthSection from '@/features/changelog/ChangelogMonthSection.vue';
+  import { sortByDateDesc } from '@/utils/changelog';
   import { logger } from '@/utils/logger';
   import { UPSTREAM_RELEASES_URL } from '@/utils/upstreamLinks';
-  import type {
-    ChangelogBullet,
-    ChangelogItem,
-    ChangelogResponse,
-    ChangelogStats,
-  } from '@/types/changelog';
+  import type { ChangelogItem, ChangelogResponse } from '@/types/changelog';
   const { locale, t } = useI18n({ useScope: 'global' });
   const entries = ref<ChangelogItem[]>([]);
   const error = ref(false);
@@ -141,30 +76,34 @@
       watch: false,
     }
   );
-  watchEffect(() => {
-    if (fetchError.value) {
-      logger.error('Failed to fetch changelog entries', fetchError.value);
-      error.value = true;
-      if (!entries.value.length || !loadingMore.value) {
-        entries.value = [];
-        hasMore.value = false;
-      }
-      return;
+  // What to log for the latest request or response failure; null when its entries can be shown.
+  const fetchFailure = (): unknown => {
+    if (fetchError.value) return fetchError.value;
+    const responseError = changelogData.value?.error;
+    return responseError ? { error: responseError } : null;
+  };
+  // A load-more request in flight keeps the entries already on screen.
+  const showFetchFailure = (failure: unknown): void => {
+    logger.error('Failed to fetch changelog entries', failure);
+    error.value = true;
+    if (!entries.value.length || !loadingMore.value) {
+      entries.value = [];
+      hasMore.value = false;
     }
-    if (changelogData.value?.error) {
-      logger.error('Failed to fetch changelog entries', {
-        error: changelogData.value.error,
-      });
-      error.value = true;
-      if (!entries.value.length || !loadingMore.value) {
-        entries.value = [];
-        hasMore.value = false;
-      }
-      return;
-    }
+  };
+  const showFetchedEntries = (): void => {
     error.value = false;
-    entries.value = changelogData.value?.items ?? [];
-    hasMore.value = changelogData.value?.hasMore ?? false;
+    const data: Partial<ChangelogResponse> = changelogData.value ?? {};
+    entries.value = data.items ?? [];
+    hasMore.value = data.hasMore ?? false;
+  };
+  watchEffect(() => {
+    const failure = fetchFailure();
+    if (failure) {
+      showFetchFailure(failure);
+      return;
+    }
+    showFetchedEntries();
   });
   const groupedEntries = computed(() => {
     const groups = new Map<string, ChangelogItem[]>();
@@ -173,8 +112,7 @@
       year: 'numeric',
       timeZone: 'UTC',
     });
-    const sortedEntries = [...entries.value].sort((a, b) => b.date.localeCompare(a.date));
-    for (const entry of sortedEntries) {
+    for (const entry of sortByDateDesc(entries.value)) {
       const date = new Date(`${entry.date}T00:00:00Z`);
       const monthKey = dateFormatter.format(date);
       const existing = groups.get(monthKey) ?? [];
@@ -187,85 +125,11 @@
     }));
   });
   const showInitialLoading = computed(() => pending.value && entries.value.length === 0);
-  const formatDate = (date: string): string => {
-    if (!date) return '';
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return '';
-    const parsed = new Date(`${date}T00:00:00Z`);
-    if (Number.isNaN(parsed.getTime())) return '';
-    return parsed.toLocaleDateString(locale.value, {
-      weekday: 'short',
-      month: 'short',
-      day: 'numeric',
-      timeZone: 'UTC',
-    });
-  };
-  const formatNumber = (num: number): string => {
-    if (num >= 1000) {
-      return `${(num / 1000).toFixed(1)}k`;
-    }
-    return String(num);
-  };
-  const getBulletText = (bullet: ChangelogBullet): string => {
-    return typeof bullet === 'string' ? bullet : bullet.text;
-  };
-  const getBulletStats = (bullet: ChangelogBullet): ChangelogStats | undefined => {
-    return typeof bullet === 'string' ? undefined : bullet.stats;
-  };
-  // Fork: also recognises the German verbs our own entries start with (see forkChangelog.ts).
-  type BulletKind = 'added' | 'fixed' | 'improved' | 'updated' | 'changed';
-  const BULLET_KIND_PREFIXES: ReadonlyArray<readonly [BulletKind, string]> = [
-    ['added', 'added'],
-    ['added', 'hinzugefügt'],
-    ['fixed', 'fixed'],
-    ['fixed', 'behoben'],
-    ['improved', 'improved'],
-    ['improved', 'verbessert'],
-    ['updated', 'updated'],
-    ['updated', 'aktualisiert'],
-  ];
-  const getBulletKind = (text: string): BulletKind => {
-    const lower = text.toLowerCase();
-    return BULLET_KIND_PREFIXES.find(([, prefix]) => lower.startsWith(prefix))?.[0] ?? 'changed';
-  };
-  const getBulletType = (text: string): string => {
-    switch (getBulletKind(text)) {
-      case 'added':
-        return t('page.changelog.types.added');
-      case 'fixed':
-        return t('page.changelog.types.fixed');
-      case 'improved':
-        return t('page.changelog.types.improved');
-      case 'updated':
-        return t('page.changelog.types.updated');
-      default:
-        return t('page.changelog.types.changed');
-    }
-  };
-  type BadgeColor = 'success' | 'error' | 'info' | 'warning' | 'neutral';
-  const BULLET_COLORS: Record<BulletKind, BadgeColor> = {
-    added: 'success',
-    fixed: 'error',
-    improved: 'info',
-    updated: 'warning',
-    changed: 'neutral',
-  };
-  const getBulletColor = (text: string): BadgeColor => BULLET_COLORS[getBulletKind(text)];
-  const cleanBulletText = (text: string): string => {
-    return text
-      .replace(
-        /^(added|fixed|improved|updated|hinzugefügt|behoben|verbessert|aktualisiert):?\s+/iu,
-        ''
-      )
-      .replace(/\.$/, '');
-  };
   const loadChangelog = async (): Promise<boolean> => {
     error.value = false;
     try {
       await refresh();
-      if (fetchError.value || changelogData.value?.error) {
-        return false;
-      }
-      return true;
+      return !fetchFailure();
     } catch (err) {
       error.value = true;
       logger.error('Failed to load changelog', err);

@@ -43,11 +43,16 @@ const createBackup = () => ({
   reviewOlderTabProgress: vi.fn(async () => undefined),
 });
 let backup = createBackup();
-const saveCopy = async (mode: 'pvp' | 'seasonal', seasonNumber: number | null, at = 100) => {
+const saveCopy = async (
+  mode: 'pvp' | 'seasonal',
+  seasonNumber: number | null,
+  at = 100,
+  owner = 'user-1'
+) => {
   const { saveSupersededProgressCopy } = await import('@/stores/tarkov/supersededProgress');
   const { createDefaultOwnedProgressData } = await import('@/utils/progressSanitizers');
   const progress = { ...createDefaultOwnedProgressData(), level: 12 + at };
-  return saveSupersededProgressCopy('user-1', mode, seasonNumber, progress, at)!;
+  return saveSupersededProgressCopy(owner, mode, seasonNumber, progress, at)!;
 };
 const mountPanel = async (options: { attachTo?: HTMLElement; locked?: boolean } = {}) => {
   const { default: Panel } = await import('@/features/settings/RecoveryCopiesPanel.vue');
@@ -128,6 +133,30 @@ describe('RecoveryCopiesPanel', () => {
       })
     );
   });
+  it('preserves keyboard focus during the catalog lookup and after the player moves on', async () => {
+    const copy = await saveCopy('pvp', null);
+    let resume!: () => void;
+    backup.restoreSupersededProgress.mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        resume = resolve;
+      })
+    );
+    const wrapper = await mountPanel({ attachTo: document.body });
+    const item = wrapper.get('[data-testid="superseded-copy-' + copy.id + '"]');
+    try {
+      await item.get('[data-testid="superseded-restore"]').trigger('click');
+      await item.get('[data-testid="superseded-confirm"]').trigger('click');
+      expect(document.activeElement).toBe(item.element);
+      const download = item.get('[data-testid="superseded-download"]').element as HTMLButtonElement;
+      download.focus();
+      resume();
+      await flushPromises();
+      expect(document.activeElement).toBe(download);
+    } finally {
+      resume();
+      wrapper.unmount();
+    }
+  });
   it('moves focus into the confirmation and back when it is cancelled', async () => {
     const copy = await saveCopy('pvp', null);
     const wrapper = await mountPanel({ attachTo: document.body });
@@ -199,10 +228,35 @@ describe('RecoveryCopiesPanel', () => {
     await item.get('[data-testid="superseded-confirm"]').trigger('click');
     expect(backup.discardSupersededProgress).toHaveBeenCalledWith(copy.id);
   });
-  it('allows restoring a Seasonal copy from the current season', async () => {
-    await saveCopy('seasonal', ACTIVE_SEASON_NUMBER);
+  it('allows downloading the current Seasonal copy during the break', async () => {
+    const copy = await saveCopy('seasonal', ACTIVE_SEASON_NUMBER);
     const wrapper = await mountPanel();
-    expect(wrapper.find('[data-testid="superseded-restore"]').exists()).toBe(true);
+    const item = wrapper.get(`[data-testid="superseded-copy-${copy.id}"]`);
+    expect(item.find('[data-testid="superseded-restore"]').exists()).toBe(false);
+    expect(item.text()).toContain('settings.data_management.superseded_seasonal_paused');
+    expect(item.get('[data-testid="superseded-download"]').isVisible()).toBe(true);
+    wrapper.unmount();
+  });
+  it('offers a download without a season label when the season is unknown', async () => {
+    const copy = await saveCopy('seasonal', null);
+    const wrapper = await mountPanel();
+    const item = wrapper.get(`[data-testid="superseded-copy-${copy.id}"]`);
+    expect(item.text()).toContain('settings.data_management.superseded_unknown_season');
+    expect(item.text()).not.toContain('superseded_copy_label_season');
+    expect(item.find('[data-testid="superseded-restore"]').exists()).toBe(false);
+    expect(item.get('[data-testid="superseded-download"]').isVisible()).toBe(true);
+  });
+  it('shows signed-out copies only while signed out', async () => {
+    const guest = await saveCopy('seasonal', ACTIVE_SEASON_NUMBER, 100, 'guest');
+    const account = await saveCopy('pvp', null);
+    const wrapper = await mountPanel();
+    const shown = (id: string) => wrapper.find(`[data-testid="superseded-copy-${id}"]`).exists();
+    expect([shown(guest.id), shown(account.id)]).toEqual([false, true]);
+    Object.assign(reactiveUser, { id: null, loggedIn: false });
+    await nextTick();
+    expect([shown(guest.id), shown(account.id)]).toEqual([true, false]);
+    await wrapper.get('[data-testid="superseded-download"]').trigger('click');
+    expect(backup.exportSupersededProgress).toHaveBeenCalledWith(guest.id);
   });
   it('follows copies added by another tab and hides them from another account', async () => {
     const wrapper = await mountPanel();

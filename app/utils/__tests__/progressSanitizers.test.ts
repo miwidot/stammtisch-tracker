@@ -4,9 +4,12 @@ import { ACTIVE_SEASON_NUMBER, MAX_SKILL_LEVEL } from '@/utils/constants';
 import {
   hasDeprecatedTarkovDevProfileData,
   MANUAL_ACTIVITY_HISTORY_LIMIT,
+  sanitizeHideoutModuleMap,
   sanitizeManualActivityHistory,
   sanitizeOwnedProgressData,
   sanitizeOwnedUserState,
+  sanitizePrestigeStartedAt,
+  sanitizeStoryChaptersMap,
 } from '@/utils/progressSanitizers';
 describe('sanitizeOwnedProgressData', () => {
   it('still bounds oversized confirmation maps during standalone imports', () => {
@@ -47,6 +50,21 @@ describe('sanitizeOwnedProgressData', () => {
     expect(sanitizeOwnedProgressData({}).taskAvailability).toEqual({});
     expect(sanitizeOwnedProgressData({ taskAvailability: [] }).taskAvailability).toEqual({});
   });
+  it('keeps whole-millisecond prestige start times and always sends the key', () => {
+    expect(sanitizeOwnedProgressData({ prestigeStartedAt: 1764950400123.9 })).toMatchObject({
+      prestigeStartedAt: 1764950400123,
+    });
+    expect(sanitizeOwnedProgressData({})).toHaveProperty('prestigeStartedAt', 0);
+  });
+  it.each([-5, Number.NaN, Number.POSITIVE_INFINITY, '1764950400000', null])(
+    'treats an invalid prestige start time %s as unset',
+    (value) => {
+      expect(sanitizePrestigeStartedAt(value)).toBe(0);
+    }
+  );
+  it('clamps prestige start times to the safe integer range like the database', () => {
+    expect(sanitizePrestigeStartedAt(1e30)).toBe(Number.MAX_SAFE_INTEGER);
+  });
   it('drops legacy XP offsets and tarkov.dev payloads while preserving canonical fields', () => {
     const result = sanitizeOwnedProgressData({
       apiUpdateHistory: [{ at: 100, id: 'update-1', source: 'api' }],
@@ -68,6 +86,7 @@ describe('sanitizeOwnedProgressData', () => {
     });
     expect(result).not.toHaveProperty('xpOffset');
     expect(result).toEqual({
+      achievements: {},
       apiUpdateHistory: [{ at: 100, id: 'update-1', source: 'api' }],
       displayName: 'Test Player',
       hideoutModules: {},
@@ -77,6 +96,7 @@ describe('sanitizeOwnedProgressData', () => {
       manualActivityEpoch: 0,
       pmcFaction: 'USEC',
       prestigeLevel: 2,
+      prestigeStartedAt: 0,
       progressEpoch: 5,
       skillOffsets: { Endurance: 3 },
       skills: { Endurance: 10 },
@@ -97,6 +117,36 @@ describe('sanitizeOwnedProgressData', () => {
       Endurance: MAX_SKILL_LEVEL,
       Strength: 0,
     });
+  });
+  it('preserves explicit active values without backfilling legacy unknown values', () => {
+    const result = sanitizeOwnedProgressData({
+      apiUpdateHistory: [
+        {
+          at: 100,
+          id: 'update-1',
+          source: 'api',
+          tasks: [{ id: 'active-task', state: 'active' }],
+        },
+      ],
+      taskCompletions: {
+        active: { active: true, complete: false, failed: false },
+        legacy: { complete: false, failed: false },
+        neutral: { active: false, complete: false, failed: false, eftCompletedAt: 1780660259335 },
+      },
+    });
+    expect(result.taskCompletions).toEqual({
+      active: { active: true, complete: false, failed: false },
+      legacy: { complete: false, failed: false },
+      neutral: { active: false, complete: false, failed: false, eftCompletedAt: 1780660259335 },
+    });
+    expect(result.apiUpdateHistory).toEqual([
+      {
+        at: 100,
+        id: 'update-1',
+        source: 'api',
+        tasks: [{ id: 'active-task', state: 'active' }],
+      },
+    ]);
   });
   it('preserves millisecond apiUpdate timestamps without int32 clamping', () => {
     const millisecondAt = 1780660259335;
@@ -412,5 +462,76 @@ describe('sanitizeOwnedUserState seasonal season reconciliation', () => {
     expect(result.seasonal.level).toBe(1);
     expect(result.pvp.level).toBe(42);
     expect(result.seasonalSeasonNumber).toBe(ACTIVE_SEASON_NUMBER);
+  });
+});
+describe('sanitizeHideoutModuleMap', () => {
+  it('keeps boolean completion flags and whole non-negative clocks', () => {
+    expect(sanitizeHideoutModuleMap(null)).toEqual({});
+    expect(sanitizeHideoutModuleMap([{ complete: true }])).toEqual({});
+    const sanitized = sanitizeHideoutModuleMap({
+      kept: { timestamp: 12.7, complete: true, extra: 1 },
+      negative: { timestamp: -4 },
+      flagOnly: { complete: false, timestamp: Number.NaN },
+      invalid: { complete: 'yes', timestamp: '5' },
+      notRecord: true,
+      list: [{ complete: true }],
+    });
+    expect(sanitized).toStrictEqual({
+      kept: { complete: true, timestamp: 12 },
+      negative: { timestamp: 0 },
+      flagOnly: { complete: false },
+    });
+    expect(Object.keys(sanitized.kept ?? {})).toEqual(['complete', 'timestamp']);
+  });
+});
+describe('sanitizeStoryChaptersMap', () => {
+  it('returns no chapters for non-record input', () => {
+    expect(sanitizeStoryChaptersMap(undefined)).toEqual({});
+    expect(sanitizeStoryChaptersMap('chapters')).toEqual({});
+    expect(sanitizeStoryChaptersMap([{ complete: true }])).toEqual({});
+  });
+  it('keeps chapter flags and sanitized objectives but drops chapter clocks and extras', () => {
+    const sanitized = sanitizeStoryChaptersMap({
+      chapter: {
+        objectives: {
+          done: { timestamp: 9.9, complete: true, extra: 1 },
+          negative: { timestamp: -3 },
+          flagOnly: { complete: false, timestamp: Number.POSITIVE_INFINITY },
+          invalid: { complete: 1, timestamp: '7' },
+          notRecord: 'done',
+        },
+        complete: true,
+        timestamp: 123,
+        extra: 'x',
+      },
+    });
+    expect(sanitized).toStrictEqual({
+      chapter: {
+        complete: true,
+        objectives: {
+          done: { complete: true, timestamp: 9 },
+          negative: { timestamp: 0 },
+          flagOnly: { complete: false },
+        },
+      },
+    });
+    expect(Object.keys(sanitized.chapter ?? {})).toEqual(['complete', 'objectives']);
+  });
+  it('omits empty objective maps and drops chapters without valid fields', () => {
+    expect(
+      sanitizeStoryChaptersMap({
+        flagged: { complete: false, objectives: { bad: { complete: 'no' } } },
+        listObjectives: { complete: true, objectives: [{ complete: true }] },
+        objectivesOnly: { objectives: { ok: { complete: true } } },
+        clockOnly: { timestamp: 5 },
+        invalidFlag: { complete: 'true', objectives: {} },
+        notRecord: true,
+        list: [{ complete: true }],
+      })
+    ).toStrictEqual({
+      flagged: { complete: false },
+      listObjectives: { complete: true },
+      objectivesOnly: { objectives: { ok: { complete: true } } },
+    });
   });
 });

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getPromiseStore } from '@/stores/tarkov/promiseStore';
 import { useMetadataStore } from '@/stores/useMetadata';
 import * as cacheUtils from '@/utils/tarkovCache';
-import { createDeferred } from '@/utils/test-helpers';
+import { createDeferred } from '#tests/test-helpers/createDeferred';
 vi.mock('@/utils/logger', () => ({
   logger: {
     debug: vi.fn(),
@@ -31,6 +31,11 @@ describe('useMetadataStore initialize', () => {
     vi.spyOn(store, 'fetchAllData').mockRejectedValue(new Error('network down'));
     await expect(store.initialize()).rejects.toThrow('network down');
     expect(store.initialized).toBe(false);
+    expect(store.initializationFailed).toBe(true);
+    const retry = store.initialize();
+    const failedDuringRetry = store.initializationFailed;
+    await expect(retry).rejects.toThrow('network down');
+    expect(failedDuringRetry).toBe(false);
     expect(store.initializationFailed).toBe(true);
   });
   it('rethrows critical task core fetch errors', async () => {
@@ -201,6 +206,7 @@ describe('critical mode cache ownership', () => {
       store.seasonalPerks,
     ]).toEqual([[], [], [], []]);
     expect(store.prestigeError).toBeNull();
+    expect(store.prestigeCatalogReady).toBe(true);
   });
   it('rejects a cache read that resolves after its mode was replaced', async () => {
     const store = useMetadataStore();
@@ -298,6 +304,6 @@ it('does not resume an initializer superseded by a same-mode force refresh', asy
   expect(getPromiseStore(store).isInitializing).toBe(true);
   newBootstrap.resolve(undefined);
   await fresh;
-  expect(taskFetch).toHaveBeenCalledExactlyOnceWith(true, undefined);
+  expect(taskFetch).toHaveBeenCalledExactlyOnceWith(true, undefined, expect.any(Function));
   expect(store.tasks[0]?.id).toBe('fresh');
 });

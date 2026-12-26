@@ -1,115 +1,177 @@
 {
-  "$schema": "https://raw.githubusercontent.com/fallow-rs/fallow/main/schema.json",
-  "autoImports": true,
+  "$schema": "./node_modules/fallow/schema.json",
   "entry": [
     "scripts/ops/prod-db.mjs",
-    "scripts/checks/legacy-api-pages.mjs",
     "scripts/checks/legacy-api-pages-worker.mjs",
     "app/server/pages-entry.ts",
-    "scripts/precompute/__tests__/*.test.ts",
-    "supabase/functions/**/*.test.ts",
-    "tests/**/*.test.ts",
-    "eslint.config.mjs",
+    "public/sw.js",
     "app/i18n.config.ts",
     "app/server/api/**/*.ts",
     "app/server/routes/**/*.ts",
     "app/server/middleware/**/*.ts",
-    "app/**/*.test.ts",
     "scripts/**/*.test.mjs",
     "scripts/workflow-tests/**/*.mjs",
     "scripts/codex-review/codex-review.mjs",
     "scripts/codex-review/*-tests.mjs",
     "scripts/ci/workflow-metrics.mjs",
-    "scripts/ci/check-ci-result.mjs",
-    "scripts/ci/actionlint-queue.mjs",
     "scripts/ci/render-merge-queue-ruleset.mjs",
-    "scripts/ci/review-admission.mjs",
-    "scripts/ci/review-admission-cli.mjs",
     "scripts/release/release-promotion-recovery.mjs",
     "scripts/release/release-promotion-queue.mjs",
-    "scripts/preview/build-profile.mjs",
-    "scripts/preview/write-manifest.mjs",
-    "scripts/preview/verify-deployment.mjs",
     "scripts/preview/controller.mjs",
-    "scripts/preview/smoke/playwright.config.mjs",
     "scripts/preview/smoke/*.smoke.mjs",
+    "scripts/production/*.spec.mjs",
+    "scripts/signed-in/playwright.config.mjs",
+    "scripts/signed-in/*.signed-in.mjs",
     "app/server/plugins/**/*.ts",
-    "app/features/seo-pages/*.vue",
-    "scripts/checks/precomputed-response-benchmark.mjs",
     "scripts/checks/precomputed-response-worker.ts"
   ],
   "ignoreDependencies": [
-    "@iconify-json/heroicons",
-    "@iconify-json/lucide",
     "@nuxt/image",
     "@nuxtjs/i18n",
     "@nuxtjs/sitemap",
-    "@pinia/nuxt",
-    "@codecov/nuxt-plugin",
     "@nuxt/eslint",
-    "postcss",
     "vue-tsc"
   ],
-  "ignoreDependencyOverrides": [
-    {
-      "package": "es-define-property",
-      "source": "pnpm-workspace.yaml"
-    },
-    {
-      "package": "function-bind",
-      "source": "pnpm-workspace.yaml"
-    },
-    {
-      "package": "gopd",
-      "source": "pnpm-workspace.yaml"
-    },
-    {
-      "package": "has-symbols",
-      "source": "pnpm-workspace.yaml"
-    },
-    {
-      "package": "has-tostringtag",
-      "source": "pnpm-workspace.yaml"
-    },
-    {
-      "package": "safer-buffer",
-      "source": "pnpm-workspace.yaml"
-    }
-  ],
-  "ignoreUnresolvedImports": [
-    "@/data/maps.json",
-    "./.nuxt/eslint.config.mjs",
-    "nitropack/presets/cloudflare/runtime/cloudflare-pages"
-  ],
+  "ignoreUnresolvedImports": ["nitropack/presets/cloudflare/runtime/cloudflare-pages"],
   "rules": {
     "circular-dependency": "warn"
   },
   "duplicates": {
-    "mode": "mild",
     "minTokens": 80,
     "minLines": 8,
-    "minOccurrences": 2,
-    "skipLocal": true,
-    "ignoreImports": true
+    "skipLocal": true
   },
   "overrides": [
     {
-      "files": ["**/__tests__/**", "**/*.test.ts", "**/*.spec.ts"],
+      "files": ["**/__tests__/**"],
       "rules": {
         "unprovided-injects": "off"
-      }
-    },
-    {
-      "files": ["app/features/neededitems/NeededItemsFilterBar.vue"],
-      "rules": {
-        "unused-component-emits": "off"
       }
     }
   ],
   "health": {
     "ignore": ["**/*.test.ts", "**/__tests__/**", "**/*.spec.ts", ".nuxt/**"]
   },
-  "audit": {
-    "gate": "new-only"
+  "boundaries": {
+    "zones": [
+      {
+        "name": "types",
+        "patterns": ["app/types/**"]
+      },
+      {
+        "name": "utils",
+        "patterns": ["app/utils/**"]
+      },
+      {
+        "name": "stores",
+        "patterns": ["app/stores/**"]
+      },
+      {
+        "name": "composables",
+        "patterns": ["app/composables/**"]
+      },
+      {
+        "name": "components",
+        "patterns": ["app/components/**"]
+      },
+      {
+        "name": "features",
+        "patterns": ["app/features/**"]
+      },
+      {
+        "name": "pages",
+        "patterns": ["app/pages/**"]
+      },
+      {
+        "name": "plugins",
+        "patterns": ["app/plugins/**"]
+      },
+      {
+        "name": "server",
+        "patterns": ["app/server/**"]
+      },
+      {
+        "name": "workers",
+        "patterns": ["app/workers/**"]
+      },
+      {
+        "name": "shell",
+        "patterns": ["app/**"]
+      }
+    ],
+    "rules": [
+      {
+        "from": "types",
+        "allow": [],
+        "allowTypeOnly": ["utils"]
+      },
+      {
+        "from": "utils",
+        "allow": ["types", "stores", "composables", "workers"]
+      },
+      {
+        "from": "stores",
+        "allow": ["types", "utils", "composables"]
+      },
+      {
+        "from": "composables",
+        "allow": ["types", "utils", "stores", "features"]
+      },
+      {
+        "from": "components",
+        "allow": ["types", "utils", "stores", "composables"]
+      },
+      {
+        "from": "features",
+        "allow": ["types", "utils", "stores", "composables", "components", "pages"]
+      },
+      {
+        "from": "shell",
+        "allow": [
+          "types",
+          "utils",
+          "stores",
+          "composables",
+          "components",
+          "features",
+          "pages",
+          "plugins"
+        ]
+      },
+      {
+        "from": "pages",
+        "allow": [
+          "types",
+          "utils",
+          "stores",
+          "composables",
+          "components",
+          "features",
+          "shell",
+          "plugins"
+        ]
+      },
+      {
+        "from": "plugins",
+        "allow": [
+          "types",
+          "utils",
+          "stores",
+          "composables",
+          "components",
+          "features",
+          "shell",
+          "pages"
+        ]
+      },
+      {
+        "from": "workers",
+        "allow": ["types", "utils"]
+      },
+      {
+        "from": "server",
+        "allow": ["types", "utils"]
+      }
+    ]
   }
 }

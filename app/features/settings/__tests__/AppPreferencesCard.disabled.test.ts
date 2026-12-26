@@ -34,6 +34,11 @@ mockNuxtImport('useNuxtApp', () => () => ({
     },
   },
 }));
+const appState = vi.hoisted(() => ({ winterEnabled: false }));
+vi.mock('@/stores/useApp', () => ({ useAppStore: () => appState }));
+vi.mock('@/composables/usePwa', () => ({
+  usePwa: () => ({ canInstall: false, promptInstall: vi.fn() }),
+}));
 vi.mock('@/stores/usePreferences', () => ({
   usePreferencesStore: () => ({
     getStreamerMode: false,
@@ -111,10 +116,12 @@ describe('AppPreferencesCard theme row disabled (fork: light theme unreachable)'
     await wrapper.get('select').setValue('de');
     expect(setters.setThemeMode).not.toHaveBeenCalled();
   });
-  it('keeps the language selector and renders no switches', () => {
+  it('keeps the language selector and renders only the winter theme switch', () => {
     const wrapper = mountCard();
     expect(wrapper.find('select').exists()).toBe(true);
-    expect(wrapper.findAll('[role="switch"]')).toHaveLength(0);
+    const switches = wrapper.findAll('[role="switch"]');
+    expect(switches).toHaveLength(1);
+    expect(wrapper.text()).toContain('settings.appearance.winter');
   });
   it('renders neither the streamer-mode nor the antifandom row, but keeps the Sprache row', () => {
     const wrapper = mountCard();
@@ -128,7 +135,8 @@ describe('AppPreferencesCard theme row disabled (fork: light theme unreachable)'
     const wrapper = mountCard();
     const last = wrapper.get('.space-y-3').element.lastElementChild;
     expect(last?.querySelector('select')).not.toBeNull();
-    expect(wrapper.findAllComponents({ name: 'USeparator' })).toHaveLength(0);
+    // Exactly the one between the winter row and the language row.
+    expect(wrapper.findAllComponents({ name: 'USeparator' })).toHaveLength(1);
     expect(wrapper.html()).not.toContain('use-separator');
   });
   it('never writes the hidden preferences', async () => {
@@ -137,9 +145,9 @@ describe('AppPreferencesCard theme row disabled (fork: light theme unreachable)'
     expect(setters.setStreamerMode).not.toHaveBeenCalled();
     expect(setters.setWikiUseAntifandom).not.toHaveBeenCalled();
   });
-  it('starts with the language row instead of a dangling separator', () => {
+  it('starts with the winter row instead of a dangling separator', () => {
     const wrapper = mountCard();
     const first = wrapper.get('.space-y-3').element.firstElementChild;
-    expect(first?.querySelector('select')).not.toBeNull();
+    expect(first?.querySelector('[role="switch"]')).not.toBeNull();
   });
 });

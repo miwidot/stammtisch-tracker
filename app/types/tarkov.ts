@@ -1,3 +1,4 @@
+import type { TaskIdAliases } from '@tarkovtracker/progress-contracts/taskIdAliases';
 import type { _GettersTree, StateTree } from 'pinia';
 /**
  * Type definitions for Tarkov data structures
@@ -175,6 +176,9 @@ export interface Craft {
   id: string;
   duration: number;
   requiredItems: ItemRequirement[];
+  requiredQuestItems?: (Pick<ItemRequirement, 'item' | 'count' | 'quantity'> & {
+    consumed: boolean;
+  })[];
   rewardItems: ItemRequirement[];
 }
 export interface HideoutLevel {
@@ -393,6 +397,10 @@ export interface MapExtract {
   /** i18n key for tracker-supplied extracts, which have no upstream localized name */
   nameKey?: string;
 }
+interface MapArtworkAttribution {
+  name: string;
+  url: string;
+}
 export interface MapSvgConfig {
   file: string;
   floors: string[];
@@ -406,6 +414,11 @@ export interface MapSvgConfig {
   stackFloors?: boolean;
   minZoom?: number;
   maxZoom?: number;
+  attribution?: MapArtworkAttribution;
+  /** Alternate basemap and optional floor overlays calibrated to this drawing's projection. */
+  satellite?: Pick<MapTileConfig, 'tilePath' | 'tileSize' | 'floorTilePaths'> & {
+    attribution: MapArtworkAttribution;
+  };
 }
 export interface MapFloorGroup {
   labelKey: string;
@@ -426,7 +439,7 @@ export interface MapTileConfig {
   floorTilePaths?: Record<string, string>;
   floorGroups?: MapFloorGroup[];
   elevationKey?: string;
-  attribution?: { name: string; url: string };
+  attribution?: MapArtworkAttribution;
 }
 export interface MapBossSpawnLocation {
   name: string;
@@ -444,7 +457,11 @@ export interface MapBossSpawn {
 export interface TarkovMap {
   id: string;
   name: string;
+  /** EFT location identifier emitted in client logs. */
+  nameId?: string;
+  scenePath?: string;
   normalizedName?: string;
+  mergedIds?: string[];
   spawns?: MapSpawn[];
   bossSpawns?: MapBossSpawn[];
   /** Extraction points available on this map */
@@ -547,6 +564,10 @@ export interface StoryObjective {
   parentObjectiveId?: string;
   /** `client/ending_list` id of the branch this objective belongs to, when the overlay tags one. */
   endingId?: string;
+  possibleLocations?: TaskObjective['possibleLocations'];
+  /** Client objective completions required for this marker's visibility. */
+  /** Null records malformed gate evidence. Omitted means no declared gate. */
+  visibilityConditionIds?: string[] | null;
   unlocks?: StoryObjectiveUnlock[];
 }
 /**
@@ -626,6 +647,7 @@ export interface TarkovTasksCoreQueryResult {
   tasks: Task[];
   maps: TarkovMap[];
   traders: Trader[];
+  taskIdAliases?: TaskIdAliases;
 }
 export interface TarkovMapSpawnsQueryResult {
   maps: Array<Pick<TarkovMap, 'id' | 'name' | 'spawns'>>;

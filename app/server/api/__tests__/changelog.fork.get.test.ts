@@ -22,10 +22,6 @@ vi.mock('h3', async (original) => ({
   setResponseHeaders: vi.fn(),
 }));
 mockNuxtImport('useRuntimeConfig', () => () => mocks.config);
-vi.mock('@/server/utils/sharedEdgeStore', () => ({
-  getSharedCache: () => null,
-  resolveSharedCacheOrigin: () => ({ host: 'tracker.test', protocol: 'https:' }),
-}));
 const event = {} as H3Event;
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status });
 const releases = (days: string[]) =>
@@ -53,12 +49,13 @@ describe('changelog endpoint with fork entries', () => {
   it('puts the German fork entries first when lang=de', async () => {
     mocks.query.mockReturnValue({ limit: 10, releases: 3, lang: 'de' });
     const response = await (await load())(event);
-    expect(response.items.slice(0, 3).map((item) => item.label)).toEqual([
+    expect(response.items.slice(0, 4).map((item) => item.label)).toEqual([
+      'Händler, Munition und Live-Sync',
       'Season-2-Planer und Einrichtung',
       'Bitte Einstellungen prüfen',
       'Stammtisch-Update',
     ]);
-    expect(response.items.slice(3).map((item) => item.label)).toEqual(['v0', 'v1']);
+    expect(response.items.slice(4).map((item) => item.label)).toEqual(['v0', 'v1']);
     expect(response.error).toBeUndefined();
   });
   it.each([undefined, 'en', 'fr', ['en', 'de'], '<script>'])(
@@ -66,7 +63,7 @@ describe('changelog endpoint with fork entries', () => {
     async (lang) => {
       mocks.query.mockReturnValue({ limit: 10, releases: 3, lang });
       const response = await (await load())(event);
-      expect(response.items[0]?.label).toBe('Season 2 planner and setup');
+      expect(response.items[0]?.label).toBe('Traders, ammo and live sync');
     }
   );
   it('still serves the fork entries, without an error, when GitHub is unreachable', async () => {
@@ -75,6 +72,7 @@ describe('changelog endpoint with fork entries', () => {
     const response = await (await load())(event);
     expect(response.error).toBeUndefined();
     expect(response.items.map((item) => item.label)).toEqual([
+      'Händler, Munition und Live-Sync',
       'Season-2-Planer und Einrichtung',
       'Bitte Einstellungen prüfen',
       'Stammtisch-Update',
@@ -82,10 +80,10 @@ describe('changelog endpoint with fork entries', () => {
     expect(response.hasMore).toBe(false);
   });
   it('counts fork entries against the limit and reports more pages', async () => {
-    mocks.query.mockReturnValue({ limit: 4, releases: 3, lang: 'de' });
+    mocks.query.mockReturnValue({ limit: 5, releases: 3, lang: 'de' });
     const response = await (await load())(event);
-    expect(response.items).toHaveLength(4);
-    expect(response.items[3]?.label).toBe('v0');
+    expect(response.items).toHaveLength(5);
+    expect(response.items[4]?.label).toBe('v0');
     expect(response.hasMore).toBe(true);
   });
   it('limit=1 returns a single fork entry and hasMore', async () => {

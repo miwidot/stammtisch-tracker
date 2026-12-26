@@ -19,7 +19,11 @@ Automated CI/CD and maintenance workflows for TarkovTracker.
   workflow test, systems drift, security and admission; app/DB/Worker/build jobs can skip. CI and
   trusted preview verification use the current base SHA, not just the PR merge base. Manifest,
   plugin package upgrades, mixed or uncertain changes — including the source locale `app/locales/en.json` — every
-  push, and every dispatch run the full set. Unreadable evidence fails closed to full validation.
+  push, and every dispatch require full coverage. On main pushes, a successful full queue run
+  for the same SHA and previous main revision can cover Fallow, lint and formatting, type checks,
+  database and Workers. The production build, security, systems drift, test shards and Codecov
+  coverage still run. Missing or reduced evidence runs all jobs. A separate read-only job verifies
+  the same run and attempt before CI Result accepts exactly those skips. Manual dispatch always runs all jobs.
   See [narrow formatter validation](../../docs/workflow-automation.md#narrow-formatter-validation).
   Merge-group runs first ask main's `scripts/preview/queue-reuse.mjs` whether the queue tree is
   identical to a fully validated and previewed PR revision; if so they run only the always-selected
@@ -30,10 +34,12 @@ Automated CI/CD and maintenance workflows for TarkovTracker.
   (`.github/zizmor.yml` records accepted findings)
 - `Fallow audit` — changed-file dead code, duplication, and complexity gate
 - `Type Check` — `vue-tsc` / Nuxt type checking
-- `Test (shard 1/4)` … `Test (shard 4/4)` — Vitest with coverage, sharded across 4 parallel jobs. The `github-actions` reporter annotates failed tests directly on the PR diff so the failing test name and assertion are visible without digging into logs. Shards report imported files only and skip thresholds; Codecov merges their lcov uploads.
+- `Test (shard 1/6)` … `Test (shard 6/6)` — Vitest with coverage, sharded across 6 parallel jobs. The `github-actions` reporter annotates failed tests directly on the PR diff so the failing test name and assertion are visible without digging into logs. Shards report imported files only and skip thresholds; Codecov merges their lcov uploads.
 - `Coverage thresholds` — merges the shard blob reports with the full `app/**/*.{ts,vue}` denominator (`scripts/ci/vitest-merged-coverage.mjs`) and enforces the `vitest.config.ts` thresholds.
 - `Validate` — Nuxt build for full or preview-required validation, including forks; preview builds export a validated artifact and main builds export the production artifact
-- `Supabase DB` — Reset + pgTAP regressions + lint local migrations
+- `Supabase DB` — Reset + pgTAP regressions + lint local migrations. Full-profile pull requests
+  with a complete diff of approved frontend Vue/CSS paths can skip this job
+  ([selection rules](../../docs/systems/ci-and-release.md#ci-validation-selection)).
 - `Systems drift check` — verifies `docs/systems/` invariants against the codebase
 - `Workers` - Verify immutable frontend contracts pins, then fetch the exact tagged API source,
   compare compiled contracts, run its standalone types/schema/API/workerd/dry-run checks, and
@@ -187,7 +193,12 @@ edit the title to re-run it.
 ### PR Checks (`pr-checks.yml`)
 
 **Trigger:** PR opened/updated/reopened
-**Jobs:** `PR Meta` (labels, size), `Lighthouse scope` (lightweight detection), `Lighthouse` (conditional on UI file changes, Lighthouse configuration/workflow changes, or `ui`/`performance` labels)
+**Jobs:** `PR Meta` (labels, size, scoped assignment), `Lighthouse scope` (lightweight detection), `Lighthouse` (same-repository PRs).
+PR Meta assigns DysektAI only when they open an unassigned same-repository PR. Existing assignees
+are left in place; forks, other authors, and PR updates are not assigned by the workflow.
+Lighthouse runs for component or feature changes outside `__tests__` and test/spec files, or for
+changes to its config or the PR Checks workflow. The `ui` label also opts in PRs with other changes,
+and the `performance` label can opt in test-only PRs.
 **Lighthouse server:** Builds the Cloudflare Pages app and serves it with `wrangler pages dev`
 so `/api/*` routes are available during audits. Setup checks dependency security before
 installing the frozen workspace. The build sets
@@ -218,6 +229,31 @@ workflow-file change requires manual review, including changes to permissions, t
 Action updates additionally require repository or organization allowlist verification when they
 introduce a new pinned SHA.
 
+### Review Admission recovery (`review-admission-recovery.yml`)
+
+When the controller fails before GitHub assigns a runner or starts any steps, the admission
+workflow records a marker for the PR identified by its trusted filter. An admission decision
+that ran and held a PR is handled by the normal review workflow.
+
+Recovery runs at :07 and :37 UTC and defers while the admission workflow has at least 20 active
+runs. It searches all matching artifact pages for markers from the last 12 hours. That window holds
+24 nominal repository-wide sweeps. How many of them check a given marker depends on batch rotation
+and admission availability: with 82 open PRs, each PR comes up about every two hours, or six times
+in the window. With 25 or fewer open PRs, a missed start waits up to 30 minutes for the next sweep.
+Busy admission runs and Actions delays can lengthen either wait. Dispatch the recovery workflow on
+`main` for an immediate sweep. Keep the batch rotation interval aligned with the cron: advancing
+two batches per run can skip half the PRs. Preview state retries and guest health checks remain
+hourly; the latter has a two-hour missing-run alert. Each sweep checks a rotating batch of up to 25
+open PRs targeting `main` and requests at most four fresh evaluations. A newer in-flight recovery
+or a successful controller job for the same PR covers that marker, even if release promotion fails
+afterward. Additional eligible PRs in the batch are reported in the run log and stay eligible for a
+later sweep. An operator can dispatch `review-admission.yml` on `main` with the PR number if a
+marker expired or never got recorded.
+
+Only the existing controller can publish Review Admission. A recovery uses the current PR, its
+current queue entry and live review evidence, including withdrawals and changes to the head.
+Recovery dispatches carry only a PR number and a display flag.
+
 ### Stale (`stale.yml`)
 
 **Trigger:** Daily schedule
@@ -237,7 +273,6 @@ Codecov/Security gates remain unchanged; Codecov statuses default to success whe
 completion only wakes finalization of an already merged version PR
 ([release automation](../../scripts/release/README.md#queue-promotion)). It publishes only when
 the newest main CI run for its commit succeeded.
-Lighthouse runs only when the PR touches UI paths or already carries `performance`/`ui`.
 
 ## Secrets
 
@@ -248,8 +283,8 @@ Workflow-specific secrets are not required for the Gitleaks step anymore. The wo
 The root `AGENTS.md` owns review requirements. See
 [workflow automation](../../docs/workflow-automation.md#push-cadence) for push batching.
 Dashboard settings must be verified separately; checked-in documentation does not prove them.
-Repository review config lives in `.coderabbit.yaml` and `greptile.json`; both skip Crowdin sync
-PRs and Crowdin-owned locales ([reviewer settings](../../docs/workflow-automation.md#reviewer-settings-external-verification-pending)).
+CodeRabbit config lives in `.coderabbit.yaml` and excludes Crowdin sync PRs and Crowdin-owned
+locales ([reviewer settings](../../docs/workflow-automation.md#reviewer-settings-external-verification-pending)).
 
 ## Commands
 

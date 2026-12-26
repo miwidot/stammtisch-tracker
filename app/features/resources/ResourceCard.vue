@@ -1,6 +1,6 @@
 <template>
   <article
-    class="bg-surface-900/80 group focus-within:border-primary-400/50 focus-within:ring-primary-400/20 flex h-full min-h-48 flex-col rounded-2xl border border-white/10 p-5 shadow-[0_10px_40px_rgba(0,0,0,0.35)] transition-colors focus-within:ring-1 hover:border-white/20"
+    class="bg-surface-900/80 group focus-within:border-primary-400/50 focus-within:ring-primary-400/20 border-line hover:border-line-strong flex h-full min-h-48 flex-col rounded-2xl border p-5 shadow-[0_10px_40px_rgba(0,0,0,0.35)] transition-colors focus-within:ring-1"
   >
     <div class="flex items-start gap-3">
       <div
@@ -46,6 +46,7 @@
       <UButton
         v-if="primaryButton"
         v-bind="primaryButton"
+        :aria-describedby="moderationNoticeId"
         size="sm"
         color="primary"
         variant="solid"
@@ -76,6 +77,13 @@
         />
       </UDropdownMenu>
     </div>
+    <p
+      v-if="moderationNoticeId"
+      :id="moderationNoticeId"
+      class="border-line text-surface-300 mt-4 border-t pt-3 text-sm leading-relaxed"
+    >
+      {{ t('page.resources.independent_moderation_notice') }}
+    </p>
   </article>
 </template>
 <script setup lang="ts">
@@ -85,7 +93,7 @@
     splitSecondaryActions,
     type Resource,
     type ResourceAction,
-  } from '@/features/resources/resourceData';
+  } from '@/utils/resources/resourceData';
   import type { DropdownMenuItem } from '@nuxt/ui';
   const { t } = useI18n({ useScope: 'global' });
   const props = withDefaults(
@@ -96,6 +104,11 @@
     {
       showCategoryBadge: false,
     }
+  );
+  const moderationNoticeId = computed(() =>
+    props.resource.hasIndependentModeration
+      ? `resource-disclaimer-${props.resource.slug}`
+      : undefined
   );
   const fallbackIcon = computed(() => props.resource.icon ?? 'i-mdi-bookmark');
   const name = computed(() =>

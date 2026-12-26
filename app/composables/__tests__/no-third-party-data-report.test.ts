@@ -41,7 +41,10 @@ describe('third-party data reporting', () => {
     expect(taskCard).not.toContain('openTaskDataIssue');
   });
   it('does not expose the removed helpers from useTaskCardLinks', () => {
-    const composable = readFileSync(join(appDir, 'composables', 'useTaskCardLinks.ts'), 'utf-8');
+    const composable = readFileSync(
+      join(appDir, 'features', 'tasks', 'composables', 'useTaskCardLinks.ts'),
+      'utf-8'
+    );
     expect(composable).not.toContain('openTaskDataIssue');
     expect(composable).not.toContain('getTaskDataIssueUrl');
   });

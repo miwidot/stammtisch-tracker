@@ -84,6 +84,7 @@
 <script setup lang="ts">
   import { useWikiLink } from '@/composables/useWikiLink';
   import { getFactionIconPath } from '@/utils/factionIcons';
+  import { isTaskRoute } from '@/utils/taskRouteView';
   import type { Task } from '@/types/tarkov';
   const props = defineProps<{
     task: Task;
@@ -93,7 +94,7 @@
   const { toWikiUrl } = useWikiLink();
   const factionImage = computed(() => getFactionIconPath(props.task.factionName));
   const tarkovDevTaskUrl = computed(() => `https://tarkov.dev/task/${props.task.id}`);
-  const isTasksRoute = computed(() => route.path.startsWith('/tasks'));
+  const isTasksRoute = computed(() => isTaskRoute(route.path));
   const taskWikiUrl = computed(() => toWikiUrl(props.task?.wikiLink));
   const shouldLinkToWiki = computed(() => isTasksRoute.value && Boolean(taskWikiUrl.value));
   const titleComponent = computed(() => {
@@ -120,22 +121,21 @@
       : 'text-link hover:text-link-hover flex min-w-0 items-center gap-2 no-underline'
   );
   const ICON_BUTTON_CLASS = [
-    'focus-visible:ring-primary-500',
+    'focus-visible:ring-primary-400',
     'focus-visible:ring-offset-surface-900',
     'text-surface-400',
     'hover:text-surface-200',
     'inline-flex items-center justify-center rounded p-1 transition-colors',
-    'hover:bg-white/10 focus:outline-none',
+    'hover:bg-state-pressed focus:outline-none',
     'focus-visible:ring-2 focus-visible:ring-offset-2',
   ];
+  const taskName = computed(() => props.task?.name ?? '');
   const titleTooltip = computed(() => {
-    if (shouldLinkToWiki.value) {
-      return t(
-        'page.tasks.questcard.view_task_on_wiki',
-        { name: props.task?.name ?? '' },
-        `View ${props.task?.name ?? ''} on Wiki`
-      );
-    }
-    return props.task?.name ?? '';
+    if (!shouldLinkToWiki.value) return taskName.value;
+    return t(
+      'page.tasks.questcard.view_task_on_wiki',
+      { name: taskName.value },
+      `View ${taskName.value} on Wiki`
+    );
   });
 </script>

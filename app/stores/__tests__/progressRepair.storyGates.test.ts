@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { repairCompletedProgress } from '@/stores/tarkov/progressRepair';
-import { otherRequirementsSignature } from '@/utils/taskOtherRequirements';
+import { otherRequirementsSignature } from '@/utils/tasks/requirements';
 import type { UserProgressData } from '@/stores/progressState';
 import type { Task } from '@/types/tarkov';
 const progress = (overrides: Partial<UserProgressData>): UserProgressData =>
@@ -102,5 +102,12 @@ describe('story gate repair', () => {
     const mark = pvp.storyChapters.tour?.objectives?.talk;
     expect(mark?.complete).toBe(true);
     expect(mark?.timestamp).toBeGreaterThan(ahead);
+  });
+  it('records the story objective of an accepted task', () => {
+    const pvp = progress({
+      taskCompletions: { fil: { complete: false, failed: false, active: true } },
+    });
+    expect(repairCompletedProgress({ pvp }, [gated('fil')])).toBe(1);
+    expect(pvp.storyChapters.tour?.objectives?.talk?.complete).toBe(true);
   });
 });

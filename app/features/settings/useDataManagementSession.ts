@@ -1,18 +1,24 @@
 import { useDataBackup, type UseDataBackupReturn } from '@/composables/useDataBackup';
-import { useEftLogsImport, type UseEftLogsImportReturn } from '@/composables/useEftLogsImport';
+import {
+  useEftLogsImport,
+  type UseEftLogsImportReturn,
+} from '@/features/settings/useEftLogsImport';
 import {
   useTarkovDevImport,
   type UseTarkovDevImportReturn,
-} from '@/composables/useTarkovDevImport';
+} from '@/features/settings/useTarkovDevImport';
+import type { ProgressImportSurface } from '@/composables/useProgressImportAnalytics';
 export interface DataManagementSession {
   backup: UseDataBackupReturn;
   eftLogs: UseEftLogsImportReturn;
   tarkovDev: UseTarkovDevImportReturn;
 }
-export function useDataManagementSession(): DataManagementSession {
+export function useDataManagementSession(
+  surface: ProgressImportSurface = 'settings'
+): DataManagementSession {
   return {
-    backup: useDataBackup(),
-    eftLogs: useEftLogsImport(),
-    tarkovDev: useTarkovDevImport(),
+    backup: useDataBackup(surface),
+    eftLogs: useEftLogsImport(surface),
+    tarkovDev: useTarkovDevImport(surface),
   };
 }

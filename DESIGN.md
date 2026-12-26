@@ -12,8 +12,7 @@ colors:
   text-muted: '#777a6b'
   primary: '#697a3a'
   primary-strong: '#7d9146'
-  secondary: '#339199'
-  accent: '#6a8a9a'
+  secondary: '#525252'
   success: '#697a3a'
   warning: '#b8922a'
   error: '#a63d3d'
@@ -83,11 +82,6 @@ components:
     textColor: '#ffffff'
     rounded: '{rounded.sm}'
     padding: '{spacing.xs}'
-  badge-accent:
-    backgroundColor: '{colors.accent}'
-    textColor: '{colors.canvas}'
-    rounded: '{rounded.sm}'
-    padding: '{spacing.xs}'
   status-success:
     backgroundColor: '{colors.success}'
     textColor: '{colors.canvas}'
@@ -119,8 +113,8 @@ components:
 ## Overview
 
 TarkovTracker is a dense, client-only tracking application for Escape from Tarkov players. The
-interface should feel tactical, quiet, and fast to scan: dark, blue-tinted application chrome,
-compact panels, strong task/item hierarchy, and sparing neon-green emphasis for actions and state
+interface should feel tactical, quiet, and fast to scan: dark, green-tinted application chrome,
+compact panels, strong task/item hierarchy, and sparing olive-green emphasis for actions and state
 (Tarkov Stammtisch branding).
 
 This file is agent-facing documentation. The runtime source of truth for CSS tokens is
@@ -138,10 +132,11 @@ perceptually tuned production colors. Modern browsers use the OKLCH values, whic
 uniformity across hues (equal chroma steps look equal) and more natural desaturation at low
 lightness. The front matter hex values represent the rendered OKLCH output, not the HSL fallbacks.
 
-Primary actions use the neon-green `primary` palette. Secondary accents use `secondary` or `accent`
-(blue). Surfaces follow the `surface` ladder (blue-tinted dark): page canvas at `surface-950`, shell
-chrome at `surface-900`, content panels at `surface-850` or `surface-900`, raised controls at
-`surface-800`, hover states at `surface-700`, and dividers at `surface-600`.
+Primary actions use the olive-green `primary` palette. `secondary` is a neutral grey for
+low-emphasis controls; it is not an accent hue.
+Surfaces follow the `surface` ladder: page canvas at `surface-950`, shell chrome at `surface-900`,
+content panels at `surface-850` or `surface-900`, raised controls at `surface-800`, hover states at
+`surface-700`. Dividers and borders use `border-line`.
 
 Surface token mapping:
 
@@ -151,21 +146,39 @@ Surface token mapping:
   panels
 - `raised` -> `surface-800`
 - hover states -> `surface-700`
-- dividers -> `surface-600`
+- dividers -> `border-line`
 
 State colors are semantic: `success`, `warning`, `error`, and `info`. Game-mode colors should use
-`pvp` and `pve`, not ad hoc tan or blue classes.
+`pvp` and `pve`, not ad hoc olive or blue classes.
+
+### Naming colors
+
+A color name says what the color is for, not what it looks like. Two names may share a value when
+their meanings differ, so either one can change without affecting the other.
+
+- `link` is for text links; it shares its value with `info`.
+- `completed` is task completion state; it shares its values with `success`.
+- `lightkeeper` and `kappa` are game concepts. Use their own tokens, never `warning` or a generic
+  hue, even where the values look close.
+- `supporter` is for supporter recognition: `300` for text, `500` for fills and outlines.
+- `warning` covers cautions such as found-in-raid and required keys. Do not reach for raw `amber-*`.
+
+Focus rings and outlines use solid `primary-400`, which the light theme remaps to a deep tan;
+`primary-500` does not reach 3:1 on light surfaces.
 
 Status count badges use `app/utils/statusTones.ts`; white info/success numerals use deeper fills
-that meet AA in both HSL and OKLCH palettes. Card header and hideout avatar gradients share the
-complete `SemanticColor` mapping in `app/utils/cardHighlights.ts`. Keep its classes literal so
-Tailwind can discover every stop.
+that meet AA in both HSL and OKLCH palettes.
+
+`GenericCard` headers put the icon or image in a flat tinted tile (the highlight color at 16%, with
+a `300` icon) set into the card's top-left corner, its bottom edge sitting on a full-width divider.
+Hideout avatar panels keep gradients from the `SemanticColor` mapping in
+`app/utils/cardHighlights.ts`. Keep these classes literal so Tailwind can discover them.
 
 Note: Nuxt UI maps its semantic `info` color directly to the `info` (blue) palette in
 `app.config.ts` so `<UButton color="info">`, `<UBadge color="info">`, `<UAlert color="info">`, and
 Tailwind `info-*` utilities stay visually consistent and meet WCAG AA contrast in both dark and
-light themes. The muted teal `accent` palette remains available explicitly via `color="accent"` and
-`accent-*`.
+light themes. That palette is for status fills and icons: text links use `text-link` with
+`hover:text-link-hover`.
 
 ## Typography
 
@@ -190,6 +203,17 @@ Depth is subtle. Prefer borders, surface contrast, and Nuxt UI shadows already c
 `app/app.config.ts`. Avoid decorative gradients, glows, or blurred background shapes unless an
 existing shell pattern already uses them.
 
+For hairline borders and subtle hover/pressed tints, use the theme-aware utilities in
+`app/assets/css/tailwind.css` (`border-line-subtle`, `border-line`, `border-line-strong`,
+`bg-state-hover`, `bg-state-pressed`) rather than `border-white/*` or `bg-white/*`, so borders and
+hover states remain legible in both dark and warm-paper light (`[data-theme='light']`) themes.
+
+Use the semantic z-index scale defined in `app/assets/css/tailwind.css` (`--z-sticky: 20`,
+`--z-appbar: 30`, `--z-drawer-backdrop: 40`, `--z-drawer: 50`, `--z-modal-overlay: 60`,
+`--z-modal: 61`, `--z-popover: 70`, `--z-tooltip: 80`, `--z-toast: 90`, `--z-spotlight: 100`)
+instead of arbitrary values like `z-[9999]`. Keep Leaflet and Vue Flow surfaces inside `isolate`
+wrappers so their internal pane z-indexes never bleed over global overlays.
+
 ## Shapes
 
 Use the established radius scale: `rounded-sm` for tight controls, `rounded-md` for cards and
@@ -203,6 +227,10 @@ Use Nuxt UI components first for standard controls: `UButton`, `UInput`, `UAlert
 `PageHeader` (one `h1`, optional description and actions) at the top of the page content column;
 the app bar does not repeat the page title.
 
+Use the shared switch colors for binary preferences. Green (`bg-switch-on`) means on, muted red
+(`bg-switch-off`) means off, and gray (`bg-switch-disabled`) means unavailable or saving. Keep the thumb
+position or an equivalent non-color cue visible. Let `USwitch` inherit its default color.
+
 For icon-only actions, use an icon and an accessible label. Do not use text-only rounded rectangles
 when a standard icon button is clearer.
 
@@ -211,8 +239,8 @@ confirm, accept, continue, or primary submit actions on the **right**.
 
 ## Do's and Don'ts
 
-Do keep UI changes consistent with the current dark, blue-tinted surface ladder, neon-green primary
-action color, blue accent language, and compact app ergonomics.
+Do keep UI changes consistent with the current dark, green-tinted surface ladder, olive primary action color, neutral grey
+`secondary` controls, and compact app ergonomics.
 
 Do run `pnpm run design:lint` after editing this file and `pnpm run format:check` before leaving
 code (the pre-commit hook already formats staged files; use `pnpm run format` only if bypassing hooks).

@@ -51,6 +51,7 @@ const NEUTRAL_CATALOG_DATASETS = [
   'prestige',
   'editions',
   'map-spawns',
+  'achievements',
 ];
 // Fork: UI locales mapped to API languages (SUPPORTED_LOCALES is de/en only).
 const NEUTRAL_CATALOG_LANGUAGES = ['de', 'en'];

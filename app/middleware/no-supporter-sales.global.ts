@@ -1,3 +1,4 @@
+import { LEADERBOARDS_ENABLED } from '@/utils/forkConfig';
 /**
  * The supporter sales page stays unreachable on this instance.
  *
@@ -13,7 +14,10 @@
  * 404 rather than a redirect: on this instance the page genuinely does not
  * exist, and a redirect would imply it moved.
  */
-const DISABLED_ROUTE_PATHS = new Set(['/supporter']);
+const DISABLED_ROUTE_PATHS = new Set([
+  '/supporter',
+  ...(LEADERBOARDS_ENABLED ? [] : ['/leaderboards']),
+]);
 export default defineNuxtRouteMiddleware((to) => {
   if (DISABLED_ROUTE_PATHS.has(to.path)) {
     throw createError({ statusCode: 404, statusMessage: 'Page Not Found' });

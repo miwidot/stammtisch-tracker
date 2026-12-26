@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { RESOURCES } from '@/features/resources/resourceData';
+import { RESOURCES } from '@/utils/resources/resourceData';
 import {
   CLIENT_DOCUMENT_ROUTES,
   PUBLIC_SEO_ROUTES,
@@ -53,6 +53,14 @@ describe('route SEO registry', () => {
     expect(new Set(CLIENT_DOCUMENT_ROUTES.map((path) => resolveRouteSeo(path).title)).size).toBe(
       CLIENT_DOCUMENT_ROUTES.length
     );
+  });
+  it('registers the client-rendered armor plate tool with unique metadata', () => {
+    expect(CLIENT_DOCUMENT_ROUTES).toContain('/resources/armor-plates');
+    expect(resolveRouteSeo('/resources/armor-plates')).toMatchObject({
+      title: 'Tarkov Armor Plate Tier List · Tarkov Stammtisch',
+      canonical: `${SEO_ORIGIN}/resources/armor-plates`,
+      indexable: false,
+    });
   });
   it('serves the provisional planner as a noindex client document', () => {
     const route = '/resources/seasonal-modifiers';

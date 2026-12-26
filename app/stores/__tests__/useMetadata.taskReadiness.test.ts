@@ -1,12 +1,14 @@
 // @vitest-environment happy-dom
+import taskAliasesFixture from '@tarkovtracker/progress-contracts/fixtures/task-id-aliases.json';
+import { parseTaskIdAliases } from '@tarkovtracker/progress-contracts/taskIdAliases';
 import { flushPromises } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useMetadataStore } from '@/stores/useMetadata';
 import { queueIdleTask } from '@/utils/idleScheduler';
 import * as cacheUtils from '@/utils/tarkovCache';
-import { createDeferred } from '@/utils/test-helpers';
-import type { Task } from '@/types/tarkov';
+import type { TarkovItem, Task } from '@/types/tarkov';
+import { createDeferred } from '#tests/test-helpers/createDeferred';
 vi.mock('@/utils/idleScheduler', () => ({ queueIdleTask: vi.fn(async () => undefined) }));
 vi.mock('@/utils/logger', () => ({
   logger: { debug: vi.fn(), error: vi.fn(), info: vi.fn(), warn: vi.fn() },
@@ -17,6 +19,7 @@ const deferredEdition = () => {
   return call![0];
 };
 describe('metadata task readiness ownership', () => {
+  const fetchMock = vi.fn<(url: string, options?: { signal?: AbortSignal }) => Promise<unknown>>();
   let store: ReturnType<typeof useMetadataStore>;
   beforeEach(() => {
     setActivePinia(createPinia());
@@ -40,11 +43,52 @@ describe('metadata task readiness ownership', () => {
       vi.spyOn(store, action).mockResolvedValue();
     }
     vi.spyOn(store, 'assertCriticalMetadataReady').mockImplementation(() => undefined);
-    vi.stubGlobal('$fetch', vi.fn().mockResolvedValue({ editions: {}, storyChapters: {} }));
+    vi.stubGlobal(
+      '$fetch',
+      fetchMock.mockReset().mockResolvedValue({ editions: {}, storyChapters: {} })
+    );
   });
   afterEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+  });
+  it('checks the live ledger after legacy or empty cached task-core data', async () => {
+    const taskIdAliases = parseTaskIdAliases(taskAliasesFixture);
+    const catalog = { tasks: [], maps: [], traders: [] };
+    store.processTasksCoreData(catalog);
+    store.processTasksCoreData({
+      ...catalog,
+      taskIdAliases: {
+        schemaVersion: 1,
+        modes: {
+          regular: { tasks: {}, objectives: {} },
+          pve: { tasks: {}, objectives: {} },
+          'pvp-season': { tasks: {}, objectives: {} },
+        },
+      },
+    });
+    store.tasksObjectivesHydrated = true;
+    store.tasksRewardsHydrated = true;
+    const fetch = vi.fn().mockResolvedValue({ data: { ...catalog, taskIdAliases } });
+    vi.stubGlobal('$fetch', fetch);
+    await expect(store.loadTaskIdAliases()).resolves.toEqual(taskIdAliases);
+    expect(store.fetchTasksCoreData).not.toHaveBeenCalled();
+    expect(store.tasksObjectivesHydrated).toBe(true);
+    expect(store.tasksRewardsHydrated).toBe(true);
+    store.processTasksCoreData(catalog);
+    await expect(store.loadTaskIdAliases()).resolves.toEqual(taskIdAliases);
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+  it('distinguishes an unavailable alias catalog from verified absence', async () => {
+    vi.stubGlobal(
+      '$fetch',
+      vi
+        .fn()
+        .mockRejectedValueOnce(new Error('offline'))
+        .mockResolvedValueOnce({ data: { tasks: [], maps: [], traders: [] } })
+    );
+    await expect(store.loadTaskIdAliases()).rejects.toThrow('Task identity catalog is unavailable');
+    await expect(store.loadTaskIdAliases()).resolves.toBeNull();
   });
   it('contains deferred prestige and objective failures without rejecting the scheduler', async () => {
     vi.mocked(store.fetchPrestigeData).mockRejectedValue(new Error('Prestige offline'));
@@ -71,6 +115,36 @@ describe('metadata task readiness ownership', () => {
     setup.resolve(undefined);
     await initialization;
     expect(store.tasksCoreRefreshing).toBe(false);
+  });
+  it('starts the Needed Items string request without waiting for the bootstrap catalog', async () => {
+    const bootstrap = createDeferred<undefined>();
+    vi.mocked(store.fetchBootstrapData).mockReturnValueOnce(bootstrap.promise);
+    const startup = store.fetchAllData(false, { deferHeavy: true, prioritizeTaskObjectives: true });
+    await flushPromises();
+    try {
+      expect($fetch).toHaveBeenCalledWith(
+        '/api/tarkov/strings',
+        expect.objectContaining({ query: { lang: store.languageCode } })
+      );
+      expect(store.fetchTasksCoreData).not.toHaveBeenCalled();
+    } finally {
+      bootstrap.resolve(undefined);
+      await startup;
+    }
+  });
+  it('starts prioritized objectives after task core without delaying startup', async () => {
+    const core = createDeferred<undefined>();
+    const objectives = createDeferred<undefined>();
+    vi.mocked(store.fetchTasksCoreData).mockReturnValueOnce(core.promise);
+    vi.mocked(store.fetchTaskObjectivesData).mockReturnValueOnce(objectives.promise);
+    const startup = store.fetchAllData(false, { deferHeavy: true, prioritizeTaskObjectives: true });
+    await flushPromises();
+    expect(store.fetchTaskObjectivesData).not.toHaveBeenCalled();
+    core.resolve(undefined);
+    await startup;
+    expect(store.fetchTaskObjectivesData).toHaveBeenCalledOnce();
+    expect(store.fetchTaskRewardsData).not.toHaveBeenCalled();
+    objectives.resolve(undefined);
   });
   it('clears readiness when initialization fails before fetching core data', async () => {
     vi.spyOn(store, 'updateLanguageAndGameMode').mockImplementation(() => undefined);
@@ -134,6 +208,75 @@ describe('metadata task readiness ownership', () => {
     await expect(store.fetchAllData(false, { deferHeavy: true })).rejects.toThrow('core offline');
     expect(store.tasksCoreRefreshing).toBe(false);
   });
+  describe('cold startup items', () => {
+    const item = { id: 'quest-item', name: 'Quest item' } as TarkovItem;
+    const startupOptions = { deferHeavy: true, prefetchItems: true };
+    let core: ReturnType<typeof createDeferred<undefined>>;
+    beforeEach(() => {
+      store.initialized = false;
+      store.tasks = [];
+      core = createDeferred<undefined>();
+      vi.mocked(store.fetchTasksCoreData).mockReturnValueOnce(core.promise);
+      vi.mocked(store.fetchItemsLiteData).mockRestore();
+      fetchMock.mockResolvedValue({ data: { items: [item] } });
+    });
+    it('fetches items in parallel without ending the core loading phase early', async () => {
+      const startup = store.fetchAllData(false, startupOptions);
+      await flushPromises();
+      expect($fetch).toHaveBeenCalledWith('/api/tarkov/items-lite', expect.any(Object));
+      expect(store.items).toEqual([item]);
+      expect(store.tasksCoreRefreshing).toBe(true);
+      core.resolve(undefined);
+      await startup;
+      expect(store.items).toEqual([item]);
+      expect(store.itemsById.get(item.id)).toEqual(item);
+      expect(store.tasksCoreRefreshing).toBe(false);
+      expect($fetch).toHaveBeenCalledTimes(1);
+    });
+    it('reuses the item cache without a download when task core is still loading', async () => {
+      vi.mocked(cacheUtils.getCachedData).mockResolvedValueOnce({ items: [item] });
+      const startup = store.fetchAllData(false, startupOptions);
+      await flushPromises();
+      expect(cacheUtils.getCachedData).toHaveBeenCalledWith('items-lite', expect.any(String), 'en');
+      expect(store.items).toEqual([item]);
+      core.resolve(undefined);
+      await startup;
+      expect(store.items).toEqual([item]);
+      expect($fetch).not.toHaveBeenCalled();
+    });
+    it('can retry after core fails while the old item download is pending', async () => {
+      const oldResponse = createDeferred<{ data: { items: TarkovItem[] } }>();
+      fetchMock.mockReturnValueOnce(oldResponse.promise);
+      const startup = store.fetchAllData(false, startupOptions);
+      await flushPromises();
+      const signal = fetchMock.mock.calls[0]?.[1]?.signal;
+      expect(signal?.aborted).toBe(false);
+      const failed = expect(startup).rejects.toThrow('core offline');
+      core.reject(new Error('core offline'));
+      await failed;
+      expect(signal?.aborted).toBe(true);
+      await store.fetchAllData(false, startupOptions);
+      expect(store.items).toEqual([item]);
+      oldResponse.resolve({ data: { items: [{ ...item, name: 'Stale item' }] } });
+      await flushPromises();
+      expect(store.items).toEqual([item]);
+      expect(cacheUtils.setCachedData).toHaveBeenCalledTimes(1);
+    });
+    it('discards the prefetched response when the active locale changes', async () => {
+      const response = createDeferred<{ data: { items: TarkovItem[] } }>();
+      fetchMock.mockReturnValueOnce(response.promise);
+      const startup = store.fetchAllData(false, startupOptions);
+      await flushPromises();
+      expect($fetch).toHaveBeenCalledWith('/api/tarkov/items-lite', expect.any(Object));
+      store.languageCode = 'de';
+      response.resolve({ data: { items: [item] } });
+      core.resolve(undefined);
+      await startup;
+      await flushPromises();
+      expect(store.items).toEqual([]);
+      expect(cacheUtils.setCachedData).not.toHaveBeenCalled();
+    });
+  });
   it.each([false, true])(
     'consumes queued editions after an eager request (forced queue: %s)',
     async (forceRefresh) => {
@@ -145,7 +288,7 @@ describe('metadata task readiness ownership', () => {
   );
   it('consumes queued editions when the eager caller joins an existing request', async () => {
     const response = createDeferred<object>();
-    vi.mocked($fetch).mockReturnValueOnce(response.promise);
+    fetchMock.mockReturnValueOnce(response.promise);
     const first = store.fetchEditionsData();
     await flushPromises();
     await store.fetchAllData(false, { deferHeavy: true });
@@ -179,7 +322,6 @@ describe('metadata task readiness ownership', () => {
   });
   it('marks rewards hydrated only after applying the current catalog response', async () => {
     vi.mocked(store.fetchTaskRewardsData).mockRestore();
-    const fetchMock = vi.mocked($fetch);
     fetchMock.mockResolvedValueOnce({ data: { tasks: [] } });
     await store.fetchTaskRewardsData();
     expect(store.tasksRewardsHydrated).toBe(true);
@@ -188,9 +330,11 @@ describe('metadata task readiness ownership', () => {
     fetchMock.mockRejectedValueOnce(new Error('rewards offline'));
     await store.fetchTaskRewardsData();
     expect(store.tasksRewardsHydrated).toBe(false);
+    expect(store.tasksRewardsError?.message).toBe('rewards offline');
     const staleResponse = createDeferred<object>();
     fetchMock.mockReturnValueOnce(staleResponse.promise);
     const staleRequest = store.fetchTaskRewardsData();
+    expect(store.tasksRewardsError).toBeNull();
     await flushPromises();
     store.languageCode = 'fr';
     staleResponse.resolve({ data: { tasks: [] } });

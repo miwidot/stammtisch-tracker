@@ -1,8 +1,5 @@
 <template>
   <div class="mb-4 space-y-2">
-    <p class="text-surface-400 px-1 text-xs">
-      {{ $t('page.needed_items.filter_tabs_label') }}
-    </p>
     <StatusTabBar
       v-model="activeFilter"
       :tabs="visibleFilterTabs"
@@ -26,13 +23,13 @@
           :label="$t('page.needed_items.sort.label')"
           leading-icon="i-mdi-sort"
           :direction="sortDirection"
-          select-class="w-32 sm:w-36"
+          select-class="min-w-0 flex-1 sm:w-36 sm:flex-none"
           @toggle-direction="toggleSortDirection"
         />
         <NeededItemsViewControls
           v-model:view-mode="viewMode"
           v-model:group-by-item="groupByItem"
-          class="ml-auto sm:ml-0"
+          class="w-full justify-between sm:w-auto"
         />
       </template>
     </StatusTabBar>
@@ -56,21 +53,21 @@
   import ActiveFilterChips from '@/components/ui/ActiveFilterChips.vue';
   import SortControl from '@/components/ui/SortControl.vue';
   import StatusTabBar from '@/components/ui/StatusTabBar.vue';
+  import NeededItemsFiltersPopover from '@/features/neededitems/NeededItemsFiltersPopover.vue';
+  import NeededItemsViewControls from '@/features/neededitems/NeededItemsViewControls.vue';
   import {
     normalizeNeededItemsFilterType,
     normalizeNeededItemsSortBy,
-  } from '@/features/neededitems/neededItemsFilterNormalization';
-  import NeededItemsFiltersPopover from '@/features/neededitems/NeededItemsFiltersPopover.vue';
-  import NeededItemsViewControls from '@/features/neededitems/NeededItemsViewControls.vue';
+  } from '@/utils/neededItems/neededItemsFilterNormalization';
   import type { FilterTab } from '@/composables/useNeededItems';
+  import type { ActiveFilter } from '@/types/filters';
   import type {
     NeededItemsFilterType,
     NeededItemsFirFilter,
     NeededItemsSortBy,
     NeededItemsSortDirection,
-  } from '@/features/neededitems/neededitems-constants';
-  import type { NeededItemsViewMode } from '@/features/neededitems/neededItemsFilterNormalization';
-  import type { ActiveFilter } from '@/types/filters';
+  } from '@/utils/neededItems/neededitems-constants';
+  import type { NeededItemsViewMode } from '@/utils/neededItems/neededItemsFilterNormalization';
   const props = defineProps<{
     filterTabs: FilterTab[];
     totalCount: number;

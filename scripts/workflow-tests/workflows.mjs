@@ -2,12 +2,88 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join, matchesGlob, resolve } from 'node:path';
 import { test } from 'node:test';
-import { classifyPaths, fullJobs } from '../ci/validation-plan.mjs';
+import { aggregateResults, classifyPaths, fullJobs } from '../ci/validation-plan.mjs';
+import { FULL_VALIDATION_JOBS } from '../preview/queue-reuse.mjs';
 import { fixture } from './helpers/automation-fixture.mjs';
 import { jobBlock, workflowEvent, workflowStep } from './helpers/workflow-blocks.mjs';
 const read = (path) => readFileSync(path, 'utf8');
+const prChecks = '.github/workflows/pr-checks.yml';
+const uiTestFiles = [
+  'app/components/__tests__/TarkovAccessGate.test.ts',
+  'app/features/maps/utils/__tests__/fixtures/map.json',
+  'app/features/team/TeamCard.test.ts',
+  'app/components/GameModeBadge.spec.ts',
+];
+const uiFiles = ['app/components/GameModeBadge.vue', 'app/features/team/TeamCard.vue'];
+async function lighthouseScope(filenames, labels = []) {
+  const step = workflowStep(
+    jobBlock(read(prChecks), 'lighthouse-scope'),
+    'Detect Lighthouse scope'
+  );
+  const body = step.split('          script: |\n')[1];
+  assert.ok(body?.trim(), 'missing Lighthouse gate script');
+  const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
+  const execute = new AsyncFunction('context', 'github', 'core', 'console', body);
+  const context = {
+    issue: { number: 1 },
+    repo: { owner: 'test', repo: 'test' },
+    payload: { pull_request: { labels: labels.map((name) => ({ name })) } },
+  };
+  const listFiles = () => assert.fail('listFiles must be paginated');
+  const github = {
+    rest: { pulls: { listFiles } },
+    paginate: async (method) => {
+      assert.equal(method, listFiles);
+      return filenames.map((file) => (typeof file === 'string' ? { filename: file } : file));
+    },
+  };
+  const outputs = [];
+  await execute(context, github, { setOutput: (...args) => outputs.push(args) }, { log() {} });
+  assert.equal(outputs.length, 1);
+  assert.equal(outputs[0][0], 'run_lighthouse');
+  return outputs[0][1];
+}
+test('Lighthouse skips test-only component and feature changes', async () => {
+  for (const file of uiTestFiles) assert.equal(await lighthouseScope([file]), 'false', file);
+  assert.equal(await lighthouseScope(uiTestFiles), 'false');
+});
+test('a stale UI label cannot opt a test-only PR into Lighthouse', async () => {
+  assert.equal(await lighthouseScope(uiTestFiles, ['ui']), 'false');
+  assert.equal(await lighthouseScope(uiTestFiles, ['ui', 'performance']), 'true');
+  assert.equal(await lighthouseScope(['app/pages/settings.test.ts'], ['ui']), 'false');
+  assert.equal(await lighthouseScope(['app/pages/settings.vue'], ['ui']), 'true');
+  assert.equal(
+    await lighthouseScope([
+      { filename: 'app/components/Badge.test.ts', previous_filename: 'app/components/Badge.vue' },
+    ]),
+    'true'
+  );
+});
+test('Lighthouse keeps mixed UI changes, config changes, and label overrides in scope', async () => {
+  for (const file of [...uiFiles, '.github/lighthouserc.json', prChecks]) {
+    assert.equal(await lighthouseScope([...uiTestFiles, file]), 'true', file);
+  }
+  assert.equal(await lighthouseScope(uiTestFiles, ['performance']), 'true');
+  const job = jobBlock(read(prChecks), 'lighthouse');
+  assert.match(job, /github\.event\.pull_request\.head\.repo\.full_name == github\.repository &&/);
+  assert.match(job, /needs\.lighthouse-scope\.outputs\.run_lighthouse == 'true'/);
+});
+test('automatic ui labeling follows the Lighthouse UI path exclusions', () => {
+  const config = read('.github/labeler.yml').match(/^ui:\n([\s\S]*?)(?=^\S)/m)?.[1];
+  assert.ok(config?.includes('all-globs-to-any-file:'), 'require a UI match on a single file');
+  const globs = [...config.matchAll(/^ {10}- '(.+)'$/gm)].map(([, glob]) => glob);
+  assert.ok(globs.length > 0, 'missing automated UI label globs');
+  const labelsUi = (files) =>
+    files.some((file) =>
+      globs.every((glob) =>
+        glob.startsWith('!') ? !matchesGlob(file, glob.slice(1)) : matchesGlob(file, glob)
+      )
+    );
+  assert.equal(labelsUi([...uiTestFiles, 'docs/systems/tasks.md']), false);
+  for (const file of uiFiles) assert.equal(labelsUi([...uiTestFiles, file]), true, file);
+});
 const unconditionalOverrideNames = (overrides) =>
   [...overrides.matchAll(/^ {2}(.+?):[ \t]/gm)]
     .map((match) => match[1].replace(/^(['"])(.*)\1$/, '$2').replace(/@\*$/, ''))
@@ -176,8 +252,10 @@ test('path selection applies to pull requests only; pushes, forks and Deno check
   const classify = workflowStep(jobBlock(ci, 'changes'), 'Classify changes');
   // Shadow mode ended once the rollout evidence in docs/workflow-automation.md was captured.
   assert.doesNotMatch(classify, /--shadow/);
-  assert.match(classify, /elif \[ "\$EVENT_NAME" != "pull_request" \]; then\n\s+args\+=\(--full\)/);
-  assert.match(ci, /args\+=\(--full\)/);
+  assert.match(
+    classify,
+    /elif \[ "\$EVENT_NAME" != "pull_request" \]; then\n\s+args\+=\(--full\)\n\s+else\n\s+args\+=\(--pull-request\)/
+  );
   assert.match(ci, /vitest run --coverage --shard=/);
   assert.match(ci, /run: pnpm run test:deno$/m);
   assert.match(ci, /github.event.pull_request.head.repo.fork != true/);
@@ -287,15 +365,28 @@ test('CI job-level full gates match the classifier manifest', () => {
     ),
   ];
   const gated = jobs
-    .filter((match) => /^ {4}if: needs.changes.outputs.full == 'true'$/m.test(match[2]))
+    .filter((match) =>
+      /^ {4}if: needs.changes.outputs.full == 'true'(?: && needs\.changes\.outputs\.main_evidence == '')?$/m.test(
+        match[2]
+      )
+    )
     .map((match) => match[1]);
   const reduced = classifyPaths(['README.md']).jobs;
   const alphabetical = (left, right) => left.localeCompare(right);
   // `validate` is gated on full OR preview so translation-only pull requests still build.
   const expected = fullJobs
-    .filter((job) => !reduced.includes(job) && job !== 'validate')
+    .filter((job) => !reduced.includes(job) && !['validate', 'supabase-db'].includes(job))
     .toSorted(alphabetical);
   assert.deepEqual(gated.toSorted(alphabetical), expected);
+  const database = jobs.find((match) => match[1] === 'supabase-db')[2];
+  assert.match(
+    database,
+    /^ {4}if: needs\.changes\.outputs\.supabase_db != 'false' && needs\.changes\.outputs\.main_evidence == ''$/m
+  );
+  assert.match(
+    jobBlock(read('.github/workflows/ci.yml'), 'changes'),
+    /supabase_db: \$\{\{ steps\.plan\.outputs\.supabase_db \}\}/
+  );
   const validate = jobs.find((match) => match[1] === 'validate')[2];
   assert.match(
     validate,
@@ -622,4 +713,141 @@ test('Dependabot gate judges only the latest run of each check, not superseded c
     'CI Result|15368': 'failure',
     'CI Result|999': 'success',
   });
+});
+// Main push validation may reuse one fully validated queue commit.
+const skipped = ['fallow', 'typecheck', 'lint-format', 'supabase-db', 'workers'];
+const plan = classifyPaths(['app/a.ts'], { forceFull: true });
+function outcomes() {
+  return Object.fromEntries(
+    ['changes', ...plan.jobs].map((job) => [
+      job,
+      { result: skipped.includes(job) ? 'skipped' : 'success' },
+    ])
+  );
+}
+test('only independently confirmed main pushes may reuse the exact set of queue jobs', () => {
+  const result = outcomes();
+  assert.deepEqual(aggregateResults(plan, result, 'push', undefined, true), []);
+  for (const event of ['push', 'merge_group', 'pull_request', 'workflow_dispatch']) {
+    assert.ok(aggregateResults(plan, result, event, undefined, event !== 'push').length);
+  }
+  for (const name of Object.keys(result)) {
+    const changed = {
+      ...result,
+      [name]: { result: skipped.includes(name) ? 'failure' : 'skipped' },
+    };
+    assert.ok(aggregateResults(plan, changed, 'push', undefined, true).length, name);
+  }
+});
+test('workflow suppresses exactly the covered jobs and verifies the evidence again', () => {
+  const yaml = read('.github/workflows/ci.yml');
+  const gated = plan.jobs.filter((job) =>
+    jobBlock(yaml, job).includes("needs.changes.outputs.main_evidence == ''")
+  );
+  assert.deepEqual(gated.sort(), [...skipped].sort());
+  assert.match(
+    jobBlock(yaml, 'changes'),
+    /main_evidence: \$\{\{ steps\.main\.outputs\.evidence \}\}/
+  );
+  assert.match(
+    jobBlock(yaml, 'ci-result'),
+    /MAIN_EVIDENCE: \$\{\{ needs\.confirmation\.outputs\.evidence \}\}/
+  );
+});
+const sha = 'a'.repeat(40),
+  before = 'b'.repeat(40);
+function mainPushFixture() {
+  const repository = { full_name: 'org/project' };
+  const context = {
+    repo: { owner: 'org', repo: 'project' },
+    eventName: 'push',
+    ref: 'refs/heads/main',
+    sha,
+    payload: { before, after: sha, forced: false, created: false, deleted: false },
+  };
+  const run = {
+    id: 42,
+    run_attempt: 1,
+    head_sha: sha,
+    head_branch: 'gh-readonly-queue/main/pr-123-' + before,
+    path: '.github/workflows/ci.yml',
+    event: 'merge_group',
+    repository,
+    head_repository: repository,
+    status: 'completed',
+    conclusion: 'success',
+  };
+  const jobs = [
+    ...FULL_VALIDATION_JOBS,
+    'Security / CodeQL',
+    'Security / Security Scan',
+    'Validation plan',
+  ].map((name) => ({
+    name,
+    run_id: 42,
+    run_attempt: 1,
+    head_sha: sha,
+    status: 'completed',
+    conclusion: 'success',
+  }));
+  const github = {
+    rest: {
+      actions: {
+        listWorkflowRuns: async () => ({ data: { total_count: 1, workflow_runs: [run] } }),
+        listJobsForWorkflowRunAttempt: 'jobs',
+      },
+    },
+    paginate: async () => jobs,
+  };
+  return { github, context, run, jobs };
+}
+test('queue evidence is bound to repository, workflow, revisions, successful attempt and every job', async () => {
+  const { mainEvidence } = await import('../preview/main-reuse.mjs');
+  assert.equal(await mainEvidence(mainPushFixture()), '42:1');
+  for (const mutate of [
+    (f) => (f.context.eventName = 'workflow_dispatch'),
+    (f) => (f.context.ref = 'refs/heads/topic'),
+    (f) => (f.context.payload.forced = true),
+    (f) => (f.context.payload.before = sha),
+    (f) => (f.run.event = 'pull_request'),
+    (f) => (f.run.head_repository = { full_name: 'fork/project' }),
+    (f) => (f.run.head_sha = before),
+    (f) => (f.run.conclusion = 'failure'),
+    (f) => (f.run.path = 'other.yml'),
+    (f) => f.run.run_attempt++,
+    (f) => f.jobs.pop(),
+    (f) => f.jobs.push(f.jobs[0]),
+    (f) => f.jobs[0].run_id++,
+    (f) => (f.jobs[0].head_sha = before),
+    (f) =>
+      (f.github.rest.actions.listWorkflowRuns = async () => ({
+        data: { total_count: 2, workflow_runs: [f.run] },
+      })),
+    ...mainPushFixture().jobs.map((_, i) => (f) => (f.jobs[i].conclusion = 'skipped')),
+  ]) {
+    const f = mainPushFixture();
+    mutate(f);
+    assert.equal(await mainEvidence(f), '', String(mutate));
+  }
+});
+test('the aggregate rejects a superseded attempt and lookup errors select a full run', async () => {
+  const { selectEvidence, confirmEvidence } = await import('../preview/main-reuse.mjs');
+  const f = mainPushFixture();
+  const outputs = [];
+  f.core = { info() {}, warning() {}, setOutput: (key, value) => outputs.push([key, value]) };
+  await selectEvidence(f);
+  await confirmEvidence(f, '42:1');
+  assert.deepEqual(outputs, [
+    ['evidence', '42:1'],
+    ['evidence', '42:1'],
+  ]);
+  f.run.run_attempt = 2;
+  for (const job of f.jobs) job.run_attempt = 2;
+  await assert.rejects(confirmEvidence(f, '42:1'), /evidence changed/);
+  f.github.paginate = async () => {
+    throw new Error('quota');
+  };
+  await selectEvidence(f);
+  assert.equal(outputs.length, 2);
+  await assert.rejects(confirmEvidence(f, '42:2'), /quota/);
 });

@@ -63,7 +63,7 @@
                 :href="privacyUrl"
                 target="_blank"
                 rel="noopener noreferrer"
-                class="text-info-300 hover:text-info-200 underline"
+                class="text-link hover:text-link-hover underline"
               >
                 {{ t('analytics_consent.review_details') }}
               </a>

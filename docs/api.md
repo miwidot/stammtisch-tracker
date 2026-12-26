@@ -7,7 +7,7 @@ Team routes: /api/team/* (Supabase JWT auth).
 Profile routes: /api/profile/* (public, rate-limited — no auth for shared profiles).
 
 Game modes in API: regular (pvp), pve, pvp-season (seasonal).
-Rate limits: §Rate Limits. OpenAPI spec: [API source](https://github.com/tarkovtracker-org/TarkovTracker-API/blob/v0.1.2/src/openapi.ts).
+Rate limits: §Rate Limits. OpenAPI spec: [API source](https://github.com/tarkovtracker-org/TarkovTracker-API/blob/v0.2.0/src/openapi.ts).
 -->
 
 ## Overview
@@ -127,14 +127,14 @@ unchanged. See [handler](../app/server/api/security/tarkov-verify.post.ts).
 
 ### Neutral catalog responses
 
-The ten hot datasets are language-neutral snapshots scoped by `gameMode`. Their
+The eleven hot datasets are language-neutral snapshots scoped by `gameMode`. Their
 names, descriptions, and localized links can be `@tt:` references. Load
 `/api/tarkov/strings?lang=<code>` and resolve those references before rendering,
 searching, or sorting by text. Entity IDs and object keys retain their identities.
 
 Catalog and strings responses use `Cache-Control: no-store`,
 `X-Cache-Status: PRECOMPUTE`, and `X-Catalog-Release: <completedAt>`. Overlay-bearing
-scopes also expose overlay headers and `dataOverlay`. Bootstrap and map-spawns
+scopes also expose overlay headers and `dataOverlay`. Bootstrap, map-spawns, and achievements
 have no overlay body identity. A KV failure can serve an eligible last-good
 compressed Cache API snapshot with `X-Cache-Status: STALE`; without one the route
 returns `503`. Release verification requires the active precomputed release.
@@ -333,8 +333,12 @@ is available; successful responses use `Cache-Control: no-cache`. Shapes:
 
 Fetches mode-scoped game editions and story chapters from the overlay. In `pvp-season`, seasonal
 perk metadata comes from the neutral `json.tarkov.dev/pvp-season/season` catalog, augmented by
-overlay effects matched by perk ID. All upstream perks are retained, including perks without an
-effect patch. Other modes return an empty seasonal perk list.
+season-bound overlay effects matched by validated live season ID and perk ID (`seasonalPerksBySeason`,
+or legacy `seasonalPerks` for Season 1 `69e232a764dfe95549003f0f` only). All upstream perks are
+retained, including perks without an effect patch; for a verified new live season without bound
+corrections yet, upstream metadata is served with empty (`effects: []`) unverified effects rather
+than leaking prior-season effects or aborting all-mode precompute. Other modes return an empty
+seasonal perk list.
 
 **Query Parameters:**
 
@@ -342,17 +346,18 @@ effect patch. Other modes return an empty seasonal perk list.
 | ---------- | ------ | --------- | --------------------------------------------- |
 | `gameMode` | string | `regular` | Game mode (`regular`, `pve`, or `pvp-season`) |
 
-Seasonal membership and metadata are validated during precompute, and effect
-patches augment existing perk IDs. The neutral snapshot retains mode-scoped text
-references. An incompatible source prevents release activation and retains the
-previous complete manifest. Responses follow the shared neutral snapshot policy.
+Seasonal identity, membership, and metadata are validated during precompute (rejecting missing,
+malformed, or provisional `preview:*` IDs), and matched-season effect patches must target existing
+upstream perk IDs. The neutral snapshot retains mode-scoped text references. An incompatible source
+or malformed/mismatched patch prevents release activation and retains the previous complete
+manifest. Responses follow the shared neutral snapshot policy.
 
 ---
 
 ### GET /api/tarkov/overlay-status
 
 Returns the activated neutral release manifest with `completedAt`, `overlaySha`,
-and exactly 46 entries covering 30 mode catalogs, 3 objective count views, and
+and exactly 49 entries covering 33 mode catalogs, 3 objective count views, and
 13 language bundles. Each entry records its immutable object key, uncompressed
 byte length, and overlay response headers. `verify:overlay` compares every served response against this
 manifest and the freshly published overlay, then checks English imports separately.
@@ -371,6 +376,16 @@ Fetches map spawn point data.
 | Parameter  | Type   | Default   | Description                                   |
 | ---------- | ------ | --------- | --------------------------------------------- |
 | `gameMode` | string | `regular` | Game mode (`regular`, `pve`, or `pvp-season`) |
+
+---
+
+### GET /api/tarkov/achievements
+
+Fetches the in-game achievement catalogue for `gameMode` (`regular` by default,
+`pve`, or `pvp-season`). Rows include stable IDs, name and description references,
+rarity and a Tarkov.dev image when available. The optional
+`adjustedPlayersCompletedPercent` is Tarkov.dev’s displayed player completion rate on a 0–100 scale. Resolve text
+references with `/api/tarkov/strings`.
 
 ---
 
@@ -544,6 +559,54 @@ The `returnUrl` host must match the configured app URL host. Mismatched hosts fa
 | 404    | No Stripe customer found                | User has never paid; no `stripe_customer_id` row |
 | 500    | Stripe not configured                   | Server missing Stripe keys                       |
 | 502    | Failed to create billing portal session | Stripe API error                                 |
+
+---
+
+## Progress Task Lifecycle
+
+Task writes on `api.tarkovtracker.org` accept four states through both
+`POST /progress/task/{taskId}` and `POST /progress/tasks`:
+
+| State         | Stored `complete` | Stored `failed` | Stored `active` |
+| ------------- | ----------------- | --------------- | --------------- |
+| `active`      | `false`           | `false`         | `true`          |
+| `completed`   | `true`            | `false`         | `false`         |
+| `failed`      | `true`            | `true`          | `false`         |
+| `uncompleted` | `false`           | `false`         | `false`         |
+
+Use `active` when the player has accepted an ordinary task. Task writes store only the task IDs
+explicitly requested by the caller; an unlocked successor with no stored progress stays absent from
+the progress object. Clients derive availability from the task requirements and current progress,
+so the gateway does not write a stale neutral successor over a concurrent or explicit update.
+Completing, failing, or uncompleting a task clears `active`.
+
+Single-task request:
+
+```json
+{ "state": "active" }
+```
+
+Batch request:
+
+```json
+[
+  { "id": "task-1", "state": "active" },
+  { "id": "task-2", "state": "completed" }
+]
+```
+
+The legacy direct object-map form remains supported for compatibility:
+
+```json
+{ "task-1": "active", "task-2": "completed" }
+```
+
+`GET /progress` may include `active: true` or `active: false` on each task progress object. The
+property is optional for backward compatibility: its absence on legacy nonterminal data means
+the acceptance state is unknown, not false. Terminal tasks are inactive even when legacy data
+omits `active`; new completed, failed and uncompleted writes explicitly set it to `false`.
+Clients must not infer active from `complete: false` and `failed: false`. Existing clients can
+continue using `complete` and `failed` and ignore `active`.
 
 ---
 

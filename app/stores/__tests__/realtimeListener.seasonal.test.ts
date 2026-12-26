@@ -5,10 +5,10 @@ import { defaultState, type UserState } from '@/stores/progressState';
 import { recordLocalSyncTime, resetSyncTimeline } from '@/stores/tarkov/syncTimeline';
 import { GAME_MODE_VALUES, getGameModeSeasonNumber } from '@/utils/constants';
 import { logger } from '@/utils/logger';
-import { installRealtimeVisibility } from '@/utils/realtimeVisibility';
+import { installRealtimeVisibility, type SupabaseRealtimeChannel } from '@/utils/realtime/channel';
 import type { WithRemoteSnapshot } from '@/utils/pendingState';
-import type { SupabaseRealtimeChannel } from '@/utils/realtimeChannel';
 const showProgressMerged = vi.fn();
+const showRemoteResetRecovery = vi.fn();
 type FakeChannel = {
   topic: string;
   subscribed: boolean;
@@ -111,7 +111,7 @@ const releaseDeferredRemovals = (): void => {
   resolveRemovals();
 };
 vi.mock('@/composables/useToastI18n', () => ({
-  useToastI18n: () => ({ showProgressMerged }),
+  useToastI18n: () => ({ showProgressMerged, showRemoteResetRecovery }),
 }));
 vi.mock('@/stores/tarkov/apiUpdateNotifier', () => ({
   maybeNotifyApiUpdate: vi.fn(() => false),
@@ -276,6 +276,27 @@ describe('seasonal progress realtime synchronization', () => {
       },
     });
     expect(state[mode]).toMatchObject({ prestigeLevel: 0, progressEpoch: 1 });
+  });
+  it('does not keep a higher run start time when a live update lowers the prestige level', async () => {
+    const { setupRealtimeListener } = await import('@/stores/tarkov/realtimeListener');
+    state.pvp.prestigeLevel = 4;
+    state.pvp.prestigeStartedAt = 1765000000000;
+    state.pvp.progressEpoch = 1;
+    await setupRealtimeListener(store);
+    handlers.get('user_game_mode_progress')?.({
+      new: {
+        game_mode: 'pvp',
+        season_number: 0,
+        progress_data: {
+          ...structuredClone(defaultState.pvp),
+          prestigeLevel: 2,
+          prestigeStartedAt: 1764000000000,
+          progressEpoch: 1,
+        },
+        updated_at: '2026-10-05T12:00:00Z',
+      },
+    });
+    expect(state.pvp).toMatchObject({ prestigeLevel: 2, prestigeStartedAt: 1764000000000 });
   });
   it.each(['mode reset', 'metadata'])(
     'acknowledges a direct save when its matching %s echo precedes the RPC response',
@@ -629,11 +650,13 @@ describe('seasonal progress realtime synchronization', () => {
       const copies = listSupersededProgressCopies(supabaseContext.user.id);
       expect(copies).toHaveLength(1);
       expect(copies[0]).toMatchObject({ mode: 'pvp', progress: { level: 30 } });
+      expect(showRemoteResetRecovery).toHaveBeenCalledExactlyOnceWith('pvp', 'retained');
       // Acknowledged progress is already cloud-saved, so a later reset keeps no extra copy.
       pending = false;
       state.pvp.level = 12;
       emitReset('2026-09-06T12:01:00Z', 2);
       expect(listSupersededProgressCopies(supabaseContext.user.id)).toHaveLength(1);
+      expect(showRemoteResetRecovery).toHaveBeenCalledTimes(1);
     } finally {
       registerSyncControllerGetter(() => null);
       localStorage.clear();
@@ -661,6 +684,7 @@ describe('seasonal progress realtime synchronization', () => {
       });
       expect(state.pvp).toMatchObject({ level: 30, displayName: 'offline edit', progressEpoch: 0 });
       expect(pause).toHaveBeenCalled();
+      expect(showRemoteResetRecovery).toHaveBeenCalledExactlyOnceWith('pvp', 'blocked');
       // A later metadata event must not resume the held sync and upload the displaced edits.
       handlers.get('user_progress')?.({
         new: { current_game_mode: 'pvp', game_edition: 3, updated_at: '2026-09-06T12:01:00Z' },
@@ -1452,18 +1476,50 @@ describe('seasonal progress realtime synchronization', () => {
     handler?.({
       new: {
         game_mode: 'seasonal',
-        progress_data: { level: 22, taskCompletions: { task: { complete: true } } },
+        progress_data: {
+          level: 22,
+          taskCompletions: {
+            active: { active: true, complete: false, failed: false },
+            legacy: { complete: false, failed: false },
+          },
+        },
         season_number: 1,
         updated_at: new Date().toISOString(),
       },
     });
     expect(state.seasonal.level).toBe(22);
-    expect(state.seasonal.taskCompletions.task?.complete).toBe(true);
+    expect(state.seasonal.taskCompletions.active).toMatchObject({ active: true });
+    expect(state.seasonal.taskCompletions.legacy).not.toHaveProperty('active');
     expect(state.pvp).toEqual(defaultState.pvp);
     expect(state.pve).toEqual(defaultState.pve);
     // The union merge can reintroduce objective ids the overlay retired, so the merged mode is
     // reconciled before sync resumes.
     expect(migrateStoryObjectiveIdsMock).toHaveBeenCalledWith('seasonal');
+  });
+  it.each([
+    ['completed', { complete: true, failed: false, timestamp: 2000 }],
+    ['failed', { complete: true, failed: true, timestamp: 2000 }],
+  ])('clears older active when realtime receives newer legacy %s', async (_status, remoteTask) => {
+    state.seasonal.taskCompletions.task = {
+      active: true,
+      complete: false,
+      failed: false,
+      timestamp: 1000,
+    };
+    const { setupRealtimeListener } = await import('@/stores/tarkov/realtimeListener');
+    await setupRealtimeListener(store);
+    handlers.get('user_game_mode_progress')?.({
+      new: {
+        game_mode: 'seasonal',
+        progress_data: { level: 12, taskCompletions: { task: remoteTask } },
+        season_number: 1,
+        updated_at: new Date().toISOString(),
+      },
+    });
+    expect(state.seasonal.taskCompletions.task).toMatchObject({
+      active: false,
+      ...remoteTask,
+    });
   });
   it('ignores historical Seasonal rows', async () => {
     const { setupRealtimeListener } = await import('@/stores/tarkov/realtimeListener');

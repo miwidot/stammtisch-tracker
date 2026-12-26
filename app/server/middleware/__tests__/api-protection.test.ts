@@ -96,6 +96,10 @@ describe('API Protection Middleware', () => {
     mockEvent = {
       node: createNodeContext('127.0.0.1'),
       method: 'GET',
+      get path() {
+        const url = mockGetRequestURL() as URL | undefined;
+        return url ? url.pathname + url.search : '/';
+      },
       context: {
         siteConfig: { stack: [], push: vi.fn(), get: vi.fn() },
         siteConfigNitroOrigin: '',

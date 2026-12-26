@@ -158,7 +158,6 @@
 </template>
 <script setup lang="ts">
   import PageHeader from '@/components/ui/PageHeader.vue';
-  import { CATEGORY_LABEL_FALLBACKS } from '@/features/resources/resourceData';
   import { useAccountModifierPlanStore } from '@/features/seasonal-modifiers/accountModifierPlan';
   import ModifierBoards from '@/features/seasonal-modifiers/ModifierBoards.vue';
   import ModifierBudget from '@/features/seasonal-modifiers/ModifierBudget.vue';
@@ -171,6 +170,7 @@
   import { previewModifiers, previewRules } from '@/features/seasonal-modifiers/seasonTwo';
   import { useModifierPlanner } from '@/features/seasonal-modifiers/useModifierPlanner';
   import { UNTAR_CONTROL_POSTER_URL as posterUrl } from '@/types/seasonPreview';
+  import { CATEGORY_LABEL_FALLBACKS } from '@/utils/resources/resourceData';
   import type { SeasonPreview } from '@/types/seasonPreview';
   const { t, locale } = useI18n({ useScope: 'global' });
   const { $supabase } = useNuxtApp();

@@ -8,6 +8,9 @@ Merges follow the merge class below.
 
 ## Project map
 
+- [Domain map](docs/domain-map.md): owning stores, helpers, features, and server endpoints.
+- [Module conventions](docs/module-conventions.md): where code belongs and which layers it may use.
+
 - Nuxt 4 with prerendered public documents and client-rendered trackers/accounts (no server-side personalized fetching), Vue 3 Composition API, strict
   TypeScript, Pinia, Supabase, Tailwind CSS v4, Vitest, Cloudflare Pages/Workers.
 - `app/`: application, features, stores, composables, shell, server routes; Tarkov.dev proxy in
@@ -18,6 +21,9 @@ Merges follow the merge class below.
   as `@tarkovtracker/progress-contracts` from an immutable release. Ownership: `docs/api-ownership.md`.
 
 ## Commands
+
+- Codex Cloud: run `bash scripts/setup/codex-cloud.sh` when the checkout needs dependencies. For
+  a private app preview and checkout freshness checks, see [Cloud development](scripts/setup/README.md#codex-cloud).
 
 - Install `pnpm install` | Dev `pnpm run dev` | Build `pnpm run build` | Static `pnpm run generate`
 - Test `pnpm run test` | Supabase `pnpm run supabase:check`
@@ -41,7 +47,7 @@ output). For `test:workflow`, set `NODE_OPTIONS=--test-reporter=dot`; failures s
   unless the hook was bypassed.
 - Fix Fallow findings instead of suppressing them; keep new functions at cyclomatic 4 or less
   ([suppression rules](docs/workflow-automation.md#resolving-findings-instead-of-suppressing-them)).
-- Mock Supabase and network calls in tests.
+- Mock Supabase and network calls in unit tests. The [signed-in browser suite](docs/systems/progress-sync.md#signed-in-browser-validation) uses disposable local Supabase.
 
 ## Invariants
 
@@ -74,6 +80,7 @@ output). For `test:workflow`, set `NODE_OPTIONS=--test-reporter=dot`; failures s
 
 ## Workflow and review
 
+- [Batch related changes locally before opening a PR](docs/contributing.md#batch-changes-before-opening-a-pr).
 - Open, ready same-repository PRs targeting `main` get previews automatically after CI; post
   `/preview` only for forks or after `/preview stop` ([preview spec](docs/systems/previews.md)).
   Keep workflow access checks, artifact validation, and fork protections.
@@ -82,11 +89,12 @@ output). For `test:workflow`, set `NODE_OPTIONS=--test-reporter=dot`; failures s
   unavailable or rate-limited.
 - `main` merges only through the native merge queue, which builds each entry on current main; do
   not update a behind branch merely to enqueue it. Review Admission verifies the immutable PR head
-  and resolved findings; sensitive changes also need exact-head approval. When the merge class
-  below allows merging, run `gh pr merge <PR> --auto --match-head-commit <reviewed-head>` right
+  and resolved findings. Only [sensitive areas](docs/merge-queue-rollout.md#review-admission)
+  (database, auth, billing, user progress, gate/production, dependencies) also need exact-head
+  review and approval; other PRs pass on CI. When the merge class below allows merging, run `gh pr merge <PR> --auto --match-head-commit <reviewed-head>` right
   after pushing the reviewed head and end the turn; GitHub enqueues it once the required checks
-  pass. If no provider or collaborator review will cover that head, post the self-admission
-  below before ending the turn so `Review Admission` can pass. Report `QUEUED` if GitHub queued it
+  pass. If a sensitive PR will get no provider or collaborator review of that head, post the
+  self-admission below before ending the turn so `Review Admission` can pass. Report `QUEUED` if GitHub queued it
   at once, otherwise `AUTO-MERGE ON`. High-risk PRs stop at `READY` with the reason instead. Actions owns integration/merge. State, lifecycle and
   rollback: `docs/merge-queue-rollout.md`.
 - Review bots (CodeRabbit, cubic, Codex) are best-effort: use them when available, never wait on
@@ -96,8 +104,8 @@ output). For `test:workflow`, set `NODE_OPTIONS=--test-reporter=dot`; failures s
 - Codex only via `node scripts/codex-review/codex-review.mjs <PR> --request --wait-seconds 600`
   (omit `--request` to check status); never post raw `@codex review`, repost, or run it locally.
   It is optional: an unavailable or usage-limited Codex is noted, not awaited.
-- When no provider review covers the exact head, an agent with merge authority and repo admin
-  access self-admits after its own review by posting `/approve <40-char head SHA>` alone in a
+- When no provider review covers a sensitive PR's exact head, an agent with merge authority and
+  repo admin access self-admits after its own review by posting `/approve <40-char head SHA>` alone in a
   comment ([approval commands](docs/merge-queue-rollout.md#approval-commands)). From an admin that
   one comment is both the review attestation and the sensitive-change approval; CI and preview
   stay gated by the required checks, so it need not wait for them. Without admin access, a
@@ -116,6 +124,8 @@ output). For `test:workflow`, set `NODE_OPTIONS=--test-reporter=dot`; failures s
 - Review risk areas and severity live in `docs/code-review.md`.
 
 ## Docs
+
+For terminology, use the [glossary](docs/glossary.md) or [progress vocabulary](CONTEXT.md#language).
 
 Code and executable config outrank this file; this file outranks `docs/`. Docs may lag, so verify
 against code before changing behavior. Find the owning doc in `docs/README.md` and link owners

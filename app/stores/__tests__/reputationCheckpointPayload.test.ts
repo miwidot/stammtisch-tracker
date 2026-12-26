@@ -5,7 +5,7 @@ import { writeFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { actions, defaultState, type UserState } from '@/stores/progressState';
 import { syncProgressState } from '@/stores/tarkov/progressPersistence';
-import { isProgressPayloadTooLarge } from '@/utils/progressPayload';
+import { isProgressPayloadTooLarge } from '@/utils/progressPayloadDiagnostics';
 import { sanitizeOwnedProgressData } from '@/utils/progressSanitizers';
 import { checkpointLegacyTraderStanding } from '@/utils/traderProgress';
 import type { UserProgressData } from '@/types/progress';

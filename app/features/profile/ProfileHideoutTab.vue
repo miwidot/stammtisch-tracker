@@ -5,13 +5,13 @@
       icon="i-mdi-home-off-outline"
       color="neutral"
       variant="soft"
-      :title="t('page.profile.no_hideout')"
+      :title="emptyTitle"
     />
     <div v-else class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
       <div
         v-for="station in stationProgress"
         :key="station.id"
-        class="bg-surface-900 rounded-lg border border-white/10 p-3"
+        class="bg-surface-900 border-line rounded-lg border p-3"
       >
         <div class="mb-2 flex items-center gap-2">
           <NuxtImg
@@ -35,7 +35,7 @@
             </div>
           </div>
           <UIcon
-            v-if="station.completed >= station.total && station.total > 0"
+            v-if="station.complete"
             name="i-mdi-check-circle"
             class="text-success-400 h-5 w-5 shrink-0"
           />
@@ -43,11 +43,7 @@
         <div class="bg-surface-800/60 h-1.5 overflow-hidden rounded-full">
           <div
             class="h-full rounded-full transition-[width] duration-300"
-            :class="
-              station.completed >= station.total && station.total > 0
-                ? 'bg-success-500/70'
-                : 'bg-warning-500/70'
-            "
+            :class="station.barClass"
             :style="{ width: `${station.percentage.toFixed(2)}%` }"
           ></div>
         </div>
@@ -56,41 +52,50 @@
   </div>
 </template>
 <script setup lang="ts">
-  import { useMetadataStore } from '@/stores/useMetadata';
   import { calculatePercentageNum } from '@/utils/formatters';
+  import type { HideoutStation } from '@/types/tarkov';
   interface Props {
+    hideoutStations?: HideoutStation[];
+    hideoutCatalogStatus: string;
     hideoutModuleCompletionState: Record<string, boolean>;
   }
   const props = defineProps<Props>();
   const { t } = useI18n({ useScope: 'global' });
-  const metadataStore = useMetadataStore();
+  const emptyTitle = computed(() =>
+    props.hideoutStations ? t('page.profile.no_hideout') : props.hideoutCatalogStatus
+  );
   interface StationProgress {
     id: string;
     name: string;
     imageLink: string | undefined;
     completed: number;
     total: number;
+    /** Every level is built; a station without levels never counts as complete. */
+    complete: boolean;
+    barClass: string;
     percentage: number;
   }
-  const stationProgress = computed<StationProgress[]>(() => {
-    const stations = metadataStore.hideoutStations ?? [];
-    return stations.map((station) => {
+  const isStationComplete = (completed: number, total: number): boolean =>
+    completed >= total && total > 0;
+  const countCompletedLevels = (levels: HideoutStation['levels']): number =>
+    levels.filter(
+      (level) => Boolean(level?.id) && props.hideoutModuleCompletionState[level.id] === true
+    ).length;
+  const stationProgress = computed<StationProgress[]>(() =>
+    (props.hideoutStations ?? []).map((station) => {
       const levels = station.levels ?? [];
-      const total = levels.length;
-      let completed = 0;
-      for (const level of levels) {
-        if (level?.id && props.hideoutModuleCompletionState[level.id] === true) {
-          completed++;
-        }
-      }
+      const completed = countCompletedLevels(levels);
+      const complete = isStationComplete(completed, levels.length);
       return {
         id: station.id,
         name: station.name || t('common.hideout', 'Hideout'),
         imageLink: station.imageLink,
         completed,
-        total,
-        percentage: calculatePercentageNum(completed, total),
+        total: levels.length,
+        complete,
+        barClass: complete ? 'bg-success-500/70' : 'bg-warning-500/70',
+        percentage: calculatePercentageNum(completed, levels.length),
       };
-    });
-  });
+    })
+  );
 </script>

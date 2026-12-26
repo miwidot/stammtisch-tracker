@@ -3,7 +3,7 @@ import { useMetadataStore } from '@/stores/useMetadata';
 import { useProgressStore } from '@/stores/useProgress';
 import { useTarkovStore } from '@/stores/useTarkov';
 import { logger } from '@/utils/logger';
-import { sortTasksByProgression } from '@/utils/taskSorter';
+import { sortTasksByProgression } from '@/utils/tasks/sort';
 import type { NeededItemHideoutModule, NeededItemTaskObjective } from '@/types/tarkov';
 export interface ObjectiveUpdate {
   id: string;
@@ -60,7 +60,7 @@ export function useItemDistribution(): UseItemDistributionReturn {
   function sortTaskObjectives(objectives: NeededItemTaskObjective[]): NeededItemTaskObjective[] {
     const taskKey = (objective: NeededItemTaskObjective) =>
       `${objective.taskId}:${objective.teamId ?? 'self'}`;
-    const evaluations: import('@/stores/taskAvailability').TaskEvaluationMap = {};
+    const evaluations: import('@/utils/tasks/availability').TaskEvaluationMap = {};
     const objectiveTeamIndex = (objective: NeededItemTaskObjective) =>
       objective.teamId ? progressStore.getTeamIndex(objective.teamId) : 'self';
     const tasks = objectives.flatMap((objective) => {

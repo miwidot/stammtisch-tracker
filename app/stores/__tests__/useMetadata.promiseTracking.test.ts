@@ -112,6 +112,35 @@ describe('useMetadataStore promise tracking', () => {
       expect.any(Function)
     );
   });
+  it('tracks actual delayed prestige fetch success and failure without treating an empty fallback as loaded', async () => {
+    const store = useMetadataStore();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let fail = false;
+    const fetch = vi.fn(async () => {
+      await gate;
+      if (fail) throw new Error('Prestige offline');
+      return { data: { prestige: [] } };
+    });
+    vi.stubGlobal('$fetch', fetch);
+    const pending = store.fetchPrestigeData(true);
+    await vi.waitFor(() => expect(store.prestigeLoading).toBe(true));
+    expect(store.prestigeCatalogReady).toBe(false);
+    release();
+    await pending;
+    expect(store.prestigeCatalogReady).toBe(true);
+    expect(store.prestigeLevels).toEqual([]);
+    fail = true;
+    await store.fetchPrestigeData(true);
+    expect(store.prestigeError).toBeInstanceOf(Error);
+    expect(store.prestigeCatalogReady).toBe(false);
+    expect(store.prestigeCatalogScope).toBeNull();
+    fail = false;
+    await store.fetchPrestigeData(true);
+    expect(store.prestigeCatalogReady).toBe(true);
+  });
   it('keeps tasks-core hydration working when each action call sees a fresh `this` proxy (Pinia devtools wrapping)', async () => {
     const store = useMetadataStore();
     type StoreRecord = Record<string, (...args: unknown[]) => unknown>;
@@ -176,6 +205,39 @@ describe('useMetadataStore promise tracking', () => {
     expect(process).not.toHaveBeenCalled();
     expect(cacheUtils.setCachedData).not.toHaveBeenCalled();
     expect(store.error).toBeNull();
+  });
+  it('does not restart loading after a superseded cache miss', async () => {
+    const store = useMetadataStore();
+    const cache = Promise.withResolvers<null>();
+    vi.mocked(cacheUtils.getCachedData).mockReturnValueOnce(cache.promise);
+    vi.stubGlobal('$fetch', vi.fn().mockResolvedValue({ data: tasksCorePayload() }));
+    const old = store.fetchTasksCoreData();
+    await store.fetchTasksCoreData(true);
+    cache.resolve(null);
+    await old;
+    expect(store.loading).toBe(false);
+  });
+  it('preserves maps and traders when rewards arrive before core tasks', async () => {
+    const store = useMetadataStore();
+    const { maps, traders } = tasksCorePayload();
+    store.$patch({ maps, traders });
+    vi.stubGlobal('$fetch', vi.fn().mockResolvedValue({ data: { tasks: [] } }));
+    await store.fetchTaskRewardsData(true);
+    expect(store.maps).toEqual(maps);
+    expect(store.traders).toEqual(traders);
+    expect(store.tasksRewardsHydrated).toBe(false);
+    expect(store.tasksRewardsGameMode).toBeNull();
+  });
+  it('indexes merged rewards even before items arrive', async () => {
+    const store = useMetadataStore();
+    store.processTasksCoreData(tasksCorePayload());
+    const rewards = { items: [] };
+    vi.stubGlobal(
+      '$fetch',
+      vi.fn().mockResolvedValue({ data: { tasks: [{ id: 'task-1', finishRewards: rewards }] } })
+    );
+    await store.fetchTaskRewardsData(true);
+    expect(store.getTaskById('task-1')?.finishRewards).toEqual(rewards);
   });
   it('never starts network work when aborted during an IndexedDB lookup', async () => {
     const store = useMetadataStore();

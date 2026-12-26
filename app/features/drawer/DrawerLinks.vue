@@ -26,6 +26,7 @@
 </template>
 <script setup lang="ts">
   import DrawerItem from '@/features/drawer/DrawerItem.vue';
+  import { TASK_ROUTE_PATHS } from '@/utils/taskRouteView';
   const props = defineProps({
     isCollapsed: {
       type: Boolean,
@@ -53,12 +54,18 @@
     { iconSrc: '/img/sidebar/hideout.webp', localeKey: 'common.hideout', to: '/hideout' },
     { iconSrc: '/img/sidebar/team.svg', localeKey: 'common.team', to: '/team' },
     { icon: 'i-mdi-trophy', localeKey: 'common.kappa_lightkeeper', to: '/kappa' },
-    // Fork: the Season 2 planner is the only resources page we link to directly, since the
-    // Resources entry itself is hidden. Its data comes from our own catalog (FORK.md 3.18).
+    // Fork: the Resources entry itself is hidden, so the resource pages that work on our own
+    // data are linked directly: the season planner (FORK.md 3.18), ammo chart and armor list.
     {
       icon: 'i-mdi-calendar-star',
       localeKey: 'page.seasonal_modifiers.title',
       to: '/resources/seasonal-modifiers',
+    },
+    { icon: 'i-mdi-chart-scatter-plot', localeKey: 'page.ammo.title', to: '/resources/ammo' },
+    {
+      icon: 'i-mdi-shield-outline',
+      localeKey: 'page.armor_plates.title',
+      to: '/resources/armor-plates',
     },
   ]);
 </script>

@@ -2,6 +2,10 @@ import { mount } from '@vue/test-utils';
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { defineComponent, nextTick, ref } from 'vue';
 import type { LeafletMapRef, UseMapObjectivePopupReturn } from '@/composables/useMapObjectivePopup';
+const warn = vi.hoisted(() => vi.fn());
+vi.mock('@/utils/logger', () => ({
+  logger: { warn, error: vi.fn(), debug: vi.fn(), info: vi.fn() },
+}));
 const createMetadataStore = (
   objectives: Array<{
     id: string;
@@ -50,9 +54,6 @@ const mockSetup = (options?: {
   }));
   vi.doMock('@/stores/usePreferences', () => ({
     usePreferencesStore: () => preferencesStore,
-  }));
-  vi.doMock('@/utils/logger', () => ({
-    logger: { warn: vi.fn(), error: vi.fn(), debug: vi.fn(), info: vi.fn() },
   }));
   const rawResult = options?.activateResult;
   const activateResultFn: (id: string) => boolean =
@@ -127,8 +128,7 @@ describe('useMapObjectivePopup', () => {
         await vi.advanceTimersByTimeAsync(150);
       }
       expect(mocks.activateObjectivePopup).toHaveBeenCalledTimes(6);
-      const { logger } = await import('@/utils/logger');
-      expect(logger.warn).toHaveBeenCalledWith(
+      expect(warn).toHaveBeenCalledWith(
         expect.stringContaining('Failed to activate popup for objective obj-1 after 6 attempts')
       );
       result.cleanup();
@@ -261,6 +261,59 @@ describe('useMapObjectivePopup', () => {
       await result.jumpToMapObjective('obj-p');
       expect(mocks.preferencesStore.setTaskMapView).toHaveBeenCalledWith('interchange');
       result.cleanup();
+      wrapper.unmount();
+    });
+  });
+  describe('jumpToMapObjective scrolling', () => {
+    const scrollPageTo = (scrollY: number) => {
+      Object.defineProperty(window, 'scrollY', { configurable: true, value: scrollY });
+    };
+    beforeEach(() => {
+      vi.useFakeTimers({ shouldAdvanceTime: false });
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+      scrollPageTo(0);
+    });
+    it('scrolls to the map before opening the popup when the page is scrolled down', async () => {
+      const mocks = mockSetup({
+        objectives: [{ id: 'obj-1', taskId: 'task-1' }],
+        objectiveMaps: { 'task-1': [{ objectiveID: 'obj-1', mapID: 'customs' }] },
+        activateResult: true,
+      });
+      const scrollIntoView = vi.fn();
+      mocks.mapContainerRef.value!.scrollIntoView = scrollIntoView;
+      const { result, wrapper } = await setupComposable(mocks);
+      scrollPageTo(500);
+      await result.jumpToMapObjective('obj-1');
+      expect(scrollIntoView).toHaveBeenCalledExactlyOnceWith({
+        behavior: 'smooth',
+        block: 'start',
+      });
+      expect(mocks.activateObjectivePopup).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(150);
+      expect(mocks.activateObjectivePopup).toHaveBeenCalledExactlyOnceWith('obj-1');
+      result.cleanup();
+      wrapper.unmount();
+    });
+    it('drops a delayed popup once a newer jump starts or the map unmounts', async () => {
+      const mocks = mockSetup({
+        objectives: [
+          { id: 'obj-a', taskId: 'task-1' },
+          { id: 'obj-b', taskId: 'task-1' },
+        ],
+        activateResult: true,
+      });
+      const { result, wrapper } = await setupComposable(mocks);
+      scrollPageTo(500);
+      await result.jumpToMapObjective('obj-a');
+      await result.jumpToMapObjective('obj-b');
+      await vi.advanceTimersByTimeAsync(150);
+      expect(mocks.activateObjectivePopup).toHaveBeenCalledExactlyOnceWith('obj-b');
+      await result.jumpToMapObjective('obj-a');
+      result.cleanup();
+      await vi.advanceTimersByTimeAsync(150);
+      expect(mocks.activateObjectivePopup).toHaveBeenCalledTimes(1);
       wrapper.unmount();
     });
   });

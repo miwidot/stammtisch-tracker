@@ -1,8 +1,6 @@
 <template>
   <GenericCard
     icon="mdi-share-variant"
-    icon-color="info"
-    highlight-color="info"
     :fill-height="false"
     :title="t('settings.profile_sharing.title', 'Profile Sharing')"
     title-classes="text-lg font-semibold"
@@ -12,7 +10,10 @@
         <template v-if="isLoggedIn">
           <div class="space-y-4">
             <ProfileHandleSettings v-model="handle" :has-public-mode="hasPublicMode" />
-            <ProfileSupporterBadgeSettings v-if="SUPPORTER_UI_ENABLED" />
+            <ProfileSupporterBadgeSettings
+              v-if="SUPPORTER_UI_ENABLED"
+              :streamer-mode="streamerMode"
+            />
             <p class="text-surface-400 text-sm">
               {{
                 t(
@@ -120,13 +121,13 @@
   } from '@/utils/constants';
   import { SUPPORTER_UI_ENABLED } from '@/utils/forkConfig';
   import { logger } from '@/utils/logger';
-  import { profileHandlePath } from '@/utils/profileHandle';
   import {
     createProfileVisibility,
     fetchProfileVisibilityRows,
     isCurrentProfileVisibilityRequest,
     loadCurrentProfileVisibility,
-  } from '@/utils/profileVisibility';
+  } from '@/utils/profile';
+  import { profileHandlePath } from '@/utils/profileHandle';
   import type { SupabaseUser } from '@/types/supabase-plugin';
   const { t } = useI18n({ useScope: 'global' });
   const { $supabase } = useNuxtApp();

@@ -158,49 +158,23 @@ body::after {
   --color-primary-800: hsl(79.4 39.2% 15.5%);
   --color-primary-900: hsl(80 44.7% 9.2%);
   --color-primary-950: hsl(87.7 52% 4.9%);
-  /* Secondary (muted cyan/teal - general UI accent) */
-  --color-secondary-50: hsl(185 50% 96%);
-  --color-secondary-100: hsl(185 50% 90%);
-  --color-secondary-200: hsl(185 50% 78%);
-  --color-secondary-300: hsl(185 50% 65%);
-  --color-secondary-400: hsl(185 50% 50%);
-  --color-secondary-500: hsl(185 50% 40%);
-  --color-secondary-600: hsl(185 50% 34%);
-  --color-secondary-700: hsl(185 50% 28%);
-  --color-secondary-800: hsl(185 50% 22%);
-  --color-secondary-900: hsl(185 50% 16%);
-  --color-secondary-950: hsl(185 50% 10%);
-  /* Brand aliases — keep a single source of truth (primary) */
-  --color-brand-50: var(--color-primary-50);
-  --color-brand-100: var(--color-primary-100);
-  --color-brand-200: var(--color-primary-200);
-  --color-brand-300: var(--color-primary-300);
-  --color-brand-400: var(--color-primary-400);
-  --color-brand-500: var(--color-primary-500);
-  --color-brand-600: var(--color-primary-600);
-  --color-brand-700: var(--color-primary-700);
-  --color-brand-800: var(--color-primary-800);
-  --color-brand-900: var(--color-primary-900);
-  --color-brand-950: var(--color-primary-950);
-  /* Supporter tactical gold accent */
+  /* Secondary (neutral grey for supporting actions; matches the surface ladder) */
+  --color-secondary-50: hsl(0 0% 98%);
+  --color-secondary-100: hsl(0 0% 96%);
+  --color-secondary-200: hsl(0 0% 90%);
+  --color-secondary-300: hsl(0 0% 83%);
+  --color-secondary-400: hsl(0 0% 64%);
+  --color-secondary-500: hsl(0 0% 45%);
+  --color-secondary-600: hsl(0 0% 32%);
+  --color-secondary-700: hsl(0 0% 25%);
+  --color-secondary-800: hsl(0 0% 15%);
+  --color-secondary-900: hsl(0 0% 9%);
+  --color-secondary-950: hsl(0 0% 4%);
+  /* Supporter gold: 300 for text, 500 for fills and outlines */
   --color-supporter-300: #efc46c;
-  --color-supporter-400: #ecc16b;
   --color-supporter-500: #e5b356;
-  --color-supporter-600: #e2b355;
   --color-supporter-ink: #141416;
-  /* Accent (gedaempftes Blaugruen) - Tarkov Stammtisch */
-  --color-accent-50: hsl(200 19.2% 81.6%);
-  --color-accent-100: hsl(200 19.2% 76.5%);
-  --color-accent-200: hsl(200 19.2% 69.7%);
-  --color-accent-300: hsl(200 19.2% 62.9%);
-  --color-accent-400: hsl(200 19.2% 57%);
-  --color-accent-500: hsl(200 19.2% 51%);
-  --color-accent-600: hsl(200 17.9% 44.2%);
-  --color-accent-700: hsl(200 16.9% 37.4%);
-  --color-accent-800: hsl(200 15.8% 29.8%);
-  --color-accent-900: hsl(200 14.8% 22.1%);
-  --color-accent-950: hsl(200 13.7% 14.5%);
-  /* Surface ladder: green-tinted dark (Tarkov Stammtisch) */
+  /* Surface ladder: Tailwind Neutral (pure gray, no tint) */
   /* bg(950) → chrome(900) → content(850) → raised(800) → state(700) */
   --color-surface-50: hsl(60 3.1% 87.5%);
   --color-surface-100: hsl(60 2.3% 83.1%);
@@ -258,13 +232,9 @@ body::after {
   --color-success-800: hsl(77.6 38.6% 17.3%);
   --color-success-900: hsl(78.3 39% 11.6%);
   --color-success-950: hsl(84 42.9% 6.9%);
-  /* Completed state (muted olive-green, military/tactical feel) */
-  /* Low saturation, yellow-gray bias, near-background luminance */
-  --color-completed-400: hsl(95 18% 42%);
-  --color-completed-600: hsl(95 15% 28%);
-  --color-completed-800: hsl(95 12% 18%);
-  --color-completed-900: hsl(95 10% 12%);
-  --color-completed-950: hsl(95 8% 8%);
+  /* Completed state: its own name, same value as success */
+  --color-completed-400: var(--color-success-400);
+  --color-completed-600: var(--color-success-600);
   /* Locked (orange): the task lock watermark accent, extended into a full ladder
      so status badges, tabs, graph nodes, and hideout cards share one Locked color */
   --color-locked-50: hsl(20 100% 96%);
@@ -295,7 +265,7 @@ body::after {
   --color-info-100: hsl(193.8 7.1% 64.1%);
   --color-info-200: hsl(194.3 10% 59%);
   --color-info-300: hsl(195 13.4% 53.3%);
-  --color-info-400: hsl(198.1 17.6% 48%);
+  --color-info-400: hsl(198.1 17.6% 50.5%);
   --color-info-500: hsl(200 21.1% 44.7%);
   --color-info-600: hsl(200 20.9% 36.7%);
   --color-info-700: hsl(198 20.5% 28.6%);
@@ -342,36 +312,15 @@ body::after {
   --color-lightkeeper-900: hsl(45 90% 16%);
   --color-lightkeeper-950: hsl(45 90% 10%);
   /* Rarity colors for loot game */
-  --color-rarity-common-100: hsl(0 0% 90%);
-  --color-rarity-common-200: hsl(0 0% 82%);
-  --color-rarity-common-400: hsl(0 0% 62%);
-  --color-rarity-uncommon-100: hsl(208 60% 88%);
-  --color-rarity-uncommon-400: hsl(208 60% 60%);
-  --color-rarity-rare-100: hsl(270 65% 88%);
-  --color-rarity-rare-400: hsl(270 65% 60%);
-  --color-rarity-epic-100: hsl(270 65% 88%);
-  --color-rarity-epic-400: hsl(270 65% 60%);
-  --color-rarity-legendary-100: hsl(45 70% 88%);
-  --color-rarity-legendary-400: hsl(45 70% 56%);
   --color-rarity-violet: hsl(271 12% 16%);
   --color-rarity-grey: hsl(0 0% 17%);
   --color-rarity-yellow: hsl(44 17% 26%);
   --color-rarity-orange: hsl(28 36% 22%);
-  --color-rarity-orange-400: hsl(28 65% 55%);
   --color-rarity-green: hsl(120 10% 14%);
-  --color-rarity-green-400: hsl(120 35% 50%);
   --color-rarity-red: hsl(0 25% 18%);
-  --color-rarity-red-400: hsl(0 55% 50%);
   --color-rarity-black: hsl(0 0% 7%);
-  --color-rarity-black-400: hsl(0 0% 35%);
   --color-rarity-blue: hsl(195 20% 13%);
   --color-rarity-default: hsl(0 0% 13%);
-  /* Extract marker colors */
-  --color-extract-pmc: hsl(0 75% 55%);
-  --color-extract-scav: var(--color-info-400);
-  --color-extract-shared-primary: var(--color-info-400);
-  --color-extract-shared-secondary: var(--color-secondary-400);
-  --color-extract-shared-coop: var(--color-secondary-600);
   /* Twitch brand color */
   --color-twitch: hsl(264 100% 64%);
   --color-twitch-hover: hsl(264 100% 70%);
@@ -381,113 +330,18 @@ body::after {
   /* GitHub brand color */
   --color-github: hsl(210 12% 20%);
   --color-github-hover: hsl(210 12% 30%);
-  /* Legacy Tailwind aliases mapped to semantic palettes */
-  --color-gray-50: var(--color-surface-50);
-  --color-gray-100: var(--color-surface-100);
-  --color-gray-200: var(--color-surface-200);
-  --color-gray-300: var(--color-surface-300);
-  --color-gray-400: var(--color-surface-400);
-  --color-gray-500: var(--color-surface-500);
-  --color-gray-600: var(--color-surface-600);
-  --color-gray-700: var(--color-surface-700);
-  --color-gray-800: var(--color-surface-800);
-  --color-gray-900: var(--color-surface-900);
-  --color-gray-950: var(--color-surface-950);
-  --color-red-50: var(--color-error-50);
-  --color-red-100: var(--color-error-100);
-  --color-red-200: var(--color-error-200);
-  --color-red-300: var(--color-error-300);
-  --color-red-400: var(--color-error-400);
-  --color-red-500: var(--color-error-500);
-  --color-red-600: var(--color-error-600);
-  --color-red-700: var(--color-error-700);
-  --color-red-800: var(--color-error-800);
-  --color-red-900: var(--color-error-900);
-  --color-red-950: var(--color-error-950);
-  --color-green-50: var(--color-success-50);
-  --color-green-100: var(--color-success-100);
-  --color-green-200: var(--color-success-200);
-  --color-green-300: var(--color-success-300);
-  --color-green-400: var(--color-success-400);
-  --color-green-500: var(--color-success-500);
-  --color-green-600: var(--color-success-600);
-  --color-green-700: var(--color-success-700);
-  --color-green-800: var(--color-success-800);
-  --color-green-900: var(--color-success-900);
-  --color-green-950: var(--color-success-950);
-  --color-blue-50: var(--color-secondary-50);
-  --color-blue-100: var(--color-secondary-100);
-  --color-blue-200: var(--color-secondary-200);
-  --color-blue-300: var(--color-secondary-300);
-  --color-blue-400: var(--color-secondary-400);
-  --color-blue-500: var(--color-secondary-500);
-  --color-blue-600: var(--color-secondary-600);
-  --color-blue-700: var(--color-secondary-700);
-  --color-blue-800: var(--color-secondary-800);
-  --color-blue-900: var(--color-secondary-900);
-  --color-blue-950: var(--color-secondary-950);
-  --color-yellow-50: var(--color-warning-50);
-  --color-yellow-100: var(--color-warning-100);
-  --color-yellow-200: var(--color-warning-200);
-  --color-yellow-300: var(--color-warning-300);
-  --color-yellow-400: var(--color-warning-400);
-  --color-yellow-500: var(--color-warning-500);
-  --color-yellow-600: var(--color-warning-600);
-  --color-yellow-700: var(--color-warning-700);
-  --color-yellow-800: var(--color-warning-800);
-  --color-yellow-900: var(--color-warning-900);
-  --color-yellow-950: var(--color-warning-950);
-  --color-orange-50: var(--color-warning-50);
-  --color-orange-100: var(--color-warning-100);
-  --color-orange-200: var(--color-warning-200);
-  --color-orange-300: var(--color-warning-300);
-  --color-orange-400: var(--color-warning-400);
-  --color-orange-500: var(--color-warning-500);
-  --color-orange-600: var(--color-warning-600);
-  --color-orange-700: var(--color-warning-700);
-  --color-orange-800: var(--color-warning-800);
-  --color-orange-900: var(--color-warning-900);
-  --color-orange-950: var(--color-warning-950);
-  --color-cyan-50: var(--color-secondary-50);
-  --color-cyan-100: var(--color-secondary-100);
-  --color-cyan-200: var(--color-secondary-200);
-  --color-cyan-300: var(--color-secondary-300);
-  --color-cyan-400: var(--color-secondary-400);
-  --color-cyan-500: var(--color-secondary-500);
-  --color-cyan-600: var(--color-secondary-600);
-  --color-cyan-700: var(--color-secondary-700);
-  --color-cyan-800: var(--color-secondary-800);
-  --color-cyan-900: var(--color-secondary-900);
-  --color-cyan-950: var(--color-secondary-950);
   /* Custom semantic colors for Tarkov Tracker */
-  --color-complete: var(--color-success-700);
-  --color-failed: var(--color-error-300);
-  --color-tasklink: var(--color-info-500);
-  --color-link: hsl(208 93% 52%);
-  --color-link-hover: hsl(208 93% 65%);
-  --color-enough: var(--color-info-900);
-  --color-questlink: var(--color-surface-50);
-  --color-objectiveahead: var(--color-success-900);
-  --color-objectivecomplete: var(--color-success-800);
-  --color-objectiveuncomplete: var(--color-error-900);
-  --color-objectiveenough: var(--color-info-800);
-  --color-chartbase: var(--color-surface-50);
-  --color-sitebackground: var(--color-surface-950);
-  --color-contentbackground: var(--color-surface-900);
-  --color-border: var(--color-surface-600);
+  --color-switch-on: var(--color-success-500);
+  --color-switch-off: color-mix(in srgb, var(--color-error-400) 80%, var(--color-surface-500));
+  --color-switch-disabled: var(--color-surface-500);
+  --color-link: var(--color-info-400);
+  --color-link-hover: var(--color-info-300);
   --color-checker-dark: hsl(240 27% 14%);
   --color-checker-bg: hsl(240 27% 10%);
-  /* Surface ladder: bg(950) → panel(900) → card(800) → hover(700) → border(600) */
-  --color-bg: var(--color-surface-950);
-  --color-panel: var(--color-surface-900);
-  --color-raised: var(--color-surface-800);
-  --color-hover: var(--color-surface-700);
-  --color-divider: var(--color-surface-600);
   /* Text hierarchy: warm off-white, never pure white (Tarkov Stammtisch) */
   --color-text: hsl(6.3 22.4% 83.3%);
   --color-text-secondary: hsl(40 11.2% 58%);
   --color-text-muted: hsl(30 7.1% 43.9%);
-  --color-text-disabled: hsl(30 6% 38%);
 }
 /* Modern override: use OKLCH where supported for better perceptual consistency */
 @supports (color: oklch(0 0 0)) {
@@ -503,28 +357,17 @@ body::after {
     --color-primary-800: oklch(0.318586 0.051406 123.25);
     --color-primary-900: oklch(0.237695 0.037434 124.7);
     --color-primary-950: oklch(0.175469 0.026632 127.09);
-    --color-secondary-50: oklch(0.96 0.02 195);
-    --color-secondary-100: oklch(0.91 0.04 195);
-    --color-secondary-200: oklch(0.82 0.06 195);
-    --color-secondary-300: oklch(0.72 0.08 195);
-    --color-secondary-400: oklch(0.6 0.09 195);
-    --color-secondary-500: oklch(0.52 0.08 195);
-    --color-secondary-600: oklch(0.46 0.07 195);
-    --color-secondary-700: oklch(0.4 0.06 195);
-    --color-secondary-800: oklch(0.34 0.05 195);
-    --color-secondary-900: oklch(0.28 0.04 195);
-    --color-secondary-950: oklch(0.22 0.03 195);
-    --color-brand-50: var(--color-primary-50);
-    --color-brand-100: var(--color-primary-100);
-    --color-brand-200: var(--color-primary-200);
-    --color-brand-300: var(--color-primary-300);
-    --color-brand-400: var(--color-primary-400);
-    --color-brand-500: var(--color-primary-500);
-    --color-brand-600: var(--color-primary-600);
-    --color-brand-700: var(--color-primary-700);
-    --color-brand-800: var(--color-primary-800);
-    --color-brand-900: var(--color-primary-900);
-    --color-brand-950: var(--color-primary-950);
+    --color-secondary-50: oklch(0.985 0 0);
+    --color-secondary-100: oklch(0.97 0 0);
+    --color-secondary-200: oklch(0.92 0 0);
+    --color-secondary-300: oklch(0.87 0 0);
+    --color-secondary-400: oklch(0.71 0 0);
+    --color-secondary-500: oklch(0.55 0 0);
+    --color-secondary-600: oklch(0.44 0 0);
+    --color-secondary-700: oklch(0.37 0 0);
+    --color-secondary-800: oklch(0.27 0 0);
+    --color-secondary-900: oklch(0.2 0 0);
+    --color-secondary-950: oklch(0.14 0 0);
     /* Accent: fall back to HSL values when OKLCH is unsupported; no override needed */
     /* Surface ladder (OKLCH) - proper elevation steps */
     --color-surface-50: oklch(0.906127 0.003 118.36);
@@ -572,11 +415,8 @@ body::after {
     --color-success-800: oklch(0.340899 0.054605 122.9);
     --color-success-900: oklch(0.268224 0.041771 123.83);
     --color-success-950: oklch(0.201455 0.02921 125.78);
-    --color-completed-400: oklch(0.52 0.04 130);
-    --color-completed-600: oklch(0.38 0.03 130);
-    --color-completed-800: oklch(0.28 0.02 130);
-    --color-completed-900: oklch(0.22 0.015 130);
-    --color-completed-950: oklch(0.18 0.01 130);
+    --color-completed-400: var(--color-success-400);
+    --color-completed-600: var(--color-success-600);
     --color-warning-50: oklch(0.862128 0.013112 98.42);
     --color-warning-100: oklch(0.835094 0.032679 98.33);
     --color-warning-200: oklch(0.791618 0.064253 97.83);
@@ -592,7 +432,7 @@ body::after {
     --color-info-100: oklch(0.720732 0.012 217.66);
     --color-info-200: oklch(0.682056 0.020531 218.5);
     --color-info-300: oklch(0.63772 0.030457 220.33);
-    --color-info-400: oklch(0.592042 0.0395 224.44);
+    --color-info-400: oklch(0.614 0.0395 224.44);
     --color-info-500: oklch(0.560967 0.044166 230.14);
     --color-info-600: oklch(0.487111 0.037383 228.96);
     --color-info-700: oklch(0.41284 0.030706 227.66);
@@ -649,6 +489,17 @@ body::after {
 }
 /* Nuxt UI core tokens mapped to Tarkov Tracker theme */
 :root {
+  /* Semantic z-index stacking scale (keep Leaflet/Vue Flow isolated in their own stacking contexts) */
+  --z-sticky: 20;
+  --z-appbar: 30;
+  --z-drawer-backdrop: 40;
+  --z-drawer: 50;
+  --z-modal-overlay: 60;
+  --z-modal: 61;
+  --z-popover: 70;
+  --z-tooltip: 80;
+  --z-toast: 90;
+  --z-spotlight: 100;
   --ui-bg: var(--color-surface-950);
   --ui-bg-muted: var(--color-surface-900);
   --ui-bg-elevated: var(--color-surface-800);
@@ -674,6 +525,22 @@ body::after {
 /* Utility: force accented ring to brand as well */
 .ring-accented {
   --tw-ring-color: var(--ui-border-accented);
+}
+/* Theme-aware hairline borders and state overlays (auto-invert in [data-theme='light']) */
+@utility border-line-subtle {
+  border-color: var(--border-subtle);
+}
+@utility border-line {
+  border-color: var(--border-default);
+}
+@utility border-line-strong {
+  border-color: var(--border-strong);
+}
+@utility bg-state-hover {
+  background-color: var(--state-hover);
+}
+@utility bg-state-pressed {
+  background-color: var(--state-pressed);
 }
 @layer utilities {
   /* Kappa color utilities */
@@ -924,6 +791,22 @@ summary {
 .page-help-highlight {
   animation: page-help-highlight-pulse 1.6s ease-in-out infinite;
 }
+/* Fade each flake here: a mask on the snow layer makes Firefox re-rasterize the viewport every frame. */
+@keyframes winter-snow {
+  0% {
+    transform: translate3d(0, -1rem, 0);
+  }
+  45% {
+    transform: translate3d(var(--drift), 45vh, 0);
+  }
+  75% {
+    opacity: var(--flake-opacity);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, 100vh, 0);
+  }
+}
 @keyframes page-help-highlight-pulse {
   0%,
   100% {
@@ -964,8 +847,8 @@ summary {
 }
 .map-objective-popup .leaflet-popup-content-wrapper {
   background-color: var(--color-surface-800) !important;
-  color: var(--color-gray-200) !important;
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: var(--color-surface-200) !important;
+  border: 1px solid var(--border-default);
   border-radius: 0.5rem;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
 }
@@ -974,8 +857,8 @@ summary {
 }
 .map-objective-popup .leaflet-popup-tip {
   background-color: var(--color-surface-800) !important;
-  border-left: 1px solid rgba(255, 255, 255, 0.1);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  border-left: 1px solid var(--border-default);
+  border-bottom: 1px solid var(--border-default);
 }
 .leaflet-container {
   background-color: var(--color-surface-900) !important;
@@ -987,7 +870,7 @@ summary {
 }
 .leaflet-popup-content-wrapper {
   background-color: var(--color-surface-900) !important;
-  color: var(--color-gray-200) !important;
+  color: var(--color-surface-200) !important;
   border-radius: 0.5rem;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
 }
@@ -999,8 +882,8 @@ summary {
 }
 .map-zone-tooltip {
   background-color: var(--color-surface-900) !important;
-  color: var(--color-gray-200) !important;
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: var(--color-surface-200) !important;
+  border: 1px solid var(--border-default);
   border-radius: 0.5rem;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
   padding: 6px 8px;
@@ -1008,26 +891,6 @@ summary {
 .extract-marker {
   background: transparent;
   border: none;
-}
-.leaflet-tooltip.spawn-cluster-label {
-  background: transparent !important;
-  border: none !important;
-  box-shadow: none !important;
-  padding: 0 !important;
-  color: var(--color-surface-50) !important;
-  font-size: 10px;
-  font-weight: 700;
-  text-shadow:
-    0 1px 2px rgba(0, 0, 0, 0.9),
-    0 0 4px rgba(0, 0, 0, 0.6);
-  white-space: nowrap;
-}
-/* Map tiles remain dark in both themes; spawn counts must retain a light foreground. */
-:root[data-theme='light'] .leaflet-tooltip.spawn-cluster-label {
-  color: var(--color-white) !important;
-}
-.leaflet-tooltip.spawn-cluster-label::before {
-  display: none !important;
 }
 /* Vue Flow dark theme overrides */
 .vue-flow {
@@ -1160,7 +1023,6 @@ summary {
   --color-text: var(--color-surface-50);
   --color-text-secondary: var(--color-surface-200);
   --color-text-muted: var(--color-surface-400);
-  --color-text-disabled: hsl(30 8% 56%);
   /* State overlays + borders become warm dark alphas */
   --state-hover: rgba(49, 37, 24, 0.05);
   --state-pressed: rgba(49, 37, 24, 0.09);
@@ -1168,11 +1030,8 @@ summary {
   --border-subtle: rgba(49, 37, 24, 0.08);
   --border-default: rgba(49, 37, 24, 0.14);
   --border-strong: rgba(49, 37, 24, 0.22);
+  --color-switch-off: color-mix(in srgb, var(--color-error-500) 80%, var(--color-surface-500));
   /* Links and status colors tuned for light backgrounds */
-  --color-link: hsl(208 80% 36%);
-  --color-link-hover: hsl(208 85% 30%);
-  --color-tasklink: var(--color-info-700);
-  --color-failed: var(--color-error-600);
   /* Transparent-image checkerboard */
   --color-checker-dark: hsl(36 10% 76%);
   --color-checker-bg: hsl(40 16% 86%);
@@ -1200,9 +1059,6 @@ summary {
   --color-primary-200: var(--color-primary-950);
   --color-primary-300: var(--color-primary-900);
   --color-primary-400: var(--color-primary-800);
-  --color-accent-200: var(--color-accent-950);
-  --color-accent-300: var(--color-accent-900);
-  --color-accent-400: var(--color-accent-800);
   --color-secondary-200: var(--color-secondary-950);
   --color-secondary-300: var(--color-secondary-900);
   --color-secondary-400: var(--color-secondary-800);
@@ -1234,10 +1090,8 @@ summary {
   --color-pve-300: var(--color-pve-900);
   --color-pve-400: var(--color-pve-900);
   --color-supporter-300: var(--color-primary-800);
-  --color-supporter-500: var(--color-primary-700);
   /* Bare Nuxt UI accent aliases back `text-primary`, `bg-primary/10`, `ring-primary`, ... */
   --ui-primary: var(--color-primary-800);
-  --ui-accent: var(--color-accent-800);
   --ui-secondary: var(--color-secondary-800);
   --ui-success: var(--color-success-800);
   --ui-warning: var(--color-warning-800);

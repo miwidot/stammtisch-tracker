@@ -12,13 +12,7 @@ import {
 import { logger } from '@/utils/logger';
 import { localizeMetadata } from '@/utils/metadataLocalization';
 import { tarkovApiFetch } from '@/utils/tarkovApiFetch';
-import {
-  CACHE_CONFIG,
-  clearAllCache,
-  getCacheStats,
-  getCachedData,
-  setCachedData,
-} from '@/utils/tarkovCache';
+import { CACHE_CONFIG, clearAllCache, getCachedData, setCachedData } from '@/utils/tarkovCache';
 vi.mock('@/utils/logger', () => ({
   logger: { debug: vi.fn(), error: vi.fn(), info: vi.fn(), warn: vi.fn() },
 }));
@@ -150,8 +144,31 @@ describe('fingerprint check throttle', () => {
     expect(fingerprintRequests()).toHaveLength(1);
   });
 });
+// Upstream removed `getCacheStats`; read the persisted entries straight from IndexedDB instead.
+const storedEntries = () =>
+  new Promise<{ cacheKey: string; ttl: number }[]>((resolve, reject) => {
+    const open = indexedDB.open(CACHE_CONFIG.DB_NAME);
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result;
+      const request = db
+        .transaction(CACHE_CONFIG.STORE_NAME, 'readonly')
+        .objectStore(CACHE_CONFIG.STORE_NAME)
+        .getAll();
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        db.close();
+        resolve(
+          (request.result as { cacheKey: string; ttl: number }[]).map((entry) => ({
+            cacheKey: entry.cacheKey,
+            ttl: entry.ttl / 60_000,
+          }))
+        );
+      };
+    };
+  });
 describe('cache TTL override', () => {
-  const ttlMinutes = async () => (await getCacheStats()).entries[0]?.ttl;
+  const ttlMinutes = async () => (await storedEntries())[0]?.ttl;
   it('keeps the upstream 12 h TTL when the override is unset or empty', async () => {
     for (const value of [undefined, '']) {
       runtimeConfig.mockReturnValue({ public: { tarkovDataCacheTtlMs: value } });
@@ -167,7 +184,7 @@ describe('cache TTL override', () => {
     await setCachedData('strings', 'other', 'de', { c: 'd' });
     runtimeConfig.mockReturnValue({ public: {} });
     expect(await getCachedData('strings', 'other', 'de')).toBeNull();
-    expect((await getCacheStats()).totalEntries).toBe(1);
+    expect(await storedEntries()).toHaveLength(1);
   });
   it('0 makes every strings load hit the network', async () => {
     runtimeConfig.mockReturnValue({ public: { tarkovDataCacheTtlMs: 0 } });
@@ -179,8 +196,8 @@ describe('cache TTL override', () => {
     await setCachedData('strings', 'old', 'de', { a: 'b' });
     runtimeConfig.mockReturnValue({ public: { tarkovDataCacheTtlMs: 60_000 } });
     await setCachedData('strings', 'new', 'de', { c: 'd' });
-    const stats = await getCacheStats();
-    expect(stats.entries.find((entry) => entry.cacheKey.includes('-new-'))?.ttl).toBe(1);
+    const entries = await storedEntries();
+    expect(entries.find((entry) => entry.cacheKey.includes('-new-'))?.ttl).toBe(1);
     const later = Date.now() + 2 * 60_000;
     vi.spyOn(Date, 'now').mockReturnValue(later);
     expect(await getCachedData('strings', 'old', 'de')).toBeNull();

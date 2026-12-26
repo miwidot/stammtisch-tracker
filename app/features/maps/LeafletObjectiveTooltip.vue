@@ -82,8 +82,8 @@
   import { usePreferencesStore } from '@/stores/usePreferences';
   import { useTarkovStore } from '@/stores/useTarkov';
   import { logger } from '@/utils/logger';
-  import type { MapTaskVisibilityActions } from '@/features/maps/utils/mapTaskVisibility';
   import type { TarkovItem } from '@/types/tarkov';
+  import type { MapTaskVisibilityActions } from '@/utils/maps/mapTaskVisibility';
   import type { Router } from 'vue-router';
   const props = withDefaults(
     defineProps<{
@@ -182,12 +182,12 @@
         }
   );
   const BUTTON_BASE =
-    'inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md text-xs font-semibold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 disabled:cursor-not-allowed disabled:opacity-50';
+    'inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md text-xs font-semibold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-400 disabled:cursor-not-allowed disabled:opacity-50';
   const buttonSize = computed(() => (isCompact.value ? 'h-7 w-7' : 'h-8 px-2.5'));
   const secondaryButtonClass = computed(() => [
     BUTTON_BASE,
     buttonSize.value,
-    'border border-white/12 bg-white/5 text-surface-100 hover:bg-white/10',
+    'border border-line bg-white/5 text-surface-100 hover:bg-state-pressed',
   ]);
   const completeButtonClass = computed(() => [
     BUTTON_BASE,

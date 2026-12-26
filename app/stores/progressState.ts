@@ -1,3 +1,4 @@
+import { recordAchievement } from '@/utils/achievementProgress';
 /**
  * User Progress State Definition
  *
@@ -21,13 +22,20 @@ import {
   type GameMode,
 } from '@/utils/constants';
 import {
+  createDefaultOwnedProgressData,
   reconcileSeasonalProgressSeason,
   sanitizeManualActivityEpoch,
   sanitizeManualActivityHistory,
   sanitizeOwnedProgressData,
 } from '@/utils/progressSanitizers';
+import {
+  hasImportedAcceptance,
+  importedAcceptanceSignature,
+  rebaseManualAcceptance,
+} from '@/utils/shiftingBalanceAcceptance';
 import { nextClock, taskStatusTimestamp } from '@/utils/taskAvailabilityConfirmation';
 import {
+  isTaskActive as isTaskCompletionActive,
   isTaskComplete as isTaskCompletionComplete,
   isTaskFailed as isTaskCompletionFailed,
   type RawTaskCompletion,
@@ -54,103 +62,82 @@ export interface UserState {
   seasonal: UserProgressData;
   seasonalSeasonNumber?: number;
 }
-const defaultProgressData: UserProgressData = {
-  level: 1,
-  pmcFaction: 'USEC',
-  displayName: null,
-  taskObjectives: {},
-  taskCompletions: {},
-  taskAvailability: {},
-  hideoutParts: {},
-  hideoutModules: {},
-  traders: {},
-  skills: {},
-  prestigeLevel: 0,
-  progressEpoch: 0,
-  skillOffsets: {},
-  storyChapters: {},
-  apiUpdateHistory: [],
-  manualActivityHistory: [],
-  manualActivityEpoch: 0,
-};
 export const defaultState: UserState = {
   currentGameMode: GAME_MODES.PVP,
   gameEdition: 1,
   tarkovUid: null,
-  pvp: structuredClone(defaultProgressData),
-  pve: structuredClone(defaultProgressData),
-  seasonal: structuredClone(defaultProgressData),
+  pvp: createDefaultOwnedProgressData(),
+  pve: createDefaultOwnedProgressData(),
+  seasonal: createDefaultOwnedProgressData(),
   seasonalSeasonNumber: ACTIVE_SEASON_NUMBER,
 };
-// Migration function to convert legacy data structure to new gamemode-aware structure
-export function migrateToGameModeStructure(legacyData: unknown): UserState {
-  // If already in new format and properly structured, return as-is
-  if (
-    legacyData &&
-    typeof legacyData === 'object' &&
-    'currentGameMode' in legacyData &&
-    'pvp' in legacyData &&
-    'pve' in legacyData
-  ) {
-    const data = legacyData as Record<string, unknown>;
-    return {
-      currentGameMode: (data.currentGameMode as GameMode) || GAME_MODES.PVP,
-      gameEdition: (data.gameEdition as number) || defaultState.gameEdition,
-      tarkovUid: (data.tarkovUid as number | null) ?? null,
-      pvp: sanitizeOwnedProgressData(data.pvp),
-      pve: sanitizeOwnedProgressData(data.pve),
-      ...reconcileSeasonalProgressSeason(
-        sanitizeOwnedProgressData(data.seasonal),
-        data.seasonalSeasonNumber
-      ),
-    };
-  }
-  // Handle partial migration case - has currentGameMode but missing pvp/pve structure
-  if (
-    legacyData &&
-    typeof legacyData === 'object' &&
-    'currentGameMode' in legacyData &&
-    (!('pvp' in legacyData) || !('pve' in legacyData))
-  ) {
-    const data = legacyData as Record<string, unknown>;
-    const hasPvp = 'pvp' in data;
-    const hasPve = 'pve' in data;
-    const hasSeasonal = 'seasonal' in data;
-    const currentGameMode = Object.values(GAME_MODES).includes(data.currentGameMode as GameMode)
-      ? (data.currentGameMode as GameMode)
-      : GAME_MODES.PVP;
-    const migratedLegacy = sanitizeOwnedProgressData(data);
-    return {
-      currentGameMode,
-      gameEdition: (data.gameEdition as number) || defaultState.gameEdition,
-      tarkovUid: (data.tarkovUid as number | null) ?? null,
-      pvp: hasPvp
-        ? sanitizeOwnedProgressData(data.pvp)
-        : currentGameMode === GAME_MODES.SEASONAL
-          ? structuredClone(defaultProgressData)
-          : migratedLegacy,
-      pve: hasPve ? sanitizeOwnedProgressData(data.pve) : structuredClone(defaultProgressData),
-      ...reconcileSeasonalProgressSeason(
-        hasSeasonal
-          ? sanitizeOwnedProgressData(data.seasonal)
-          : currentGameMode === GAME_MODES.SEASONAL
-            ? migratedLegacy
-            : structuredClone(defaultProgressData),
-        data.seasonalSeasonNumber
-      ),
-    };
-  }
-  // Create new structure with migrated data from legacy format
-  const data = (legacyData as Record<string, unknown>) || {};
+type StoredState = Record<string, unknown>;
+/** Account fields every migrated shape carries over as stored. */
+const migratedAccountFields = (data: StoredState) => ({
+  gameEdition: (data.gameEdition as number) || defaultState.gameEdition,
+  tarkovUid: (data.tarkovUid as number | null) ?? null,
+});
+/** Already in the mode-aware format: keep the stored mode and sanitize every mode. */
+const normalizeModeStructure = (data: StoredState): UserState => ({
+  currentGameMode: (data.currentGameMode as GameMode) || GAME_MODES.PVP,
+  ...migratedAccountFields(data),
+  pvp: sanitizeOwnedProgressData(data.pvp),
+  pve: sanitizeOwnedProgressData(data.pve),
+  ...reconcileSeasonalProgressSeason(
+    sanitizeOwnedProgressData(data.seasonal),
+    data.seasonalSeasonNumber
+  ),
+});
+/** A missing mode starts empty unless it receives the legacy top-level progress. */
+const migratePartialMode = (
+  data: StoredState,
+  mode: GameMode,
+  legacyMode: GameMode
+): UserProgressData => {
+  if (mode in data) return sanitizeOwnedProgressData(data[mode]);
+  return mode === legacyMode ? sanitizeOwnedProgressData(data) : createDefaultOwnedProgressData();
+};
+/**
+ * Partial migration: a stored mode but no PvP or PvE bucket. Legacy top-level progress belongs to
+ * Seasonal when that mode is selected and to PvP otherwise.
+ */
+const migratePartialModeStructure = (data: StoredState): UserState => {
+  const currentGameMode = Object.values(GAME_MODES).includes(data.currentGameMode as GameMode)
+    ? (data.currentGameMode as GameMode)
+    : GAME_MODES.PVP;
+  const legacyMode = currentGameMode === GAME_MODES.SEASONAL ? GAME_MODES.SEASONAL : GAME_MODES.PVP;
+  const modeProgress = (mode: GameMode) => migratePartialMode(data, mode, legacyMode);
+  return {
+    currentGameMode,
+    ...migratedAccountFields(data),
+    pvp: modeProgress(GAME_MODES.PVP),
+    pve: modeProgress(GAME_MODES.PVE),
+    ...reconcileSeasonalProgressSeason(
+      modeProgress(GAME_MODES.SEASONAL),
+      data.seasonalSeasonNumber
+    ),
+  };
+};
+/** Pre-mode format: the whole record is PvP progress. */
+const migrateLegacyProgress = (legacyData: unknown): UserState => {
+  const data = (legacyData as StoredState) || {};
   return {
     currentGameMode: GAME_MODES.PVP, // Default to PvP for existing users
-    gameEdition: (data.gameEdition as number) || defaultState.gameEdition,
-    tarkovUid: (data.tarkovUid as number | null) ?? null,
+    ...migratedAccountFields(data),
     pvp: sanitizeOwnedProgressData(data),
-    pve: structuredClone(defaultProgressData),
-    seasonal: structuredClone(defaultProgressData),
+    pve: createDefaultOwnedProgressData(),
+    seasonal: createDefaultOwnedProgressData(),
     seasonalSeasonNumber: ACTIVE_SEASON_NUMBER,
   };
+};
+const hasStoredGameMode = (value: unknown): value is StoredState =>
+  Boolean(value) && typeof value === 'object' && 'currentGameMode' in (value as object);
+// Migration function to convert legacy data structure to new gamemode-aware structure
+export function migrateToGameModeStructure(legacyData: unknown): UserState {
+  if (!hasStoredGameMode(legacyData)) return migrateLegacyProgress(legacyData);
+  return 'pvp' in legacyData && 'pve' in legacyData
+    ? normalizeModeStructure(legacyData)
+    : migratePartialModeStructure(legacyData);
 }
 // Helper to get current gamemode data
 const getCurrentData = (state: UserState): UserProgressData => {
@@ -178,6 +165,7 @@ const getCurrentData = (state: UserState): UserProgressData => {
       traders: {},
       skills: {},
       prestigeLevel: 0,
+      prestigeStartedAt: 0,
       progressEpoch: 0,
       skillOffsets: {},
       storyChapters: {},
@@ -210,6 +198,8 @@ export const getters = {
     isTaskCompletionComplete(getCurrentData(state)?.taskCompletions?.[taskId] as RawTaskCompletion),
   isTaskFailed: (state: UserState) => (taskId: string) =>
     isTaskCompletionFailed(getCurrentData(state)?.taskCompletions?.[taskId] as RawTaskCompletion),
+  isTaskActive: (state: UserState) => (taskId: string) =>
+    isTaskCompletionActive(getCurrentData(state)?.taskCompletions?.[taskId] as RawTaskCompletion),
   isTaskObjectiveComplete: (state: UserState) => (objectiveId: string) =>
     getCurrentData(state)?.taskObjectives?.[objectiveId]?.complete ?? false,
   isHideoutPartComplete: (state: UserState) => (objectiveId: string) =>
@@ -241,10 +231,11 @@ export const getters = {
     getCurrentData(state)?.storyChapters?.[chapterId]?.objectives?.[objectiveId]?.complete ?? false,
 } as const satisfies _GettersTree<UserState>;
 // Helper functions for common operations
-const createCompletion = (complete: boolean, failed = false, manual?: boolean) => {
+const createCompletion = (complete: boolean, failed = false, active = false, manual?: boolean) => {
   const completion: TaskCompletion = {
     complete,
     failed,
+    active,
     timestamp: Date.now(),
   };
   if (typeof manual === 'boolean') {
@@ -288,23 +279,48 @@ const setAvailabilityConfirmation = (state: UserState, taskId: string, requireme
   // `statusTs - 1` so the confirmation may share the status millisecond (it still counts).
   confirmations[taskId] = { requirements, timestamp: nextClock(statusTs - 1, previousTs) };
 };
-/**
- * A status change must retire the task's current confirmation even when that confirmation carries a
- * clock from a device that runs ahead, so the status timestamp is advanced past it.
- */
+/** Preserve valid EFT evidence when only the explicit acceptance flag changes. */
+const getImportedAcceptance = (data: UserProgressData, taskId: string) => {
+  const signature = importedAcceptanceSignature(taskId);
+  if (!signature) return;
+  if (
+    hasImportedAcceptance(taskId, {
+      completions: data.taskCompletions,
+      confirmations: data.taskAvailability,
+    })
+  )
+    return signature;
+};
+const carryManualAcceptance = (state: UserState, taskId: string, previous: RawTaskCompletion) => {
+  if (taskId !== TASK_ID_REGISTRY.CUT_DOWN_TO_THE_ROOT) return;
+  const data = getCurrentData(state);
+  const dependent = TASK_ID_REGISTRY.PRESERVE_A_VALUABLE_PIECE;
+  const requirements = rebaseManualAcceptance(
+    data.taskAvailability?.[dependent],
+    data.taskCompletions[dependent],
+    taskId,
+    previous,
+    data.taskCompletions[taskId]
+  );
+  if (requirements) setAvailabilityConfirmation(state, dependent, requirements);
+};
+/** Status changes must follow the earlier task/Undo clock and retire live confirmations. */
 const setTaskStatus = (state: UserState, taskId: string, completion: TaskCompletion) => {
-  checkpointLegacyTraderStanding(getCurrentData(state));
-  const confirmationTs = getCurrentData(state).taskAvailability?.[taskId]?.timestamp;
-  let timestamp =
-    confirmationTs === undefined
-      ? completion.timestamp
-      : Math.max(completion.timestamp ?? 0, nextClock(confirmationTs));
-  // A reset on the same millisecond or a slower device must still change Jaeger's revision.
-  if (taskId === TASK_ID_REGISTRY.CUT_DOWN_TO_THE_ROOT) {
-    const previous = taskStatusTimestamp(getCurrentData(state).taskCompletions?.[taskId]);
-    timestamp = Math.max(timestamp ?? 0, previous, nextClock(previous));
-  }
-  updateObjective(state, 'taskCompletions', taskId, { ...completion, timestamp });
+  const data = getCurrentData(state);
+  checkpointLegacyTraderStanding(data);
+  const previousTimestamp = taskStatusTimestamp(data.taskCompletions[taskId]);
+  const confirmationTimestamp = data.taskAvailability?.[taskId]?.timestamp ?? 0;
+  const timestamp = Math.max(
+    completion.timestamp ?? 0,
+    nextClock(previousTimestamp, confirmationTimestamp)
+  );
+  // A corrupt Jaeger clock must continue to invalidate in-game confirmations.
+  const statusTimestamp =
+    taskId === TASK_ID_REGISTRY.CUT_DOWN_TO_THE_ROOT
+      ? Math.max(previousTimestamp, timestamp)
+      : timestamp;
+  updateObjective(state, 'taskCompletions', taskId, { ...completion, timestamp: statusTimestamp });
+  return statusTimestamp;
 };
 type QuestRewardTracking = NonNullable<
   UserProgressData['traders'][string]['reputationCheckpoint']
@@ -368,7 +384,8 @@ const setTraderLoyalty = (
   state: UserState,
   traderId: string,
   level: number,
-  automaticLoyalty: boolean
+  automaticLoyalty: boolean,
+  resumeOnEligibility = false
 ) => {
   const existing = getCurrentData(state).traders[traderId];
   updateObjective(state, 'traders', traderId, {
@@ -380,11 +397,18 @@ const setTraderLoyalty = (
         }),
     level,
     automaticLoyalty,
+    resumeOnEligibility: resumeOnEligibility || undefined,
     loyaltyUpdatedAt: nextClock(existing?.loyaltyUpdatedAt ?? 0),
   });
 };
 // Simplified actions
 export const actions = {
+  setAchievement(this: UserState, id: string, complete: boolean) {
+    recordAchievement(this[this.currentGameMode], id, complete);
+  },
+  mergeImportedAchievements(this: UserState, mode: GameMode, ids: readonly string[]) {
+    for (const id of ids) recordAchievement(this[mode], id, true);
+  },
   switchGameMode(this: UserState, mode: GameMode) {
     this.currentGameMode = mode;
   },
@@ -417,7 +441,10 @@ export const actions = {
   },
   setPrestigeLevel(this: UserState, level: number) {
     const currentData = getCurrentData(this);
-    currentData.prestigeLevel = Math.max(0, Math.min(6, level)); // Clamp 0-6
+    const nextLevel = Math.max(0, Math.min(6, level)); // Clamp 0-6
+    // A start time describes one run; a level change without an archive invalidates it.
+    if (currentData.prestigeLevel !== nextLevel) currentData.prestigeStartedAt = 0;
+    currentData.prestigeLevel = nextLevel;
   },
   setSkillOffset(this: UserState, skillName: string, offset: number) {
     const currentData = getCurrentData(this);
@@ -466,7 +493,16 @@ export const actions = {
     setAvailabilityConfirmation(this, taskId, requirements);
   },
   setTaskComplete(this: UserState, taskId: string) {
-    setTaskStatus(this, taskId, createCompletion(true, false, false));
+    setTaskStatus(this, taskId, createCompletion(true, false, false, false));
+  },
+  setTaskActive(this: UserState, taskId: string) {
+    const data = getCurrentData(this);
+    const previous = data.taskCompletions[taskId];
+    const importedAcceptance = getImportedAcceptance(data, taskId);
+    const timestamp = setTaskStatus(this, taskId, createCompletion(false, false, true, false));
+    if (importedAcceptance) setAvailabilityConfirmation(this, taskId, importedAcceptance);
+    carryManualAcceptance(this, taskId, previous);
+    return timestamp;
   },
   recordEftQuestCompletionTime(this: UserState, taskId: string, completedAt: number) {
     const completion = getCurrentData(this).taskCompletions[taskId];
@@ -475,10 +511,31 @@ export const actions = {
     updateObjective(this, 'taskCompletions', taskId, { eftCompletedAt });
   },
   setTaskFailed(this: UserState, taskId: string, failOptions?: { manual?: boolean }) {
-    setTaskStatus(this, taskId, createCompletion(true, true, failOptions?.manual));
+    setTaskStatus(this, taskId, createCompletion(true, true, false, failOptions?.manual));
   },
-  setTaskUncompleted(this: UserState, taskId: string) {
-    setTaskStatus(this, taskId, createCompletion(false, false, false));
+  setTaskAcceptanceUnknown(this: UserState, taskId: string) {
+    const data = getCurrentData(this);
+    const importedAcceptance = getImportedAcceptance(data, taskId);
+    const previous = data.taskCompletions[taskId];
+    const previousTimestamp = previous?.timestamp ?? 0;
+    const timestamp = nextClock(previousTimestamp, data.taskAvailability?.[taskId]?.timestamp ?? 0);
+    // A newer unknown write must beat the server's equal-time acceptance carry.
+    if (timestamp <= previousTimestamp) throw new Error('Task acceptance clock cannot advance');
+    const restored = { ...previous, ...createCompletion(false, false, false, false), timestamp };
+    delete restored.active;
+    // Replace atomically so sync observers never see an intermediate active: false.
+    data.taskCompletions[taskId] = restored;
+    if (importedAcceptance) setAvailabilityConfirmation(this, taskId, importedAcceptance);
+    carryManualAcceptance(this, taskId, previous);
+  },
+  setTaskUncompleted(
+    this: UserState,
+    taskId: string,
+    { restoreAcceptance = false }: { restoreAcceptance?: boolean } = {}
+  ) {
+    const previous = restoreAcceptance ? getCurrentData(this).taskCompletions[taskId] : undefined;
+    setTaskStatus(this, taskId, createCompletion(false, false, false, false));
+    if (restoreAcceptance) carryManualAcceptance(this, taskId, previous);
   },
   setTaskObjectiveComplete(this: UserState, objectiveId: string) {
     updateObjective(this, 'taskObjectives', objectiveId, {
@@ -531,8 +588,8 @@ export const actions = {
       actions.setHideoutModuleComplete.call(this, hideoutId);
     }
   },
-  setTraderLevel(this: UserState, traderId: string, level: number) {
-    setTraderLoyalty(this, traderId, Math.max(1, level), false);
+  setTraderLevel(this: UserState, traderId: string, level: number, resumeOnEligibility = false) {
+    setTraderLoyalty(this, traderId, Math.max(1, level), false, resumeOnEligibility);
   },
   setTraderLoyaltyAuto(this: UserState, traderId: string) {
     setTraderLoyalty(this, traderId, getCurrentData(this).traders[traderId]?.level ?? 1, true);
@@ -609,16 +666,18 @@ export const actions = {
     }
   },
   /**
-   * Append manual activity entries to the selected mode's synced history.
+   * Append manual activity entries to the specified mode's synced history.
+   * Omitting the mode uses the currently selected mode.
    *
    * The history is stored inside the mode's progress blob so it shares the
    * lifecycle, sanitization, merge, and reset rules of every other progress
    * field. Entries are deduplicated by id, sorted newest first, and capped by
    * the shared sanitizer limit.
    */
-  addManualActivityEntries(this: UserState, entries: ManualActivityEntry[]) {
+  addManualActivityEntries(this: UserState, entries: ManualActivityEntry[], mode?: GameMode) {
     if (!Array.isArray(entries) || entries.length === 0) return;
-    const currentData = getCurrentData(this);
+    const currentData = mode === undefined ? getCurrentData(this) : this[mode];
+    if (!currentData) return;
     currentData.manualActivityHistory = sanitizeManualActivityHistory([
       ...entries,
       ...sanitizeManualActivityHistory(currentData.manualActivityHistory),

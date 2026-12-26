@@ -26,6 +26,31 @@ jobs:
         uses: actions/labeler@bf12e9b00b37c5c0ca2b87b79b2daf7891dbda13 # v7.0.0
         with:
           repo-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Assign DysektAI on opened PRs
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const { action, pull_request: pr } = context.payload;
+            const { owner, repo } = context.repo;
+            const repository = `${owner}/${repo}`;
+            const eligible = [
+              action === 'opened',
+              repository === 'tarkovtracker-org/TarkovTracker',
+              pr?.head?.repo?.full_name === repository,
+              pr?.user?.login === 'DysektAI',
+              pr?.assignees?.length === 0,
+            ].every(Boolean);
+            if (!eligible) return;
+
+            const number = context.issue.number;
+            const { data: current } = await github.rest.pulls.get({ owner, repo, pull_number: number });
+            if (current.assignees?.length !== 0) return;
+            await github.rest.issues.addAssignees({
+              owner,
+              repo,
+              issue_number: number,
+              assignees: [pr.user.login],
+            });
       - name: Calculate and apply size label
         if: github.event.pull_request.head.repo.full_name == github.repository
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
@@ -90,18 +115,26 @@ jobs:
         with:
           script: |
             const labels = context.payload.pull_request.labels.map(({ name }) => name);
-            const labelMatch = labels.includes('performance') || labels.includes('ui');
             const files = await github.paginate(github.rest.pulls.listFiles, {
               owner: context.repo.owner,
               repo: context.repo.repo,
               pull_number: context.issue.number,
               per_page: 100,
             });
-            const pathMatch = files.some(({ filename }) =>
+            // Keep the test exclusions aligned with the ui rules in .github/labeler.yml.
+            const uiRoot = /^app\/(?:components|features)\//;
+            const testFile = /\/__tests__\/|\.(?:test|spec)\.(?:[cm]?[jt]s|[jt]sx)$/;
+            const paths = files.flatMap(({ filename, previous_filename }) =>
+              previous_filename ? [filename, previous_filename] : [filename]
+            );
+            const testOnly = files.length > 0 && files.length < 3000 &&
+              paths.every((filename) => testFile.test(filename));
+            // A previously auto-applied UI label can remain after the diff becomes test-only.
+            const labelMatch = labels.includes('performance') || (labels.includes('ui') && !testOnly);
+            const pathMatch = paths.some((filename) =>
               filename === '.github/lighthouserc.json' ||
               filename === '.github/workflows/pr-checks.yml' ||
-              filename.startsWith('app/components/') ||
-              filename.startsWith('app/features/')
+              (uiRoot.test(filename) && !testFile.test(filename))
             );
             const runLighthouse = labelMatch || pathMatch;
             core.setOutput('run_lighthouse', runLighthouse ? 'true' : 'false');

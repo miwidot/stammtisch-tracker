@@ -3,10 +3,98 @@ import { usePreferencesStore } from '@/stores/usePreferences';
 import { useProgressStore } from '@/stores/useProgress';
 import { useTarkovStore } from '@/stores/useTarkov';
 import { isAllUsersView } from '@/types/taskFilter';
+import { matchesAllUsersView, type TeamTaskStatus } from '@/utils/allUsersTaskStatus';
 import { perfEnd, perfStart } from '@/utils/perf';
+import {
+  countsHiddenTasksInView,
+  excludesInvalidTasksInView,
+  matchesTaskFaction,
+  matchesUserTraderView,
+} from '@/utils/traderTaskCounts';
 import type { Task } from '@/types/tarkov';
 import type { TaskSecondaryView } from '@/types/taskFilter';
-const HIDDEN_TASK_COUNTED_VIEWS: ReadonlySet<TaskSecondaryView> = new Set(['completed', 'failed']);
+type TaskCountStatus = 'available' | 'locked' | 'completed' | 'failed';
+type TaskStatusCounts = Record<'all' | TaskCountStatus, number>;
+type TaskCountResult = { statuses: readonly TaskCountStatus[] };
+type TaskLifecycleStatus = 'completed' | 'failed' | 'incomplete';
+type TaskCountFilterContext = {
+  showKappa: boolean;
+  showLightkeeper: boolean;
+  showNonSpecial: boolean;
+  hasTypeSelection: boolean;
+  onlyTasksWithRequiredKeys: boolean;
+  userPrestigeLevel: number;
+  prestigeTaskMap: Map<string, number>;
+  excludedTaskIds: Set<string>;
+};
+type TraderCountContext = {
+  userView: string;
+  secondaryView: TaskSecondaryView;
+  hiddenTaskIds: Set<string>;
+  taskFilterContext: TaskCountFilterContext;
+  isAllUsers: boolean;
+  visibleTeamIds: string[];
+};
+const TASK_STATUS_TO_COUNT_STATUS: Record<
+  Exclude<TaskLifecycleStatus, 'incomplete'>,
+  TaskCountStatus
+> = {
+  completed: 'completed',
+  failed: 'failed',
+};
+const taskHasRequiredKeys = (task: Task): boolean => (task.requiredKeys?.length ?? 0) > 0;
+const isKappaTaskVisible = (task: Task, context: TaskCountFilterContext): boolean =>
+  task.kappaRequired === true && context.showKappa;
+const isLightkeeperTaskVisible = (task: Task, context: TaskCountFilterContext): boolean =>
+  task.lightkeeperRequired === true && context.showLightkeeper;
+const isNonSpecialTaskVisible = (task: Task, context: TaskCountFilterContext): boolean => {
+  if (task.kappaRequired === true) return false;
+  if (task.lightkeeperRequired === true) return false;
+  return context.showNonSpecial;
+};
+const isTaskTypeVisible = (task: Task, context: TaskCountFilterContext): boolean => {
+  if (!context.hasTypeSelection) return true;
+  if (isKappaTaskVisible(task, context)) return true;
+  if (isLightkeeperTaskVisible(task, context)) return true;
+  return isNonSpecialTaskVisible(task, context);
+};
+const isTaskAtUserPrestigeLevel = (task: Task, context: TaskCountFilterContext): boolean => {
+  const taskPrestigeLevel = context.prestigeTaskMap.get(task.id);
+  if (taskPrestigeLevel === undefined) return true;
+  return taskPrestigeLevel === context.userPrestigeLevel;
+};
+const passesRequiredKeysFilter = (task: Task, context: TaskCountFilterContext): boolean => {
+  if (!context.onlyTasksWithRequiredKeys) return true;
+  return taskHasRequiredKeys(task);
+};
+const isTaskIncluded = (task: Task, context: TaskCountFilterContext): boolean => {
+  if (context.excludedTaskIds.has(task.id)) return false;
+  if (!isTaskAtUserPrestigeLevel(task, context)) return false;
+  if (!isTaskTypeVisible(task, context)) return false;
+  return passesRequiredKeysFilter(task, context);
+};
+const resolveUnstartedTaskStatus = (
+  isUnlocked: boolean,
+  isInvalid: boolean
+): TaskCountStatus | null => {
+  if (isInvalid) return null;
+  if (isUnlocked) return 'available';
+  return 'locked';
+};
+const ALL_USERS_COUNT_STATUSES: readonly TaskCountStatus[] = [
+  'available',
+  'locked',
+  'completed',
+  'failed',
+];
+const resolveUserTaskStatus = (
+  status: TaskLifecycleStatus,
+  isUnlocked: boolean,
+  isInvalid: boolean
+): TaskCountStatus | null => {
+  if (status !== 'incomplete') return TASK_STATUS_TO_COUNT_STATUS[status];
+  return resolveUnstartedTaskStatus(isUnlocked, isInvalid);
+};
 export function useTaskCounts() {
   const progressStore = useProgressStore();
   const metadataStore = useMetadataStore();
@@ -21,106 +109,173 @@ export function useTaskCounts() {
   };
   const shouldApplyRequiredKeysFilter = (): boolean =>
     preferencesStore.getOnlyTasksWithRequiredKeys && metadataStore.tasksObjectivesHydrated;
-  const taskHasRequiredKeys = (task: Task): boolean => (task.requiredKeys?.length ?? 0) > 0;
-  const calculateStatusCounts = (
-    userView: string
-  ): { all: number; available: number; locked: number; completed: number; failed: number } => {
-    const perfTimer = perfStart('[Tasks] calculateStatusCounts', {
-      tasks: metadataStore.tasks.length,
-      userView,
-    });
-    const counts = { all: 0, available: 0, locked: 0, completed: 0, failed: 0 };
-    const taskList = metadataStore.tasks;
+  const getTaskFilterContext = (): TaskCountFilterContext => {
     const showKappa = !preferencesStore.getHideNonKappaTasks;
     const showLightkeeper = preferencesStore.getShowLightkeeperTasks;
     const showNonSpecial = preferencesStore.getShowNonSpecialTasks;
-    const hasTypeSelection = showKappa || showLightkeeper || showNonSpecial;
-    const onlyTasksWithRequiredKeys = shouldApplyRequiredKeysFilter();
-    const userPrestigeLevel = tarkovStore.getPrestigeLevel();
-    const prestigeTaskMap = metadataStore.prestigeTaskMap || new Map<string, number>();
-    const userEdition = tarkovStore.getGameEdition();
-    const excludedTaskIds = metadataStore.getExcludedTaskIdsForEdition(userEdition);
-    const isAllUsers = isAllUsersView(userView);
-    const visibleTeamIds = isAllUsers ? Object.keys(progressStore.visibleTeamStores || {}) : [];
-    const hiddenTaskIds = new Set(preferencesStore.getHiddenTaskIds);
-    for (const task of taskList) {
-      if (excludedTaskIds.has(task.id)) continue;
-      if (prestigeTaskMap.has(task.id)) {
-        const taskPrestigeLevel = prestigeTaskMap.get(task.id);
-        if (taskPrestigeLevel !== userPrestigeLevel) continue;
-      }
-      const isKappaRequired = task.kappaRequired === true;
-      const isLightkeeperRequired = task.lightkeeperRequired === true;
-      const isNonSpecial = !isKappaRequired && !isLightkeeperRequired;
-      if (hasTypeSelection) {
-        const matchesTaskType =
-          (isKappaRequired && showKappa) ||
-          (isLightkeeperRequired && showLightkeeper) ||
-          (isNonSpecial && showNonSpecial);
-        if (!matchesTaskType) continue;
-      }
-      if (onlyTasksWithRequiredKeys && !taskHasRequiredKeys(task)) {
-        continue;
-      }
-      if (isAllUsers) {
-        const relevantTeamIds = visibleTeamIds.filter((teamId) => {
-          const teamFaction = progressStore.playerFaction[teamId];
-          const taskFaction = task.factionName;
-          return taskFaction === 'Any' || taskFaction === teamFaction;
-        });
-        if (relevantTeamIds.length === 0) continue;
-        const isHidden = hiddenTaskIds.has(task.id);
-        if (!isHidden) counts.all++;
-        const isFailedForAny = relevantTeamIds.some(
-          (teamId) => progressStore.tasksFailed?.[task.id]?.[teamId] === true
-        );
-        const isAvailableForAny = relevantTeamIds.some((teamId) => {
-          const isUnlocked = progressStore.unlockedTasks?.[task.id]?.[teamId] === true;
-          const isCompleted = progressStore.tasksCompletions?.[task.id]?.[teamId] === true;
-          const isFailed = progressStore.tasksFailed?.[task.id]?.[teamId] === true;
-          return isUnlocked && !isCompleted && !isFailed;
-        });
-        const isCompletedByAll = relevantTeamIds.every((teamId) => {
-          return (
-            progressStore.tasksCompletions?.[task.id]?.[teamId] === true &&
-            progressStore.tasksFailed?.[task.id]?.[teamId] !== true
-          );
-        });
-        if (isFailedForAny) {
-          counts.failed++;
-        } else if (isCompletedByAll) {
-          counts.completed++;
-        } else if (isHidden) {
-          continue;
-        } else if (isAvailableForAny && !isTaskInvalid(task.id, 'all', visibleTeamIds)) {
-          counts.available++;
-        } else if (!isTaskInvalid(task.id, 'all', visibleTeamIds)) {
-          counts.locked++;
-        }
-      } else {
-        const taskFaction = task.factionName;
-        const userFaction = progressStore.playerFaction[userView];
-        if (taskFaction !== 'Any' && taskFaction !== userFaction) continue;
-        const isHidden = hiddenTaskIds.has(task.id);
-        if (!isHidden) counts.all++;
-        const isUnlocked = progressStore.unlockedTasks?.[task.id]?.[userView] === true;
-        const isCompleted = progressStore.tasksCompletions?.[task.id]?.[userView] === true;
-        const isFailed = progressStore.tasksFailed?.[task.id]?.[userView] === true;
-        if (isFailed) {
-          counts.failed++;
-        } else if (isCompleted) {
-          counts.completed++;
-        } else if (isHidden) {
-          continue;
-        } else if (isUnlocked && !isTaskInvalid(task.id, userView)) {
-          counts.available++;
-        } else if (!isTaskInvalid(task.id, userView)) {
-          counts.locked++;
-        }
-      }
+    return {
+      showKappa,
+      showLightkeeper,
+      showNonSpecial,
+      hasTypeSelection: showKappa || showLightkeeper || showNonSpecial,
+      onlyTasksWithRequiredKeys: shouldApplyRequiredKeysFilter(),
+      userPrestigeLevel: tarkovStore.getPrestigeLevel(),
+      prestigeTaskMap: metadataStore.prestigeTaskMap || new Map<string, number>(),
+      excludedTaskIds: metadataStore.getExcludedTaskIdsForEdition(tarkovStore.getGameEdition()),
+    };
+  };
+  const getVisibleTeamIds = (isAllUsers: boolean): string[] =>
+    isAllUsers ? Object.keys(progressStore.visibleTeamStores || {}) : [];
+  const getTeamTaskStatus = (taskId: string, teamId: string): TeamTaskStatus => {
+    const status = progressStore.getTaskStatus(teamId, taskId);
+    return {
+      teamId,
+      isUnlocked: progressStore.unlockedTasks?.[taskId]?.[teamId] === true,
+      isCompleted: status === 'completed',
+      isFailed: status === 'failed',
+    };
+  };
+  const matchesViewFaction = (task: Task, teamId: string): boolean =>
+    matchesTaskFaction(task.factionName, progressStore.playerFaction[teamId]);
+  const getAllUsersTaskCount = (task: Task, visibleTeamIds: string[]): TaskCountResult | null => {
+    const relevantTeamIds = visibleTeamIds.filter((teamId) => matchesViewFaction(task, teamId));
+    if (relevantTeamIds.length === 0) return null;
+    const statuses = relevantTeamIds.map((teamId) => getTeamTaskStatus(task.id, teamId));
+    const isInvalid = isTaskInvalid(task.id, 'all', relevantTeamIds);
+    return {
+      statuses: ALL_USERS_COUNT_STATUSES.filter((status) =>
+        matchesAllUsersView(status, statuses, isInvalid)
+      ),
+    };
+  };
+  const getUserTaskCount = (task: Task, userView: string): TaskCountResult | null => {
+    if (!matchesViewFaction(task, userView)) return null;
+    const resolved = resolveUserTaskStatus(
+      progressStore.getTaskStatus(userView, task.id),
+      progressStore.unlockedTasks?.[task.id]?.[userView] === true,
+      isTaskInvalid(task.id, userView)
+    );
+    return { statuses: resolved ? [resolved] : [] };
+  };
+  const getTaskCountResult = (
+    task: Task,
+    userView: string,
+    isAllUsers: boolean,
+    visibleTeamIds: string[]
+  ): TaskCountResult | null =>
+    isAllUsers ? getAllUsersTaskCount(task, visibleTeamIds) : getUserTaskCount(task, userView);
+  const addTaskStatusCount = (
+    counts: TaskStatusCounts,
+    result: TaskCountResult,
+    isHidden: boolean
+  ): void => {
+    if (!isHidden) counts.all++;
+    for (const status of result.statuses) {
+      if (!isHidden || countsHiddenTasksInView(status)) counts[status]++;
     }
+  };
+  const countTaskStatuses = (
+    tasks: Task[],
+    userView: string,
+    taskFilterContext: TaskCountFilterContext,
+    isAllUsers: boolean,
+    visibleTeamIds: string[]
+  ): TaskStatusCounts => {
+    const counts = { all: 0, available: 0, locked: 0, completed: 0, failed: 0 };
+    const hiddenTaskIds = new Set(preferencesStore.getHiddenTaskIds);
+    for (const task of tasks) {
+      if (!isTaskIncluded(task, taskFilterContext)) continue;
+      const result = getTaskCountResult(task, userView, isAllUsers, visibleTeamIds);
+      if (!result) continue;
+      addTaskStatusCount(counts, result, hiddenTaskIds.has(task.id));
+    }
+    return counts;
+  };
+  const calculateStatusCounts = (
+    userView: string,
+    traderIds?: readonly string[]
+  ): TaskStatusCounts => {
+    const traderIdSet = new Set(traderIds);
+    const tasks = traderIdSet.size
+      ? metadataStore.tasks.filter((task) => traderIdSet.has(task.trader?.id ?? ''))
+      : metadataStore.tasks;
+    const perfTimer = perfStart('[Tasks] calculateStatusCounts', {
+      tasks: tasks.length,
+      userView,
+    });
+    const taskFilterContext = getTaskFilterContext();
+    const isAllUsers = isAllUsersView(userView);
+    const visibleTeamIds = getVisibleTeamIds(isAllUsers);
+    const counts = countTaskStatuses(
+      tasks,
+      userView,
+      taskFilterContext,
+      isAllUsers,
+      visibleTeamIds
+    );
     perfEnd(perfTimer, { total: counts.all });
     return counts;
+  };
+  const createTraderCountContext = (
+    userView: string,
+    secondaryView: TaskSecondaryView
+  ): TraderCountContext => {
+    const hiddenTaskIds = new Set(preferencesStore.getHiddenTaskIds);
+    const taskFilterContext = getTaskFilterContext();
+    const isAllUsers = isAllUsersView(userView);
+    return {
+      userView,
+      secondaryView,
+      hiddenTaskIds,
+      taskFilterContext,
+      isAllUsers,
+      visibleTeamIds: getVisibleTeamIds(isAllUsers),
+    };
+  };
+  const shouldCountAllUsersTraderTask = (task: Task, context: TraderCountContext): boolean => {
+    const relevantTeamIds = context.visibleTeamIds.filter((teamId) =>
+      matchesViewFaction(task, teamId)
+    );
+    if (relevantTeamIds.length === 0) return false;
+    const taskStatuses = relevantTeamIds.map((teamId) => getTeamTaskStatus(task.id, teamId));
+    if (context.secondaryView === 'all') return true;
+    return matchesAllUsersView(
+      context.secondaryView,
+      taskStatuses,
+      isTaskInvalid(task.id, 'all', relevantTeamIds)
+    );
+  };
+  const shouldCountUserTraderTask = (task: Task, context: TraderCountContext): boolean => {
+    const { userView, secondaryView } = context;
+    if (!matchesViewFaction(task, userView)) return false;
+    const state = getTeamTaskStatus(task.id, userView);
+    if (excludesInvalidTasksInView(secondaryView) && isTaskInvalid(task.id, userView)) {
+      return false;
+    }
+    return matchesUserTraderView(secondaryView, state);
+  };
+  const isCountedForTrader = (task: Task, context: TraderCountContext): boolean => {
+    if (context.hiddenTaskIds.has(task.id) && !countsHiddenTasksInView(context.secondaryView)) {
+      return false;
+    }
+    return context.isAllUsers
+      ? shouldCountAllUsersTraderTask(task, context)
+      : shouldCountUserTraderTask(task, context);
+  };
+  const getIncludedTraderId = (task: Task, context: TraderCountContext): string | undefined => {
+    if (!isTaskIncluded(task, context.taskFilterContext)) return undefined;
+    return task.trader?.id;
+  };
+  // Every trader with an included task gets a badge entry, even when nothing counts toward it.
+  const countTraderTask = (
+    counts: Record<string, number>,
+    task: Task,
+    context: TraderCountContext
+  ): void => {
+    const traderId = getIncludedTraderId(task, context);
+    if (!traderId) return;
+    if (!counts[traderId]) counts[traderId] = 0;
+    if (isCountedForTrader(task, context)) counts[traderId]++;
   };
   const calculateTraderCounts = (
     userView: string,
@@ -132,114 +287,8 @@ export function useTaskCounts() {
       secondaryView,
     });
     const counts: Record<string, number> = {};
-    const taskList = metadataStore.tasks;
-    const showKappa = !preferencesStore.getHideNonKappaTasks;
-    const showLightkeeper = preferencesStore.getShowLightkeeperTasks;
-    const showNonSpecial = preferencesStore.getShowNonSpecialTasks;
-    const hasTypeSelection = showKappa || showLightkeeper || showNonSpecial;
-    const onlyTasksWithRequiredKeys = shouldApplyRequiredKeysFilter();
-    const userPrestigeLevel = tarkovStore.getPrestigeLevel();
-    const prestigeTaskMap = metadataStore.prestigeTaskMap || new Map<string, number>();
-    const userEdition = tarkovStore.getGameEdition();
-    const excludedTaskIds = metadataStore.getExcludedTaskIdsForEdition(userEdition);
-    const isAllUsers = isAllUsersView(userView);
-    const visibleTeamIds = isAllUsers ? Object.keys(progressStore.visibleTeamStores || {}) : [];
-    const hiddenTaskIds = new Set(preferencesStore.getHiddenTaskIds);
-    const isAvailableStatus = (status: {
-      isUnlocked: boolean;
-      isCompleted: boolean;
-      isFailed: boolean;
-    }) => status.isUnlocked && !status.isCompleted && !status.isFailed;
-    for (const task of taskList) {
-      if (excludedTaskIds.has(task.id)) continue;
-      if (prestigeTaskMap.has(task.id)) {
-        const taskPrestigeLevel = prestigeTaskMap.get(task.id);
-        if (taskPrestigeLevel !== userPrestigeLevel) continue;
-      }
-      const isKappaRequired = task.kappaRequired === true;
-      const isLightkeeperRequired = task.lightkeeperRequired === true;
-      const isNonSpecial = !isKappaRequired && !isLightkeeperRequired;
-      if (hasTypeSelection) {
-        const matchesTaskType =
-          (isKappaRequired && showKappa) ||
-          (isLightkeeperRequired && showLightkeeper) ||
-          (isNonSpecial && showNonSpecial);
-        if (!matchesTaskType) continue;
-      }
-      if (onlyTasksWithRequiredKeys && !taskHasRequiredKeys(task)) {
-        continue;
-      }
-      const traderId = task.trader?.id;
-      if (!traderId) continue;
-      if (!counts[traderId]) counts[traderId] = 0;
-      if (hiddenTaskIds.has(task.id) && !HIDDEN_TASK_COUNTED_VIEWS.has(secondaryView)) continue;
-      const taskFaction = task.factionName;
-      if (isAllUsers) {
-        const relevantTeamIds = visibleTeamIds.filter((teamId) => {
-          const teamFaction = progressStore.playerFaction[teamId];
-          return taskFaction === 'Any' || taskFaction === teamFaction;
-        });
-        if (relevantTeamIds.length === 0) continue;
-        const taskStatuses = relevantTeamIds.map((teamId) => ({
-          isUnlocked: progressStore.unlockedTasks?.[task.id]?.[teamId] === true,
-          isCompleted: progressStore.tasksCompletions?.[task.id]?.[teamId] === true,
-          isFailed: progressStore.tasksFailed?.[task.id]?.[teamId] === true,
-        }));
-        let shouldCount = false;
-        switch (secondaryView) {
-          case 'all':
-            shouldCount = true;
-            break;
-          case 'available':
-            if (isTaskInvalid(task.id, 'all', visibleTeamIds)) continue;
-            shouldCount = taskStatuses.some(isAvailableStatus);
-            break;
-          case 'locked':
-            if (isTaskInvalid(task.id, 'all', visibleTeamIds)) continue;
-            shouldCount =
-              !taskStatuses.some(isAvailableStatus) &&
-              !taskStatuses.every(({ isCompleted }) => isCompleted) &&
-              !taskStatuses.some(({ isFailed }) => isFailed);
-            break;
-          case 'completed':
-            shouldCount = taskStatuses.every(
-              ({ isCompleted, isFailed }) => isCompleted && !isFailed
-            );
-            break;
-          case 'failed':
-            shouldCount = taskStatuses.some(({ isFailed }) => isFailed);
-            break;
-        }
-        if (shouldCount) counts[traderId]++;
-      } else {
-        const userFaction = progressStore.playerFaction[userView];
-        if (taskFaction !== 'Any' && taskFaction !== userFaction) continue;
-        const isUnlocked = progressStore.unlockedTasks?.[task.id]?.[userView] === true;
-        const isCompleted = progressStore.tasksCompletions?.[task.id]?.[userView] === true;
-        const isFailed = progressStore.tasksFailed?.[task.id]?.[userView] === true;
-        let shouldCount = false;
-        switch (secondaryView) {
-          case 'all':
-            shouldCount = true;
-            break;
-          case 'available':
-            if (isTaskInvalid(task.id, userView)) continue;
-            shouldCount = isUnlocked && !isCompleted && !isFailed;
-            break;
-          case 'locked':
-            if (isTaskInvalid(task.id, userView)) continue;
-            shouldCount = !isCompleted && !isFailed && !isUnlocked;
-            break;
-          case 'completed':
-            shouldCount = isCompleted && !isFailed;
-            break;
-          case 'failed':
-            shouldCount = isFailed;
-            break;
-        }
-        if (shouldCount) counts[traderId]++;
-      }
-    }
+    const context = createTraderCountContext(userView, secondaryView);
+    for (const task of metadataStore.tasks) countTraderTask(counts, task, context);
     perfEnd(perfTimer, { traders: Object.keys(counts).length });
     return counts;
   };

@@ -19,7 +19,6 @@
         </template>
       </NuxtErrorBoundary>
     </NuxtLayout>
-    <div id="modals"></div>
     <ClientOnly>
       <AppInitialization />
       <TarkovAccessGate />
@@ -29,6 +28,8 @@
 <script setup lang="ts">
   import AppInitialization from '@/components/AppInitialization.client.vue';
   import { useRouteSeo } from '@/composables/useRouteSeo';
+  import { provideAppRaidPosition } from '@/features/maps/composables/useAppRaidPosition';
+  import { listErrorTextCandidates, readErrorText } from '@/utils/errorDiagnostics';
   import { logger } from '@/utils/logger';
   const CHUNK_ERROR_PATTERNS = [
     /ChunkLoadError/i,
@@ -47,6 +48,7 @@
   const AUTO_RETRY_STORAGE_KEY = 'tt:auto-reload-on-asset-error';
   const AUTO_RETRY_COOLDOWN_MS = 120000;
   useRouteSeo();
+  if (import.meta.client) provideAppRaidPosition();
   const route = useRoute();
   const { locale, t } = useI18n();
   useHead(() => ({ htmlAttrs: { lang: locale.value } }));
@@ -72,38 +74,8 @@
     }
     clearError();
   };
-  const readErrorMessage = (error: unknown): string => {
-    if (error instanceof Error) {
-      return error.message.trim();
-    }
-    if (
-      typeof error === 'object' &&
-      error !== null &&
-      'message' in error &&
-      typeof (error as { message?: unknown }).message === 'string' &&
-      (error as { message: string }).message.trim().length > 0
-    ) {
-      return (error as { message: string }).message;
-    }
-    if (typeof error === 'string' && error.trim().length > 0) {
-      return error.trim();
-    }
-    return '';
-  };
-  const getErrorTextCandidates = (error: unknown): string[] => {
-    const rootMessage = readErrorMessage(error);
-    const causeMessage =
-      typeof error === 'object' && error !== null && 'cause' in error
-        ? readErrorMessage((error as { cause?: unknown }).cause)
-        : '';
-    const reasonMessage =
-      typeof error === 'object' && error !== null && 'reason' in error
-        ? readErrorMessage((error as { reason?: unknown }).reason)
-        : '';
-    return [rootMessage, causeMessage, reasonMessage].filter((value) => value.length > 0);
-  };
   const matchesAnyPattern = (error: unknown, patterns: RegExp[]): boolean => {
-    const messages = getErrorTextCandidates(error);
+    const messages = listErrorTextCandidates(error);
     return messages.some((message) => patterns.some((pattern) => pattern.test(message)));
   };
   const isChunkLoadError = (error: unknown): boolean =>
@@ -115,15 +87,12 @@
       return false;
     }
     try {
-      const lastAttemptAtRaw = window.sessionStorage.getItem(AUTO_RETRY_STORAGE_KEY);
-      if (!lastAttemptAtRaw) {
-        return true;
-      }
-      const lastAttemptAt = Number.parseInt(lastAttemptAtRaw, 10);
-      if (Number.isNaN(lastAttemptAt)) {
-        return true;
-      }
-      return Date.now() - lastAttemptAt > AUTO_RETRY_COOLDOWN_MS;
+      // A missing or unreadable attempt parses as NaN and allows the retry.
+      const lastAttemptAt = Number.parseInt(
+        String(window.sessionStorage.getItem(AUTO_RETRY_STORAGE_KEY)),
+        10
+      );
+      return Number.isNaN(lastAttemptAt) || Date.now() - lastAttemptAt > AUTO_RETRY_COOLDOWN_MS;
     } catch {
       return true;
     }
@@ -166,7 +135,7 @@
         'A required network request was blocked. Please retry. If it keeps failing, try VPN or Cloudflare WARP.'
       );
     }
-    const message = readErrorMessage(error);
+    const message = readErrorText(error);
     if (message.length > 0) {
       return message;
     }

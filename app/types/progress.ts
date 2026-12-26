@@ -7,6 +7,7 @@ export interface TaskObjectiveProgress {
 export interface TaskCompletion {
   complete?: boolean;
   failed?: boolean;
+  active?: boolean;
   timestamp?: number;
   manual?: boolean;
   /** Original EFT notification time, independent of the task's sync timestamp. */
@@ -43,6 +44,7 @@ export interface TraderProgress {
   level: number;
   reputation: number;
   automaticLoyalty?: boolean;
+  resumeOnEligibility?: boolean;
   loyaltyUpdatedAt?: number;
   reputationCheckpoint?: {
     completedTaskIds: string[];
@@ -58,6 +60,7 @@ export interface TraderProgress {
 export const MANUAL_ACTIVITY_TYPES = ['task', 'hideout', 'item', 'system'] as const;
 export type ManualActivityType = (typeof MANUAL_ACTIVITY_TYPES)[number];
 export const MANUAL_ACTIVITY_ACTIONS = [
+  'active',
   'complete',
   'uncomplete',
   'fail',
@@ -91,8 +94,11 @@ export interface UserProgressData {
   hideoutParts: { [objectiveId: string]: HideoutPart };
   hideoutModules: { [hideoutId: string]: HideoutModuleProgress };
   traders: { [traderId: string]: TraderProgress };
+  achievements?: Record<string, { complete: boolean; timestamp: number }>;
   skills: { [skillName: string]: number };
   prestigeLevel: number;
+  /** Epoch ms when the current prestige run started; 0 or absent means not set. */
+  prestigeStartedAt?: number;
   progressEpoch?: number;
   skillOffsets: { [skillName: string]: number };
   storyChapters: {

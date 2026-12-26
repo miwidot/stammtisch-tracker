@@ -89,6 +89,7 @@
   </section>
 </template>
 <script setup lang="ts">
+  import { formatHideoutTraderRequirement } from '@/features/hideout/formatHideoutTraderRequirement';
   import type { BlockedHideoutTierDetail } from '@/stores/tarkov/hideoutPrereqs';
   type Station = {
     id: string;
@@ -149,7 +150,15 @@
         t('setup.hideout_req_station', { station: req.stationName, level: req.requiredLevel })
       ),
       ...detail.missingTraders.map((req) =>
-        t('setup.hideout_req_trader', { trader: req.traderName, level: req.requiredLevel })
+        req.requirementType === 'reputation'
+          ? formatHideoutTraderRequirement(t, {
+              id: req.traderId,
+              trader: { id: req.traderId, name: req.traderName },
+              requirementType: req.requirementType,
+              compareMethod: req.compareMethod,
+              value: req.requiredLevel,
+            })
+          : t('setup.hideout_req_trader', { trader: req.traderName, level: req.requiredLevel })
       ),
       ...detail.missingSkills.map((req) =>
         t('setup.hideout_req_skill', { skill: req.skillName, level: req.requiredLevel })
@@ -185,7 +194,7 @@
           station.current > 0 ? t('setup.station_current', { level: station.current }) : '',
         cardClass: modified
           ? 'border-primary-500/45 bg-primary-500/8'
-          : 'border-white/8 bg-surface-950/50',
+          : 'border-line-subtle bg-surface-950/50',
       };
     });
   });

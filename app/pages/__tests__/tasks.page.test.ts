@@ -1,10 +1,13 @@
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime';
 import { flushPromises } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { defineComponent, inject, isRef, nextTick, ref } from 'vue';
+import { defineComponent, inject, isRef, nextTick, ref, type PropType } from 'vue';
 import { TASK_DETAIL_WAIT_MS } from '@/composables/useTaskDetailReadiness';
+import { useTaskCardExpansion } from '@/features/tasks/composables/useTaskCardExpansion';
 import { jumpToMapObjectiveKey } from '@/features/tasks/task-context';
 import { STORAGE_KEYS } from '@/utils/storageKeys';
+import type { TaskActionPayload } from '@/composables/useTaskActions';
+import type { RaidPositionSession } from '@/features/maps/composables/useRaidPosition';
 import type { Task, TaskObjective } from '@/types/tarkov';
 import type { GameMode } from '@/utils/constants';
 /**
@@ -51,12 +54,31 @@ const TASK_SEARCH_DEBOUNCE_MS = 180;
 const TASK_REFRESH_DEBOUNCE_MS = 50;
 // Nuxt's navigation-repaint hook holds each route change for up to 100ms.
 const ROUTE_NAVIGATION_MS = 100;
+const taskUserView = ref('self');
+const taskPrimaryView = ref('all');
 const preferencesStoreMock = {
-  getTaskPrimaryView: 'all',
+  get getTaskPrimaryView() {
+    return taskPrimaryView.value;
+  },
+  set getTaskPrimaryView(view: string) {
+    taskPrimaryView.value = view;
+  },
+  setTaskPrimaryView: (view: string) => {
+    preferencesStoreMock.getTaskPrimaryView = view;
+  },
   getTaskSecondaryView: 'available',
-  getTaskUserView: 'self',
+  setTaskSecondaryView: (status: string) => {
+    preferencesStoreMock.getTaskSecondaryView = status;
+  },
+  get getTaskUserView() {
+    return taskUserView.value;
+  },
   getTaskMapView: 'all',
   getTaskTraderView: 'all',
+  setTaskMapView: vi.fn(),
+  setTaskTraderView: vi.fn(),
+  setTaskSortMode: vi.fn(),
+  setTaskSortDirection: vi.fn(),
   getTaskSortMode: 'none',
   getTaskSortDirection: 'asc',
   getTaskSharedByAllOnly: false,
@@ -81,6 +103,7 @@ const preferencesStoreMock = {
   setHideCompletedMapObjectives: vi.fn(),
 };
 const metadataStoreMock = reactive({
+  alternativeTasks: {},
   tasks: [defaultTask],
   currentGameMode: 'pvp' as GameMode,
   loading: false,
@@ -93,7 +116,12 @@ const metadataStoreMock = reactive({
   languageCode: 'en',
   tasksCoreRevision: 0,
   tasksCoreRefreshing: false,
+  tasksCoreGameMode: 'pvp' as GameMode | null,
+  tasksRewardsGameMode: 'pvp' as GameMode | null,
   tasksRewardsHydrated: true,
+  prestigeCatalogReady: true,
+  prestigeError: null as Error | null,
+  prestigeTaskMap: new Map<string, number>(),
   editionsLoading: false,
   objectiveModeCountDifferencesHydrated: true,
   getApiGameMode: () => 'regular',
@@ -112,6 +140,10 @@ const metadataStoreMock = reactive({
   getTaskById: (taskId: string): Task | undefined =>
     metadataStoreMock.tasks.find((task) => task.id === taskId),
 });
+const adminAuditAccess = ref(false);
+vi.mock('@/features/tasks/composables/useAdminTaskAuditAccess', () => ({
+  useAdminTaskAuditAccess: () => adminAuditAccess,
+}));
 const mapTaskCountsMock = {
   withHide: 0,
   withoutHide: 1,
@@ -126,6 +158,35 @@ const clearPinnedTaskMock = vi.fn(() => {
 const handleTaskQueryParamMock = vi.fn();
 const switchGameModeMock = vi.fn(async (_mode: GameMode) => {});
 const fetchCatalogMock = vi.fn();
+const setTaskAcceptanceUnknownMock = vi.fn();
+type TaskToast = {
+  id: string;
+  title?: string;
+  duration?: number;
+  actions?: { label: string; onClick: () => void }[];
+  'onUpdate:open'?: (open: boolean) => void;
+};
+const taskToasts = ref<TaskToast[]>([]);
+let nextToastId = 0;
+const taskToast = {
+  toasts: taskToasts,
+  add: vi.fn((toast: Partial<TaskToast>) => {
+    const notification = { id: String(++nextToastId), ...toast };
+    taskToasts.value.push(notification);
+    return notification;
+  }),
+  update: vi.fn((id: string, changes: Partial<TaskToast>) => {
+    const existing = taskToasts.value.find((toast) => toast.id === id);
+    if (existing) Object.assign(existing, changes);
+  }),
+  remove: vi.fn((id: string) => {
+    taskToasts.value = taskToasts.value.filter((toast) => toast.id !== id);
+  }),
+};
+mockNuxtImport('useToast', () => () => taskToast);
+// Fork: the global login guard would redirect these signed-out route mounts to /login. The guard
+// has its own test (app/middleware/__tests__/require-auth.global.test.ts).
+vi.mock('@/middleware/require-auth.global', () => ({ default: () => {} }));
 vi.mock('@/utils/tarkovApiFetch', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/utils/tarkovApiFetch')>()),
   tarkovApiFetch: (...args: unknown[]) => fetchCatalogMock(...args),
@@ -178,7 +239,7 @@ vi.mock('@/composables/useInfiniteScroll', () => ({
 }));
 vi.mock('@/composables/useTarkovTime', () => ({
   useTarkovTime: () => ({
-    tarkovTime: ref('12:00'),
+    tarkovTime: ref('12:00:00 / 00:00:00'),
   }),
 }));
 vi.mock('@/composables/useTaskDeepLink', () => ({
@@ -203,6 +264,8 @@ vi.mock('@/stores/useTarkov', () => ({
     currentGameMode: 'pvp',
     getCurrentGameMode: () => metadataStoreMock.currentGameMode,
     switchGameMode: switchGameModeMock,
+    getCurrentProgressData: () => ({ taskCompletions: {} }),
+    setTaskAcceptanceUnknown: setTaskAcceptanceUnknownMock,
     getGameEdition: () => 1,
     pvp: {
       apiUpdateHistory: [],
@@ -243,26 +306,16 @@ vi.mock('vue-i18n', async (importOriginal) => ({
   ...(await importOriginal<typeof import('vue-i18n')>()),
   useI18n: () => ({
     n: (value: number) => value.toFixed(2),
-    t: (_key: string, fallback?: string) => fallback ?? _key,
+    t: (key: string, fallback?: string | Record<string, unknown>) =>
+      typeof fallback === 'string' ? fallback : key,
   }),
 }));
-// Each task view has its own route; keep the mocked route on the view the test picks.
+// Existing map and trader fixtures default to their corresponding route.
 const TASK_VIEW_PATHS: Record<string, string> = {
   maps: '/tasks/maps',
-  traders: '/tasks/traders',
+  traders: '/traders/tasks',
   graph: '/tasks/graph',
 };
-mockNuxtImport('useRoute', (original) => () => {
-  const route = original();
-  return {
-    get query() {
-      return route.query;
-    },
-    get path() {
-      return TASK_VIEW_PATHS[preferencesStoreMock.getTaskPrimaryView] ?? '/tasks';
-    },
-  };
-});
 vi.mock('vue-router', async (importOriginal) => ({
   ...(await importOriginal<typeof import('vue-router')>()),
   useRoute: () => ({ query: {} }),
@@ -282,6 +335,14 @@ vi.mock('@/features/maps/LeafletMap.vue', () => ({
   __esModule: true,
   default: defineComponent({
     props: {
+      raidPosition: {
+        type: Object as PropType<RaidPositionSession>,
+        default: undefined,
+      },
+      canCleanupScreenshots: {
+        type: Boolean,
+        default: false,
+      },
       marks: {
         type: Array,
         default: () => [],
@@ -321,9 +382,14 @@ vi.mock('@/features/maps/LeafletMap.vue', () => ({
         getFloor: leafletGetFloorSpy,
         setFloor: leafletSetFloorSpy,
       });
-      return { props };
+      const startRaidPosition = () => {
+        if (props.raidPosition) captureRaidSession(props.raidPosition);
+        return props.raidPosition?.start();
+      };
+      return { props, startRaidPosition };
     },
-    template: `<div data-testid="leaflet-map" :data-marks="JSON.stringify(props.marks ?? [])" :data-initial-view="JSON.stringify(props.initialView ?? null)" :data-initial-floor="props.initialFloor ?? ''" :data-show-extracts="String(props.showExtracts)" :data-highlighted-task="props.highlightedTaskId ?? ''">
+    template: `<div data-testid="leaflet-map" :data-marks="JSON.stringify(props.marks ?? [])" :data-initial-view="JSON.stringify(props.initialView ?? null)" :data-initial-floor="props.initialFloor ?? ''" :data-show-extracts="String(props.showExtracts)" :data-can-cleanup="String(props.canCleanupScreenshots)" :data-highlighted-task="props.highlightedTaskId ?? ''">
+      <button v-if="props.raidPosition" data-testid="start-raid-position" @click="startRaidPosition" />
       <button
         type="button"
         data-testid="map-marker-hover"
@@ -338,24 +404,48 @@ vi.mock('@/features/maps/LeafletMap.vue', () => ({
     </div>`,
   }),
 }));
+// Direct page mounts use the screenshot session; the real provider is exercised in useRaidPosition.test.ts.
+vi.mock('@/features/maps/composables/useAppRaidPosition', async () => {
+  const { useRaidPosition } = await import('@/features/maps/composables/useRaidPosition');
+  return { useAppRaidPosition: useRaidPosition };
+});
+const captureRaidSession = vi.hoisted(() => vi.fn<(session: RaidPositionSession) => void>());
 const UButtonStub = {
+  props: { to: [String, Object] },
   emits: ['click'],
-  template: '<button v-bind="$attrs" @click="$emit(\'click\')"><slot /></button>',
+  template:
+    '<button v-bind="$attrs" :data-destination="JSON.stringify(to)" @click="$emit(\'click\')"><slot /></button>',
 };
 const AppTooltipStub = {
   template: '<div><slot /></div>',
 };
 const defaultGlobalStubs = {
   AppTooltip: AppTooltipStub,
-  TaskCard: {
-    props: ['accentVariant', 'task'],
-    template: '<div data-testid="task-card" :data-accent="accentVariant">{{ task.id }}</div>',
-  },
-  TaskFilterBar: {
-    props: ['activeStatusView', 'searchStatusCounts'],
-    emits: ['pin-status'],
+  TaskCard: defineComponent({
+    name: 'TaskCard',
+    props: { accentVariant: String, task: { type: Object as PropType<Task>, required: true } },
+    emits: ['on-task-action'],
+    setup(props) {
+      return useTaskCardExpansion({
+        taskId: () => props.task.id,
+        onMapView: ref(preferencesStoreMock.getTaskPrimaryView === 'maps'),
+        collapseByDefault: () => false,
+        hideTaskRewards: () => false,
+        routeTaskId: () => undefined,
+      });
+    },
     template:
-      '<div data-testid="task-filter" :data-active-status="activeStatusView"><button data-testid="pin-status" @click="$emit(\'pin-status\', \'locked\')" /></div>',
+      '<button data-testid="task-card" :data-accent="accentVariant" :aria-expanded="taskExpanded" @click="toggleTaskVisibility">{{ task.id }}</button>',
+  }),
+  TaskFilterBar: {
+    props: ['activeStatusView', 'searchStatusCounts', 'invalidCount', 'invalidActive'],
+    emits: ['pin-status', 'select-invalid'],
+    template:
+      '<div data-testid="task-filter" :data-active-status="activeStatusView" :data-invalid-count="String(invalidCount)"><button data-testid="pin-status" @click="$emit(\'pin-status\', \'locked\')" /><button data-testid="request-invalid" @click="$emit(\'select-invalid\', true)" /></div>',
+  },
+  TraderNextStep: {
+    props: { traderId: String, storyOnly: Boolean },
+    template: '<aside v-if="storyOnly" data-testid="trader-story">{{ traderId }}</aside>',
   },
   TaskEmptyState: {
     props: ['reputationFiltered'],
@@ -364,6 +454,12 @@ const defaultGlobalStubs = {
       '<div data-testid="task-empty-state"><button v-if="reputationFiltered" data-testid="clear-map-reputation" @click="$emit(\'clear-reputation\')" /></div>',
   },
   TaskLoadingState: true,
+  TaskGraphView: {
+    setup: () => ({ task: defaultTask }),
+    template: '<div data-testid="trader-graph"><slot name="inspector" :task="task" /></div>',
+  },
+  KappaPathView: { template: '<div data-testid="kappa-path" />' },
+  LightkeeperPathView: { template: '<div data-testid="lightkeeper-path" />' },
   Teleport: true,
   Transition: false,
   UAlert: {
@@ -380,21 +476,16 @@ const defaultGlobalStubs = {
 describe('tasks page', () => {
   let wrapper: Awaited<ReturnType<typeof mountSuspended>>;
   let TasksPage: typeof import('@/pages/tasks.vue').default;
-  const mountPage = async () => {
+  const mountPage = async (route?: string, attachTo?: HTMLElement) => {
     wrapper?.unmount();
     wrapper = await mountSuspended(TasksPage, {
+      route: route ?? TASK_VIEW_PATHS[preferencesStoreMock.getTaskPrimaryView] ?? '/tasks',
+      attachTo,
       global: { stubs: defaultGlobalStubs },
     });
     await vi.waitFor(() => expect(wrapper.find('task-loading-state-stub').exists()).toBe(false));
   };
-  const mountAttachedPage = async () => {
-    wrapper?.unmount();
-    wrapper = await mountSuspended(TasksPage, {
-      attachTo: document.body,
-      global: { stubs: defaultGlobalStubs },
-    });
-    await vi.waitFor(() => expect(wrapper.find('task-loading-state-stub').exists()).toBe(false));
-  };
+  const mountAttachedPage = () => mountPage(undefined, document.body);
   const getLeafletMarks = (): MapObjectiveMark[] => {
     const raw = wrapper.find('[data-testid="leaflet-map"]').attributes('data-marks') ?? '[]';
     return JSON.parse(raw) as MapObjectiveMark[];
@@ -416,10 +507,21 @@ describe('tasks page', () => {
     return false;
   };
   beforeEach(async () => {
+    adminAuditAccess.value = false;
     metadataStoreMock.hasInitialized = true;
     metadataStoreMock.loading = false;
     metadataStoreMock.currentGameMode = 'pvp';
+    metadataStoreMock.tasksCoreGameMode = 'pvp';
+    metadataStoreMock.tasksRewardsGameMode = 'pvp';
+    metadataStoreMock.prestigeCatalogReady = true;
+    metadataStoreMock.prestigeError = null;
+    metadataStoreMock.prestigeTaskMap = new Map();
     fetchCatalogMock.mockReset();
+    setTaskAcceptanceUnknownMock.mockClear();
+    taskToasts.value = [];
+    taskToast.add.mockClear();
+    taskToast.remove.mockClear();
+    taskToast.update.mockClear();
     switchGameModeMock.mockReset();
     metadataStoreMock.fetchAllData.mockReset();
     visibleTasksRef.value = [defaultTask];
@@ -434,6 +536,7 @@ describe('tasks page', () => {
     leafletSetFloorSpy.mockReset();
     isGlobalTaskMock.mockImplementation((_task: Task) => false);
     preferencesStoreMock.getTaskPrimaryView = 'all';
+    preferencesStoreMock.getTaskTraderView = 'all';
     preferencesStoreMock.getTaskSecondaryView = 'available';
     preferencesStoreMock.getTaskMapView = 'all';
     preferencesStoreMock.getHideGlobalTasks = false;
@@ -469,6 +572,208 @@ describe('tasks page', () => {
   afterEach(async () => {
     await wrapper.vm.$router.replace({ query: {} });
     wrapper?.unmount();
+  });
+  const emitTaskAction = async (
+    action: TaskActionPayload['action'],
+    statusKey: string,
+    taskId = defaultTask.id
+  ) => {
+    wrapper.getComponent({ name: 'TaskCard' }).vm.$emit('on-task-action', {
+      action,
+      statusKey,
+      taskId,
+      taskName: 'Sample Task',
+    } satisfies TaskActionPayload);
+    await nextTick();
+  };
+  const getTaskToast = () => taskToasts.value.find((toast) => toast['onUpdate:open']);
+  it('routes graph card actions through list Undo and unmounts controls outside the personal scope', async () => {
+    await mountPage('/tasks/graph');
+    await vi.waitFor(() =>
+      expect(wrapper.find('[data-testid="trader-graph"] [data-testid="task-card"]').exists()).toBe(
+        true
+      )
+    );
+    await emitTaskAction('complete', 'task.completed.graph');
+    getTaskToast()!.actions?.[0]?.onClick();
+    await flushPromises();
+    expect(setTaskAcceptanceUnknownMock).toHaveBeenCalledExactlyOnceWith(defaultTask.id);
+    await emitTaskAction('uncomplete', 'task.uncompleted.graph');
+    expect(getTaskToast()?.title).toBe('task.uncompleted.graph');
+    try {
+      for (const scope of ['all', 'teammate', 'preview']) {
+        taskUserView.value = scope;
+        await nextTick();
+        expect(wrapper.find('[data-testid="task-card"]').exists()).toBe(false);
+        expect(wrapper.text()).toContain('page.tasks.graph.read_only');
+        expect(getTaskToast()).toBeUndefined();
+      }
+      taskUserView.value = 'self';
+      metadataStoreMock.tasksCoreGameMode = 'pve';
+      await nextTick();
+      expect(wrapper.find('[data-testid="task-card"]').exists()).toBe(false);
+    } finally {
+      taskUserView.value = 'self';
+      metadataStoreMock.tasksCoreGameMode = 'pvp';
+    }
+  });
+  it('renders Invalid diagnostics only for the current admin, even when an unprivileged component requests them', async () => {
+    metadataStoreMock.tasks = [
+      createDefaultTask({ id: 'broken', taskRequirements: [{ task: { id: 'missing' } }] }),
+    ];
+    await wrapper.vm.$router.replace({ query: { status: 'invalid' } });
+    await nextTick();
+    await wrapper.get('[data-testid="request-invalid"]').trigger('click');
+    expect(wrapper.find('[data-testid="task-catalog-audit"]').exists()).toBe(false);
+    adminAuditAccess.value = true;
+    await nextTick();
+    await wrapper.get('[data-testid="request-invalid"]').trigger('click');
+    expect(wrapper.get('[data-testid="task-catalog-audit"]').text()).toContain('missing');
+    metadataStoreMock.currentGameMode = 'pve';
+    metadataStoreMock.tasksCoreGameMode = 'pve';
+    metadataStoreMock.tasksRewardsGameMode = 'pve';
+    metadataStoreMock.tasks = [createDefaultTask({ id: 'valid' })];
+    await nextTick();
+    expect(wrapper.get('[data-testid="task-catalog-audit"]').text()).not.toContain('missing');
+    await wrapper.vm.$router.replace({ query: { task: 'valid' } });
+    await nextTick();
+    expect(wrapper.find('[data-testid="task-catalog-audit"]').exists()).toBe(false);
+    await wrapper.get('[data-testid="request-invalid"]').trigger('click');
+    expect(wrapper.find('[data-testid="task-catalog-audit"]').exists()).toBe(true);
+    adminAuditAccess.value = false;
+    await nextTick();
+    expect(wrapper.find('[data-testid="task-catalog-audit"]').exists()).toBe(false);
+  });
+  it('withholds invalid prestige-dependent tasks until successful matching metadata arrives', async () => {
+    metadataStoreMock.tasks = [
+      createDefaultTask({ id: 'prestige-parent', requiredPrestige: { id: 'prestige-1' } }),
+      createDefaultTask({
+        id: 'prestige-child',
+        taskRequirements: [{ task: { id: 'prestige-parent' } }],
+      }),
+    ];
+    metadataStoreMock.prestigeCatalogReady = false;
+    await nextTick();
+    expect(wrapper.get('[data-testid="task-filter"]').attributes('data-invalid-count')).toBe(
+      'undefined'
+    );
+    adminAuditAccess.value = true;
+    await nextTick();
+    await wrapper.get('[data-testid="request-invalid"]').trigger('click');
+    const audit = () => wrapper.get('[data-testid="task-catalog-audit"]');
+    expect(wrapper.get('[data-testid="task-filter"]').attributes('data-invalid-count')).toBe(
+      'null'
+    );
+    expect(audit().text()).not.toContain('prestige-parent');
+    metadataStoreMock.prestigeError = new Error('Offline');
+    await nextTick();
+    expect(audit().text()).toContain('unavailable');
+    expect(audit().text()).not.toContain('prestige-parent');
+    metadataStoreMock.prestigeError = null;
+    metadataStoreMock.prestigeTaskMap = new Map([['prestige-parent', 0]]);
+    metadataStoreMock.prestigeCatalogReady = true;
+    await nextTick();
+    expect(audit().text()).not.toContain('prestige-parent');
+    expect(wrapper.get('[data-testid="task-filter"]').attributes('data-invalid-count')).toBe('0');
+    metadataStoreMock.currentGameMode = 'pve';
+    metadataStoreMock.prestigeCatalogReady = false;
+    metadataStoreMock.prestigeTaskMap = new Map();
+    await nextTick();
+    expect(wrapper.get('[data-testid="task-filter"]').attributes('data-invalid-count')).toBe(
+      'null'
+    );
+    expect(audit().text()).not.toContain('prestige-parent');
+    // Empty but successfully loaded prestige data can expose a genuinely unresolved requirement.
+    metadataStoreMock.prestigeCatalogReady = true;
+    await nextTick();
+    expect(wrapper.get('[data-testid="task-filter"]').attributes('data-invalid-count')).toBe(
+      'null'
+    );
+    metadataStoreMock.tasksCoreGameMode = 'pve';
+    metadataStoreMock.tasksRewardsGameMode = 'pve';
+    await nextTick();
+    expect(wrapper.get('[data-testid="task-filter"]').attributes('data-invalid-count')).toBe('2');
+    expect(audit().text()).toContain('prestige-parent');
+    expect(audit().text()).toContain('prestige-child');
+  });
+  it('keeps the admin Invalid list separate from the Lightkeeper graph and clears it when navigating away', async () => {
+    adminAuditAccess.value = true;
+    await nextTick();
+    await wrapper.get('[data-testid="request-invalid"]').trigger('click');
+    expect(wrapper.find('[data-testid="task-catalog-audit"]').exists()).toBe(true);
+    await wrapper.vm.$router.replace({ path: '/tasks/graph', query: { goal: 'lightkeeper' } });
+    await vi.waitFor(() =>
+      expect(wrapper.find('[data-testid="lightkeeper-path"]').exists()).toBe(true)
+    );
+    expect(wrapper.find('[data-testid="task-catalog-audit"]').exists()).toBe(false);
+    expect(wrapper.get('[data-testid="task-filter"]').attributes('data-invalid-count')).toBe(
+      'undefined'
+    );
+    await wrapper.vm.$router.replace({ path: '/tasks', query: {} });
+    await vi.waitFor(() =>
+      expect(wrapper.find('[data-testid="lightkeeper-path"]').exists()).toBe(false)
+    );
+    expect(wrapper.find('[data-testid="task-catalog-audit"]').exists()).toBe(false);
+  });
+  it('keeps the latest Undo available for its own five-second window', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      await emitTaskAction('complete', 'task.completed.first');
+      const initial = getTaskToast()!;
+      expect(initial).toMatchObject({ title: 'task.completed.first', duration: 0 });
+      await vi.advanceTimersByTimeAsync(4000);
+      await emitTaskAction('complete', 'task.completed.second', 'task-2');
+      expect(taskToast.update).toHaveBeenCalledWith(
+        initial.id,
+        expect.objectContaining({ title: 'task.completed.second' })
+      );
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(getTaskToast()?.actions).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(3999);
+      expect(getTaskToast()?.title).toBe('task.completed.second');
+      await vi.advanceTimersByTimeAsync(1);
+      expect(getTaskToast()).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it('undoes the latest task action and clears the toast when leaving the task page', async () => {
+    await emitTaskAction('complete', 'task.completed.first');
+    await emitTaskAction('complete', 'task.completed.second', 'task-2');
+    const beforeUndo = getTaskToast()!;
+    beforeUndo.actions?.[0]?.onClick();
+    await flushPromises();
+    expect(setTaskAcceptanceUnknownMock).toHaveBeenCalledExactlyOnceWith('task-2');
+    expect(getTaskToast()).toMatchObject({ title: 'page.tasks.questcard.undo_complete' });
+    expect(getTaskToast()?.actions).toBeUndefined();
+    await mountPage();
+    expect(taskToast.remove).toHaveBeenCalledWith(beforeUndo.id);
+    expect(getTaskToast()).toBeUndefined();
+    await emitTaskAction('available', 'task.available');
+    const next = getTaskToast()!;
+    expect(next.id).not.toBe(beforeUndo.id);
+    expect(next.actions).toBeUndefined();
+  });
+  it('ignores a stale close callback after the toaster replaces an evicted task toast', async () => {
+    await emitTaskAction('complete', 'task.completed.first');
+    const evicted = getTaskToast()!;
+    taskToasts.value = [];
+    await emitTaskAction('available', 'task.available');
+    const replacement = getTaskToast()!;
+    expect(replacement.id).not.toBe(evicted.id);
+    evicted['onUpdate:open']?.(false);
+    await emitTaskAction('complete', 'task.completed.second');
+    expect(taskToast.update).toHaveBeenLastCalledWith(
+      replacement.id,
+      expect.objectContaining({ title: 'task.completed.second' })
+    );
+    replacement['onUpdate:open']?.(true);
+    taskToasts.value = [];
+    replacement['onUpdate:open']?.(false);
+    await nextTick();
+    await emitTaskAction('complete', 'task.completed.third');
+    expect(getTaskToast()).toMatchObject({ title: 'task.completed.third' });
+    expect(getTaskToast()!.id).not.toBe(replacement.id);
   });
   it('offers confirmed modes for a shared quest missing in Seasonal PvP and keeps its link on switch', async () => {
     const id = '6745cbee909d2013670a4a55';
@@ -678,6 +983,34 @@ describe('tasks page', () => {
     });
     expect(preferencesStoreMock.getTaskSecondaryView).toBe('available');
   });
+  it.each(['kappa', 'lightkeeper'])(
+    'opens a shareable %s graph path without the trader toolbar',
+    async (goal) => {
+      expect(preferencesStoreMock.getTaskPrimaryView).toBe('all');
+      await mountPage(`/tasks/graph?goal=${goal}&q=food`);
+      await vi.waitFor(() =>
+        expect(wrapper.find(`[data-testid="${goal}-path"]`).exists()).toBe(true)
+      );
+      expect(wrapper.get('[data-testid="task-filter"]').attributes('style')).toContain(
+        'display: none'
+      );
+      expect(wrapper.get('nav[aria-label="page.tasks.graph.scope_label"]').text()).toContain(
+        `page.tasks.graph.${goal}_path`
+      );
+      expect(wrapper.find('[data-testid="task-graph-narrow"]').exists()).toBe(false);
+    }
+  );
+  it('keeps graph search but clears a previous task focus when switching scopes', async () => {
+    await mountPage('/tasks/graph?q=food&task=old&focus=map&highlightObjective=old-objective');
+    const nav = () => wrapper.find('nav[aria-label="page.tasks.graph.scope_label"]');
+    await vi.waitFor(() => expect(nav().exists()).toBe(true));
+    const button = nav().get('button:nth-child(2)');
+    expect(button.text()).toBe('page.tasks.graph.kappa_path');
+    expect(JSON.parse(button.attributes('data-destination')!)).toEqual({
+      path: '/tasks/graph',
+      query: { q: 'food', goal: 'kappa' },
+    });
+  });
   it('searches every status while a query is active and restores the tab on clear', async () => {
     const latestSecondaryView = () => updateVisibleTasksMock.mock.calls.at(-1)?.[0].secondaryView;
     const filterBar = () => wrapper.find('[data-testid="task-filter"]');
@@ -754,6 +1087,76 @@ describe('tasks page', () => {
     await toggleButton.trigger('click');
     expect(preferencesStoreMock.setHideCompletedMapObjectives).toHaveBeenCalledWith(false);
   });
+  it('collapses and expands the map task list independently of the map panel', async () => {
+    visibleTasksRef.value = [mapTask, globalTask];
+    preferencesStoreMock.getTaskPrimaryView = 'maps';
+    preferencesStoreMock.getTaskMapView = 'map-1';
+    await mountPage();
+    const toggle = wrapper.get('[data-testid="map-task-expansion"]');
+    expect(toggle.text()).toContain('page.tasks.collapse_all');
+    await toggle.trigger('click');
+    expect(toggle.text()).toContain('page.tasks.expand_all');
+    expect(wrapper.findAll('[data-testid="task-card"][aria-expanded="false"]')).toHaveLength(2);
+    await wrapper.get('[data-testid="task-card"]').trigger('click');
+    expect(toggle.text()).toContain('page.tasks.collapse_all');
+    expect(wrapper.findAll('[data-testid="task-card"][aria-expanded="true"]')).toHaveLength(1);
+    const panel = wrapper.get('[data-testid="map-panel-toggle"]');
+    expect(panel.attributes('aria-expanded')).toBe('true');
+    await panel.trigger('click');
+    expect(panel.attributes('aria-expanded')).toBe('false');
+    await toggle.trigger('click');
+    expect(panel.attributes('aria-expanded')).toBe('false');
+    await toggle.trigger('click');
+    expect(panel.attributes('aria-expanded')).toBe('false');
+    expect(toggle.text()).toContain('page.tasks.collapse_all');
+    expect(wrapper.findAll('[data-testid="task-card"][aria-expanded="true"]')).toHaveLength(2);
+    visibleTasksRef.value = [mapTask];
+    await vi.waitFor(() =>
+      expect(wrapper.find('[data-testid="map-task-expansion"]').exists()).toBe(false)
+    );
+  });
+  it('keeps newly listed cards collapsed until focused or the map changes', async () => {
+    const map = ref('map-1');
+    preferencesStoreMock.getTaskPrimaryView = 'maps';
+    preferencesStoreMock.getTaskMapView = map as unknown as string;
+    visibleTasksRef.value = [mapTask, globalTask];
+    await mountPage();
+    await wrapper.get('[data-testid="map-task-expansion"]').trigger('click');
+    visibleTasksRef.value = [mapTask, globalTask, defaultTask];
+    await vi.waitFor(() => expect(wrapper.findAll('[data-testid="task-card"]')).toHaveLength(3));
+    expect(wrapper.findAll('[data-testid="task-card"][aria-expanded="false"]')).toHaveLength(3);
+    focusedTaskRef.value = defaultTask;
+    await nextTick();
+    expect(
+      wrapper
+        .get('[data-testid="focused-task-section"] [data-testid="task-card"]')
+        .attributes('aria-expanded')
+    ).toBe('true');
+    map.value = 'map-2';
+    await nextTick();
+    expect(wrapper.findAll('[data-testid="task-card"][aria-expanded="true"]')).toHaveLength(3);
+  });
+  it('keeps hidden cards independent of the main map list', async () => {
+    const hidden = ref<string[]>([]);
+    preferencesStoreMock.getHiddenTaskIds = hidden as unknown as string[];
+    preferencesStoreMock.getTaskPrimaryView = 'maps';
+    preferencesStoreMock.getTaskMapView = 'map-1';
+    visibleTasksRef.value = [mapTask, globalTask, defaultTask];
+    await mountPage();
+    const toggle = wrapper.get('[data-testid="map-task-expansion"]');
+    await toggle.trigger('click');
+    hidden.value = [mapTask.id];
+    await nextTick();
+    await wrapper.get('[data-testid="user-hidden-tasks-toggle"]').trigger('click');
+    const card = wrapper.get('[data-testid="user-hidden-tasks-section"] [data-testid="task-card"]');
+    expect(card.attributes('aria-expanded')).toBe('true');
+    await card.trigger('click');
+    await toggle.trigger('click');
+    expect(card.attributes('aria-expanded')).toBe('false');
+    hidden.value = [];
+    await nextTick();
+    expect(wrapper.findAll('[data-testid="task-card"][aria-expanded="true"]')).toHaveLength(3);
+  });
   it('expands the map panel by default on the map view', async () => {
     preferencesStoreMock.getTaskPrimaryView = 'maps';
     preferencesStoreMock.getTaskMapView = 'map-1';
@@ -803,6 +1206,7 @@ describe('tasks page', () => {
     metadataStoreMock.mapsWithSvg = [{ id: 'map-1', name: 'Map One' }];
     wrapper?.unmount();
     wrapper = await mountSuspended(TasksPage, {
+      route: '/tasks/maps',
       global: {
         stubs: {
           ...defaultGlobalStubs,
@@ -850,6 +1254,12 @@ describe('tasks page', () => {
       '[data-testid="map-fullscreen-overlay"] [data-testid="leaflet-map"]'
     );
     expect(fullscreenMap.attributes('data-initial-view')).toBe(JSON.stringify(panelViewState));
+    expect(fullscreenMap.attributes('data-can-cleanup')).toBe('true');
+    expect(
+      wrapper
+        .get('#tasks-map-panel-content [data-testid="leaflet-map"]')
+        .attributes('data-can-cleanup')
+    ).toBe('false');
     const overlayViewState = { center: [59.939, 30.315] as [number, number], zoom: 14 };
     leafletGetViewStateSpy.mockReturnValue(overlayViewState);
     const exitButton = wrapper.find('[data-testid="map-fullscreen-exit"]');
@@ -912,6 +1322,9 @@ describe('tasks page', () => {
     const panelContent = wrapper.find('#tasks-map-panel-content');
     expect(panelContent.attributes('style')).toContain('display: none');
     expect(panelContent.find('[data-testid="map-fullscreen-toggle"]').exists()).toBe(true);
+    expect(panelContent.get('[data-testid="leaflet-map"]').attributes('data-can-cleanup')).toBe(
+      'false'
+    );
     await toggleButton.trigger('click');
     await flushTransition();
     expect(toggleButton.attributes('aria-expanded')).toBe('true');
@@ -944,6 +1357,24 @@ describe('tasks page', () => {
     await flushTransition();
     expect(wrapper.find('[data-testid="map-fullscreen-overlay"]').exists()).toBe(false);
     expect(document.activeElement).toBe(fullscreenToggle.element);
+  });
+  it('keeps both raid times outside the map title when the panel is expanded or collapsed', async () => {
+    preferencesStoreMock.getTaskPrimaryView = 'maps';
+    preferencesStoreMock.getTaskMapView = 'map-1';
+    metadataStoreMock.mapsWithSvg = [{ id: 'map-1', name: 'Map One' }];
+    await mountPage();
+    const title = wrapper.get('[data-testid="map-panel-toggle"]');
+    const checkClock = () => {
+      const clock = wrapper.get('[data-testid="map-raid-clock"]');
+      expect(title.element.contains(clock.element)).toBe(false);
+      expect(clock.isVisible()).toBe(true);
+      expect(clock.text().match(/\d{2}:\d{2}:\d{2}/g)).toEqual(['12:00:00', '00:00:00']);
+    };
+    checkClock();
+    await title.trigger('click');
+    await flushTransition();
+    expect(title.attributes('aria-expanded')).toBe('false');
+    checkClock();
   });
   it('names the map heading after the map and pairs both disclosure controls', async () => {
     preferencesStoreMock.getTaskPrimaryView = 'maps';
@@ -1032,6 +1463,50 @@ describe('tasks page', () => {
     await flushTransition();
     expect(wrapper.find('[data-testid="map-fullscreen-overlay"]').exists()).toBe(false);
   });
+  it('keeps raid tracking active across map, mode, and route changes', async () => {
+    const selectedMap = ref('map-1');
+    const view = ref('maps');
+    const previousProperties = Object.getOwnPropertyDescriptors(preferencesStoreMock);
+    Object.defineProperties(preferencesStoreMock, {
+      getTaskPrimaryView: { get: () => view.value, set: (next: string) => (view.value = next) },
+      getTaskMapView: { get: () => selectedMap.value },
+    });
+    metadataStoreMock.mapsWithSvg = [
+      { id: 'map-1', name: 'Map One' },
+      { id: 'map-2', name: 'Map Two' },
+    ];
+    const picker = vi.fn(async () => ({ values: async function* () {} }));
+    vi.stubGlobal('showDirectoryPicker', picker);
+    captureRaidSession.mockClear();
+    try {
+      await mountPage('/tasks/maps');
+      await wrapper.get('[data-testid="start-raid-position"]').trigger('click');
+      await flushPromises();
+      const session = captureRaidSession.mock.lastCall![0];
+      expect(session.status.value).toBe('watching');
+      session.setFollow(true);
+      selectedMap.value = 'map-2';
+      await nextTick();
+      expect(session.status.value).toBe('watching');
+      expect(session.follow.value).toBe(true);
+      expect(picker).toHaveBeenCalledOnce();
+      metadataStoreMock.currentGameMode = 'pve';
+      await nextTick();
+      expect(session.status.value).toBe('watching');
+      await wrapper.vm.$router.replace('/tasks');
+      await vi.waitFor(() =>
+        expect(wrapper.find('[data-testid="start-raid-position"]').exists()).toBe(false)
+      );
+      expect(session.status.value).toBe('watching');
+      expect(picker).toHaveBeenCalledOnce();
+    } finally {
+      vi.unstubAllGlobals();
+      Object.defineProperties(preferencesStoreMock, {
+        getTaskPrimaryView: previousProperties.getTaskPrimaryView,
+        getTaskMapView: previousProperties.getTaskMapView,
+      });
+    }
+  });
   it('closes full screen and skips the view restore when the map view is left', async () => {
     const mapViewRef = ref('map-1');
     preferencesStoreMock.getTaskPrimaryView = 'maps';
@@ -1107,6 +1582,18 @@ describe('tasks page', () => {
     isGlobalTaskMock.mockImplementation((task: Task) => task.id === 'task-global');
     await mountPage();
     expect(wrapper.text()).not.toContain('page.tasks.global_tasks_section');
+  });
+  it('keeps story guidance alongside an available essential task only for the selected trader', async () => {
+    visibleTasksRef.value = [{ ...mapTask, id: 'starter', traderTaskGroup: 0 }];
+    preferencesStoreMock.getTaskPrimaryView = 'traders';
+    preferencesStoreMock.getTaskTraderView = 'therapist';
+    await mountPage();
+    expect(wrapper.get('[data-testid="task-card"]').text()).toBe('starter');
+    expect(wrapper.get('[data-testid="trader-story"]').text()).toBe('therapist');
+    preferencesStoreMock.getTaskSecondaryView = 'completed';
+    await mountPage('/traders/tasks?status=completed');
+    expect(preferencesStoreMock.getTaskSecondaryView).toBe('completed');
+    expect(wrapper.find('[data-testid="trader-story"]').exists()).toBe(false);
   });
   it('sections the trader view like the in-game task list', async () => {
     visibleTasksRef.value = [

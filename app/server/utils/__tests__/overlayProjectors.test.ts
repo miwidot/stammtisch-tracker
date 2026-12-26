@@ -75,6 +75,8 @@ describe('endpoint overlay projectors', () => {
               sourceQuestId: 'quest-a',
               parentObjectiveId: 'main',
               description: 'Find',
+              possibleLocations: [{ map: { id: 'map' }, positions: [{ x: 1, y: 2, z: 3 }] }],
+              visibilityConditionIds: ['main'],
             },
           },
         },
@@ -102,6 +104,8 @@ describe('endpoint overlay projectors', () => {
     expect(regular[0]?.objectives?.child).toMatchObject({
       parentObjectiveId: 'main',
       description: 'Finden',
+      possibleLocations: [{ map: { id: 'map' }, positions: [{ x: 1, y: 2, z: 3 }] }],
+      visibilityConditionIds: ['main'],
     });
     expect(regular[1]?.objectives?.orphan).not.toHaveProperty('parentObjectiveId');
     const pve = projectStoryChapters(data, 'pve', 'de');
@@ -560,6 +564,39 @@ it('consumes valid extract rules and cues and leaves malformed ones unconsumed',
       extractCues: { map: { exit: { name: 'exit', cues: [], reference: 'x' } } },
     })
   ).toEqual(['extractRequirements', 'extractCues']);
+});
+it('consumes valid root seasonalPerksBySeason and flags malformed or scoped copies as unconsumed', () => {
+  const validSeasonOne = '69e232a764dfe95549003f0f';
+  const syntheticSeasonTwo = '6a0000000000000000000002';
+  const validBySeason = {
+    [validSeasonOne]: {
+      perk: { id: 'perk', effects: [{ effectId: 'insurance_disabled' }] },
+    },
+    [syntheticSeasonTwo]: {},
+  };
+  expect(unknownOverlaySections({ ...overlay, seasonalPerksBySeason: {} })).toEqual([]);
+  expect(unknownOverlaySections({ ...overlay, seasonalPerksBySeason: validBySeason })).toEqual([]);
+  for (const invalid of [
+    null,
+    [],
+    { 'preview:untar-control': {} },
+    { 'season-2': {} },
+    { [validSeasonOne]: null },
+    { [validSeasonOne]: { perk: { id: 'other', effects: [] } } },
+    { [validSeasonOne]: { perk: { effects: 'bad' } } },
+    { [validSeasonOne]: { 'preview:untar-control:perk': { effects: [] } } },
+  ]) {
+    expect(unknownOverlaySections({ ...overlay, seasonalPerksBySeason: invalid })).toEqual([
+      'seasonalPerksBySeason',
+    ]);
+  }
+  expect(
+    unknownOverlaySections({
+      ...overlay,
+      modes: { 'pvp-season': { seasonalPerksBySeason: validBySeason } } as OverlayData['modes'],
+      locales: { en: { seasonalPerksBySeason: validBySeason } } as OverlayData['locales'],
+    })
+  ).toEqual(['modes.pvp-season.seasonalPerksBySeason', 'locales.en.seasonalPerksBySeason']);
 });
 it.each([
   [undefined, true],

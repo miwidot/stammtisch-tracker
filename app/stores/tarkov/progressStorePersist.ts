@@ -1,7 +1,7 @@
 import { defaultState, migrateToGameModeStructure, type UserState } from '@/stores/progressState';
 import {
-  blockAccountRecoveryRetentionForOwner,
   markAccountRecoveryRetentionBlocked,
+  retainOtherSeasonProgress,
   saveAccountRecoveryCopy,
 } from '@/stores/tarkov/accountRecovery';
 import {
@@ -11,24 +11,31 @@ import {
   parsePersistedProgressState,
   progressPersistStorage,
   progressStorageSerializer,
+  rekeySavedGuestProgress,
   setActiveProgressWritesBlocked,
   type PersistedProgressSnapshot,
   type GuestProgressSource,
 } from '@/stores/tarkov/localStorage';
-import { hasRetainableModeProgress } from '@/stores/tarkov/progressMerge';
 import { relieveProgressStoragePressure } from '@/stores/tarkov/storageQuota';
-import { saveSupersededProgressCopy } from '@/stores/tarkov/supersededProgress';
-import { ACTIVE_SEASON_NUMBER, GAME_MODES } from '@/utils/constants';
+import { getTrackingGameMode } from '@/utils/constants';
 import { logger } from '@/utils/logger';
 import { sanitizeOwnedUserState } from '@/utils/progressSanitizers';
 import { STORAGE_KEYS } from '@/utils/storageKeys';
 import { getCurrentSupabaseUserId, parseUserScopedStorage } from '@/utils/userScopedStorage';
+import type { TaskIdAliases } from '@tarkovtracker/progress-contracts/taskIdAliases';
 import type { StateTree, PiniaPluginContext } from 'pinia';
 const QUOTA_CHECK_INTERVAL_MS = 60000;
 let lastQuotaCheckTime = 0;
 let resettingProgressMemory = false;
 const guestProgressSources = new WeakMap<StateTree, GuestProgressSource>();
 let serializedGuestSource: { value: string; source?: GuestProgressSource } | null = null;
+export const rekeyHydratedGuestProgress = async (
+  state: StateTree,
+  ledger: TaskIdAliases
+): Promise<void> => {
+  const source = guestProgressSources.get(state);
+  if (source) await rekeySavedGuestProgress(source, ledger);
+};
 /** Session reset clears memory; its caller separately retains, restores, or clears durable progress. */
 export const resetProgressStoreMemory = (store: {
   $patch: (mutator: (state: UserState) => void) => void;
@@ -60,21 +67,12 @@ const manageQuota = (now: number, neededSpace: number): void => {
   lastQuotaCheckTime = now;
   relieveProgressStoragePressure(neededSpace);
 };
-const hasMismatchedSeasonalProgress = (state: UserState): boolean =>
-  typeof state.seasonalSeasonNumber === 'number' &&
-  state.seasonalSeasonNumber !== ACTIVE_SEASON_NUMBER &&
-  hasRetainableModeProgress(state.seasonal);
-/** Retain stale-season progress before sanitizing drops it; throws when it cannot be kept. */
-const preserveMismatchedSeasonalCopy = (ownerId: string | null, state: UserState): void => {
-  if (!ownerId || !hasMismatchedSeasonalProgress(state)) return;
-  const saved = saveSupersededProgressCopy(
-    ownerId,
-    GAME_MODES.SEASONAL,
-    state.seasonalSeasonNumber as number,
-    cloneStateSnapshot(state.seasonal)
-  );
-  if (saved) return;
-  blockAccountRecoveryRetentionForOwner(ownerId);
+/**
+ * Retain other-season progress before sanitizing drops it. An account's load stops when that fails.
+ * Signed-out progress still loads: the write guard keeps the stored value until the copy is saved.
+ */
+const preserveOtherSeasonProgress = (value: string): void => {
+  if (retainOtherSeasonProgress(value) || !parseUserScopedStorage(value)?._userId) return;
   setActiveProgressWritesBlocked(true);
   throw new Error('Could not retain stale-season progress before sanitizing it');
 };
@@ -118,9 +116,9 @@ const discardForeignState = (value: string, storedUserId: string, currentUserId:
 const restoreScopedState = (value: string): UserState => {
   const wrapped = parseUserScopedStorage<UserState>(value);
   const currentUserId = getCurrentSupabaseUserId();
+  preserveOtherSeasonProgress(value);
   if (!wrapped) return restoreLegacyFormat(value, currentUserId);
   const storedUserId = wrapped._userId;
-  preserveMismatchedSeasonalCopy(storedUserId, wrapped.data);
   if (storedUserId === currentUserId) {
     return sanitizeOwnedUserState(migrateToGameModeStructure(wrapped.data));
   }
@@ -138,7 +136,7 @@ const deserialize = (value: string): UserState => {
     const restored = restoreScopedState(value);
     if (getCurrentSupabaseUserId() === null)
       progressStorageSerializer.reset(parsePersistedProgressState(value, null));
-    return restored;
+    return { ...restored, currentGameMode: getTrackingGameMode(restored.currentGameMode) };
   } catch (e) {
     logger.error('[TarkovStore] Error deserializing localStorage:', e);
     return structuredClone(defaultState);

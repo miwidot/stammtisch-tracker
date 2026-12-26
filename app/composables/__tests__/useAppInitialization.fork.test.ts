@@ -67,6 +67,12 @@ vi.mock('vue-i18n', async (importOriginal) => ({
     setLocale,
   }),
 }));
+vi.mock('@/stores/useEftLogLiveSyncStore', () => ({
+  useEftLogLiveSyncStore: () => ({
+    suspendForSessionChange: vi.fn(),
+    rehydrateForSession: vi.fn(async () => {}),
+  }),
+}));
 vi.mock('@/utils/logger', () => ({
   logger: {
     debug: vi.fn(),

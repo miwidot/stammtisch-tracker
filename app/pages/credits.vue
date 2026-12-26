@@ -44,8 +44,8 @@
   // Fork: the live contributor list needs a GitHub API call; off unless UPSTREAM_GITHUB_ENABLED.
   const upstreamGithubEnabled = useRuntimeConfig().public.upstreamGithubEnabled === true;
   const teamLinkClasses =
-    'text-info-400 hover:text-info-300 focus-visible:ring-primary-500 inline-flex min-h-11 items-center gap-1.5 rounded text-sm transition-colors focus-visible:ring-2 focus-visible:outline-none';
-  const SECTION_CLASSES = 'bg-surface-900/80 rounded-lg border border-white/10 p-5 sm:p-6';
+    'text-info-400 hover:text-info-300 focus-visible:ring-primary-400 inline-flex min-h-11 items-center gap-1.5 rounded text-sm transition-colors focus-visible:ring-2 focus-visible:outline-none';
+  const SECTION_CLASSES = 'bg-surface-900/80 rounded-lg border border-line p-5 sm:p-6';
   const sectionClasses = (section: CreditSection) => [
     SECTION_CLASSES,
     section.fullWidth ? 'md:col-span-2' : '',

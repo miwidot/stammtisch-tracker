@@ -14,8 +14,9 @@ Payload extraction is off: prerendered documents inline their Nuxt payload becau
 or client document that references one fails the build.
 The `pages:extend` hook maps public routes to wrappers in `app/features/seo-pages/` and keeps the
 tracker modules in `app/pages/`. Most tracker wrappers pass their header through the module's
-`header` slot and render the same header in the prerendered fallback. The hideout wrapper renders
-its header and English PvP station requirements above the client-only tracker. Each station and
+`header` slot and render the same header in the prerendered fallback. Needed Items and Hideout render their public PvP data in a
+collapsed Game reference after the tracker, outside the client-only boundary. The mode and
+progress explanation stay inside the disclosure alongside the prerendered data. Each station and
 level has a fragment target in the initial HTML, so links can open the reference before hydration.
 Resource guides render their full article. Navigation, personal state, supporter checkout,
 changelog requests, and application initialization run only in the browser. English HTML hydrates
@@ -29,10 +30,13 @@ validates UUID/mode paths and reads the static profile shell without querying a 
 `index.html` stays the prerendered homepage; top-level `404.html` gives unknown paths and invalid
 resource slugs real 404 responses. Legacy aliases remain HTTP 301 redirects.
 
+Production Vite builds include only the `seo` namespace in the route metadata module.
+The full English locale remains the source for i18n and Node prerender validation.
+
 Preview title, card, and image-tag behavior is implemented in
 [`routeSeo.ts`](../app/utils/routeSeo.ts). The global `theme-color` is configured in
 [`nuxt.config.ts`](../nuxt.config.ts). Guide image settings are declared in
-[`resourceData.ts`](../app/features/resources/resourceData.ts).
+[`resourceData.ts`](../app/utils/resources/resourceData.ts).
 
 The [prerender validator](../app/utils/prerenderOutput.ts) checks initial link-preview metadata
 at build time. The [SEO preview smoke suite](../scripts/preview/smoke/seo.smoke.mjs) checks deployed
@@ -194,6 +198,7 @@ builds. This is a Vite build-time variable, not Nuxt runtime configuration.
 | Variable                                        | Description                                                     | Required   |
 | ----------------------------------------------- | --------------------------------------------------------------- | ---------- |
 | `NUXT_SUPABASE_SERVICE_KEY`                     | Supabase service role key                                       | Yes (prod) |
+| `NUXT_MAP_AVAILABILITY_SERVICE_TOKEN`           | Private quest availability token shared with the API Worker     | As used    |
 | `NUXT_TARKOV_JSON_BASE_URL`                     | Static game-data JSON base URL override                         | No         |
 | `NUXT_LOG_SINK_URL`                             | Centralized server log sink (HTTPS)                             | No         |
 | `NUXT_TWITCH_CLIENT_ID`                         | Twitch API client ID                                            | No         |
@@ -208,6 +213,7 @@ builds. This is a Vite build-time variable, not Nuxt runtime configuration.
 | `API_PUBLIC_ROUTES`                             | Routes exempt from auth (the Siteverify relay is always public) | No         |
 | `API_TRUST_PROXY`                               | Trust proxy headers (auto-detected on Cloudflare)               | No         |
 | `STRIPE_SECRET_KEY`                             | Stripe API secret key                                           | Yes (prod) |
+| `STRIPE_PORTAL_CONFIGURATION_ID`                | Stripe Customer Portal configuration for current plan switches  | Yes (prod) |
 | `STRIPE_PRICE_SCAV_MONTHLY`                     | Stripe price ID for Scav monthly plan                           | Yes (prod) |
 | `STRIPE_PRICE_SCAV_6MONTH`                      | Stripe price ID for Scav 6-month plan                           | Yes (prod) |
 | `STRIPE_PRICE_SCAV_YEARLY`                      | Stripe price ID for Scav yearly plan                            | Yes (prod) |
@@ -217,6 +223,8 @@ builds. This is a Vite build-time variable, not Nuxt runtime configuration.
 | `STRIPE_PRICE_CHAD_MONTHLY`                     | Stripe price ID for Chad monthly plan                           | Yes (prod) |
 | `STRIPE_PRICE_CHAD_6MONTH`                      | Stripe price ID for Chad 6-month plan                           | Yes (prod) |
 | `STRIPE_PRICE_CHAD_YEARLY`                      | Stripe price ID for Chad yearly plan                            | Yes (prod) |
+| `NUXT_STRIPE_CAPPED_PASS_PRICE`                 | Server-only Stripe Price ID for the one-time Season 2 pass      | With flag  |
+| `NUXT_PUBLIC_SEASON_PASS_ENABLED`               | Enables pass sales; defaults to false and requires a Price ID   | No         |
 | `NUXT_ACCOUNT_IP_HASH_SECRET`                   | HMAC secret for account-level IP audit records                  | Yes (prod) |
 | `NUXT_TARKOV_DEV_PROFILE_CACHE_TTL_MS`          | Tarkov.dev profile shared-cache TTL in milliseconds             | No         |
 | `NUXT_TARKOV_DEV_PROFILE_RATE_LIMIT_PER_MINUTE` | Per-IP profile-import requests per minute                       | No         |
@@ -227,6 +235,16 @@ builds. This is a Vite build-time variable, not Nuxt runtime configuration.
 | `NUXT_SHARED_PROFILE_RATE_LIMIT_PER_MINUTE`     | Per-IP shared-profile requests per minute                       | No         |
 | `NUXT_SHARED_PROFILE_CACHE_TTL_MS`              | Shared-profile shared-cache TTL in milliseconds                 | No         |
 | `NUXT_TURNSTILE_SECRET_KEY`                     | Server-side Turnstile secret for profile imports                | No²        |
+
+Contributor attribution for the official repository is refreshed from public GitHub data at build
+time and bundled in the server's public contributor response; the Credits page and footer use the
+same endpoint. When GitHub is unavailable or pagination is incomplete, the build uses the
+checked-in last-known public snapshot in `scripts/nuxt/data/contributors.json` (refresh it from a
+verified complete contributor list if the fallback becomes stale). Runtime exclusion settings
+still apply; custom repository overrides retain live GitHub fetching.
+
+The Siteverify relay and `/api/tarkov-dev/account-names` stay public when
+`API_PUBLIC_ROUTES` is overridden. Both routes enforce their own rate limits.
 
 `OVERLAY_TOKEN` is required for private overlay fetches in production, previews, precompute, and
 local/operator checks such as `pnpm run verify:overlay`. Server and precompute consumers read it
@@ -245,7 +263,8 @@ directly from the process environment; see
 
 **Analytics privacy:** When analytics integrations are enabled and the Clarity project ID
 is valid, Microsoft Clarity skips documents on `/oauth`, `/oauth/*`, and `/auth/callback`
-(including encoded or case-varied paths). It also skips URLs with credential query or
+(including encoded or case-varied paths), plus `/tasks/maps` because its DOM can show
+a private in-raid position. It also skips URLs with credential query or
 hash parameters, including Discord linking callbacks on `/settings`, and documents
 whose same-origin referrer contains one of these sensitive URLs. Malformed URLs also
 skip recording and do not install the router guard, allowing Nuxt's forced initial
@@ -268,15 +287,19 @@ canonical application URL used by `admin-cache-purge`; it has no alias fallback.
 `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` are shared canonical names used by both Nuxt and
 Edge Functions. `DISCORD_BOT_TOKEN`, `DISCORD_GUILD_ID`, `DISCORD_SUPPORTER_ROLE_ID`,
 `DISCORD_LINKED_ROLE_ID`, `CLOUDFLARE_ZONE_ID`, and `CLOUDFLARE_API_TOKEN` are Edge-only.
-`DISCORD_SCAV_ROLE_ID`, `DISCORD_TIMMY_ROLE_ID`, and `DISCORD_CHAD_ROLE_ID` are optional
-Edge-only tier roles for supporter sync (role sync skips the tier role when one is unset). See
+`DISCORD_SCAV_ROLE_ID`, `DISCORD_TIMMY_ROLE_ID`, and `DISCORD_CHAD_ROLE_ID` are required by
+`season-pass-discord-reconcile`. Other supporter sync paths skip unset tier roles. See
 `supabase/functions/.env.example`.
 
 **Cloudflare Workers** (TarkovTracker-API, set via `wrangler secret put` in that checkout):
 
-| Variable                    | Description                                                    | Required   |
-| --------------------------- | -------------------------------------------------------------- | ---------- |
-| `SUPABASE_URL`              | Supabase project URL                                           | Yes        |
-| `SUPABASE_ANON_KEY`         | Supabase anon key                                              | Yes        |
-| `SUPABASE_SERVICE_ROLE_KEY` | Supabase service role key                                      | Yes        |
-| `IP_HASH_SECRET`            | HMAC secret for pseudo-anonymizing IPs in abuse-gate log lines | Yes (prod) |
+| Variable                         | Description                                                    | Required   |
+| -------------------------------- | -------------------------------------------------------------- | ---------- |
+| `SUPABASE_URL`                   | Supabase project URL                                           | Yes        |
+| `SUPABASE_ANON_KEY`              | Supabase anon key                                              | Yes        |
+| `SUPABASE_SERVICE_ROLE_KEY`      | Supabase service role key                                      | Yes        |
+| `IP_HASH_SECRET`                 | HMAC secret for pseudo-anonymizing IPs in abuse-gate log lines | Yes (prod) |
+| `MAP_AVAILABILITY_SERVICE_TOKEN` | Matches the Pages availability credential                      | As used    |
+
+Quest availability requires the same secret on Pages (`NUXT_MAP_AVAILABILITY_SERVICE_TOKEN`) and
+the API Worker (`MAP_AVAILABILITY_SERVICE_TOKEN`).

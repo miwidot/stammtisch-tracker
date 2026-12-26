@@ -7,7 +7,7 @@ Naming: `NUXT_*` = Nuxt private (server-only), `NUXT_PUBLIC_*` = Nuxt public (br
 
 **Nuxt app (Cloudflare Pages):** see the canonical map for `SUPABASE_URL`, `SUPABASE_ANON_KEY`,
 `NUXT_SUPABASE_SERVICE_KEY`, `APP_URL`, `API_ALLOWED_HOSTS`, and `API_TRUST_PROXY`. Plaintext
-`[vars]` stay in `wrangler.toml`; encrypted secrets stay in the Pages dashboard. Previews use
+variables stay in `wrangler.toml`; encrypted secrets stay in the Pages dashboard. Previews use
 `CF_PAGES_URL`. Forwarded headers are trusted only when `API_TRUST_PROXY=true` or `NITRO_PRESET`
 is explicitly set to a `cloudflare*` preset.
 
@@ -16,10 +16,54 @@ is explicitly set to a `cloudflare*` preset.
 See the canonical map for `STRIPE_SECRET_KEY` and the nine `STRIPE_PRICE_*` IDs used by the Nuxt
 `/api/stripe/checkout` route to create Checkout Sessions.
 
+When changing prices for new signups, create replacement recurring Prices on the existing Stripe
+products and set the `tarkovtracker_supporter_tier` metadata on each new Price to `scav`, `timmy`, or
+`chad`. Update the checkout IDs in `[env.production.vars]` in `wrangler.toml` and match the prices
+shown on the supporter page. Keep the original Prices available for existing subscriptions and leave
+those subscriptions on their current Prices.
+
+Prepare a Stripe Customer Portal configuration that offers the same prices as Checkout for voluntary
+plan switches. Set `STRIPE_PORTAL_CONFIGURATION_ID` in `[env.production.vars]` alongside the new
+Checkout IDs so the site switches both together. Keep the current live portal configuration in use
+while preparing its replacement. An existing subscription stays on its current Price until the
+supporter chooses a different plan.
+
 The supporter page allows one Checkout request at a time across all tiers and the one-time form.
 For up to 24 hours, retrying a failed request with the same selection in the same page uses the
 same attempt ID. The route scopes that ID to the signed-in user before passing it to Stripe as
 an idempotency key. Clients served before this change can still omit the ID.
+
+#### Supporter funnel reporting
+
+In GA4 Explore, create a closed funnel starting with `page_view` on the `/supporter` page
+(`Page path and screen class` equals `/supporter`). Follow with `support_offer_click`,
+`support_checkout_request`, and `support_checkout_created`. Use indirectly followed steps
+within one day and break down by device category. For the dashboard entry path, start with
+`support_banner_impression`, then `support_banner_click`, then the support page.
+
+For the sign-in step, create a separate funnel from `support_offer_click` with
+`login_required = yes` to `support_login_complete` and then `support_checkout_request`.
+Register event-scoped custom dimensions for `login_required`, `offer_type`, `tier`, and
+`billing_interval` before collecting the baseline. Review `support_checkout_error` alongside
+the handoff rate. GA4 measures the opted-in audience on browsers where its tag loads. A GA4
+handoff means Checkout returned a redirect URL.
+
+For paid, expired, open, and completed-unpaid Checkout Sessions, run the aggregate Stripe report
+with the live TarkovTracker account's restricted key (Checkout Sessions read access only).
+Inject `STRIPE_REPORTING_KEY` from the operator's secret store. The key stays out of app and CI
+configuration.
+
+```sh
+node scripts/ops/supporter-checkout-funnel.mjs YYYY-MM-DD YYYY-MM-DD
+```
+
+The report uses UTC session creation dates, with an exclusive end. Use weekly cohorts and a
+rolling 90-day view ending at least a week ago so payment outcomes have time to settle. Divide
+paid sessions by created sessions for that cohort. A session can expire without a payment
+attempt, and a completed-unpaid session can still settle. The report counts sessions, including
+repeat tips and new subscription checkouts. Renewals, refunds and disputes are tracked in Stripe
+Billing and Payments. Use each system's own denominator because Stripe includes payments from
+people who declined GA4 consent and people who never returned from Checkout.
 
 ### Stripe webhook (Supabase Edge Function `stripe-webhook`)
 
@@ -34,8 +78,9 @@ Set these in Supabase Dashboard → Project Settings → Edge Functions (canonic
 - `STRIPE_SECRET_KEY` (Stripe Dashboard → Developers → API keys); required so refund and
   dispute events can correlate the charge back to its subscription/customer before revoking
   supporter access. The function refuses to start without it.
-- The nine `STRIPE_PRICE_*` IDs; the webhook uses these IDs as the source of truth when a customer
-  changes plans in Stripe's portal.
+- Keep the original nine `STRIPE_PRICE_*` IDs in Supabase. The webhook recognizes these IDs for
+  grandfathered subscriptions. It reads `tarkovtracker_supporter_tier` from replacement Stripe
+  Prices so a voluntary plan change follows the current Price's tier.
 - `SUPABASE_SERVICE_ROLE_KEY` and `SUPABASE_URL` (auto-injected in hosted Supabase)
 - `DISCORD_BOT_TOKEN`, `DISCORD_GUILD_ID`, `DISCORD_SUPPORTER_ROLE_ID` for role sync. The
   per-tier role IDs `DISCORD_SCAV_ROLE_ID` / `DISCORD_TIMMY_ROLE_ID` / `DISCORD_CHAD_ROLE_ID` are
@@ -92,6 +137,40 @@ the aggregate progress sink; general, root/local and preview logging stay disabl
 The [approved rollout evidence](https://github.com/tarkovtracker-org/TarkovTracker/issues/960#issuecomment-6908809905)
 records the synthetic delivery/privacy checks and pre-activation PostgreSQL baseline.
 
+## Search and OAuth analytics
+
+App page views omit the `q` search parameter from page paths, locations, and internal referrers.
+Changing or clearing only `q` does not emit a page view. Keep the production web stream's enhanced
+measurement for browser-history page changes and site search disabled. The application sends
+its own page views.
+
+Compare `login_start` with `login_callback` and `login_callback_success` in an ordered funnel.
+Use `login_error` for failures starting OAuth. Callback failures are reported as
+`login_callback_provider_denied`, `login_callback_provider_error`,
+`login_callback_session_timeout`, and `login_callback_session_error`. Callback events carry only
+the known OAuth method (or `unknown`). A start without a callback may reflect abandonment or
+unavailable analytics.
+
+## Guided setup and import analytics
+
+Use `setup_step_view` for the seven guided setup screens. The event carries `setup_step` and,
+after the start screen, `setup_path` (import, manual, or backup). Returning to a step is another
+view. `setup_save_result` reports whether profile or manual catch-up saves were confirmed.
+
+Use `progress_import_started`, `progress_import_preview`, `progress_import_apply`, and
+`progress_import_finished` to measure import attempts. Break down by `import_source`
+(backup, eft_logs, or tarkov_dev) and `import_surface` (guided_setup or settings). On
+`progress_import_finished`, `save_result` is `cloud_confirmed`, `applied`, or `failed`.
+Backup imports and local-only log/profile imports report `applied` when the in-app update
+succeeds without a cloud acknowledgement. A multi-mode Tarkov.dev import emits one save result
+per successfully applied mode, even if a later mode fails. Failures include a bounded
+`failure_reason`. Superseded-progress archives report `recovery_copies_available` when all
+copies are available for review, including copies the browser already had. That flow skips
+preview and apply events. GA4 receives only the categorical values described here.
+
+Register `setup_step`, `setup_path`, `import_source`, `import_surface`, `save_result`,
+and `failure_reason` as event-scoped custom dimensions for GA4 reports.
+
 ## Pre-Deploy Validation
 
 1. `pnpm run format:check`
@@ -101,8 +180,6 @@ records the synthetic delivery/privacy checks and pre-activation PostgreSQL base
 5. `pnpm run supabase:check`
 6. `pnpm run build`
 7. `pnpm run audit:dependencies`
-8. For the tarkov.dev profile cleanup rollout, snapshot `public.user_progress` before applying the
-   destructive cleanup migration.
 
 ## Seasonal Rollover
 
@@ -111,21 +188,29 @@ number selects a fresh `(user_id, seasonal, season_number)` row for every accoun
 remain available for rollback and audit but are excluded from active progress, teams, profiles,
 backups, prestige, realtime, and public API reads.
 
-Prepare and deploy each rollover in two releases during the no-write gap between seasons:
+Stage and verify each rollover during the no-write gap between seasons:
 
 1. Prepare the next `ACTIVE_SEASON` values, matching database functions, metadata assertions, and
-   displayed season copy on separate application and database branches. Run the normal pre-deploy
-   validation plus the Supabase DB and API gateway suites for both final states.
-2. After the previous season's announced cutoff, deploy only the database migration that replaces
+   displayed season copy on separate application and database branches. Set `startsAt` to the
+   exact announced UTC instant and leave `endsAt` as `null` until an end is announced; never
+   estimate one. Run the normal pre-deploy validation plus the Supabase DB and API gateway suites
+   for both final states.
+2. At the cutoff, close the write gate with a forward migration that makes
+   `private.seasonal_tracking_open()` return `false`. Verify that legacy writes are blocked, then
+   remove Seasonal from the app's `TRACKING_GAME_MODES`. Handle any approved data retention cleanup
+   separately while writes are paused.
+3. With the gate still closed, deploy the database migration that replaces
    `private.active_season_number()`, `private.active_season_starts_on()`, and
-   `private.active_season_ends_at()`. Verify all three functions before continuing. During this gap
-   `sync_user_game_mode_progress` skips the Seasonal entry of any client still bundling the previous
-   season number, so no old-season state reaches the new season while those clients keep syncing
-   their persistent PvP and PvE progress normally.
-3. Deploy the application release that updates `ACTIVE_SEASON` in `app/utils/constants.ts`. Verify
-   the app countdown and `/progress` Seasonal row selection before announcing the new season open.
-4. Do not combine the database flip and application constants in one merge because their production
-   deployment order is uncontrolled. Do not delete the previous season's rows.
+   `private.active_season_ends_at()` with the next season's values. Verify all three functions.
+4. When the new catalog and the application release are ready, reopen the database gate in a
+   forward migration that replaces `private.seasonal_tracking_open()` to return `true`. Verify
+   the active season and open gate in production before deploying the app that updates
+   `ACTIVE_SEASON` and adds Seasonal back to `TRACKING_GAME_MODES` in `app/utils/constants.ts`.
+   Use separate merges because the database and app deployment order is uncontrolled.
+5. Verify the app countdown and selector, the new-season `/progress` row, and a Seasonal write.
+   Verify that an app client stamped with the previous season still syncs PvP and PvE while its
+   Seasonal entry is skipped. Confirm that Seasonal API clients are ready to send new-season
+   progress before announcing the opening.
 
 ### Correcting an end time within the active season
 
@@ -274,57 +359,33 @@ integration fails or is unavailable, not the normal path.
 8. Smoke test:
    - `https://tarkovtracker.org`
    - `https://api.tarkovtracker.org/health`
-9. If the tarkov.dev profile cleanup migration shipped, note that old manual backups may still
-   contain historic imported profile snapshots until users regenerate them.
 
-### Admin audit retention rollout
+Older manual backups can contain imported tarkov.dev profile snapshots until regenerated.
 
-Record the pre-deploy `data.lastPurgeAt` from `/api/tarkov/cache-meta`. If the latest purge is already
-older than 90 days, verify that the Pages reader has deployed before the first 04:20 UTC cleanup.
-The new reader can use the audit log until the database migration lands.
+### Admin audit retention
 
-After both deployments, verify the `tarkov_cache_purge` setting through an authorized server
-connection. Confirm the public endpoint returns the same timestamp or a newer successful purge.
-Check the first `admin-audit-log-retention` job result in Supabase Cron. The migration backfills the
-setting before registering cleanup, so no separate production backfill is needed.
+Check the latest `admin-audit-log-retention` result in Supabase Cron. Compare the
+`tarkov_cache_purge` setting through an authorized server connection with
+`data.lastPurgeAt` from `/api/tarkov/cache-meta`. The endpoint should report the same
+timestamp or a newer successful purge, even after older audit rows expire. For deployment order
+and pre-deploy checks, see the [original retention rollout](https://github.com/tarkovtracker-org/TarkovTracker/blob/cc17517efef063c8970308a0cbc38fbcb45064f2/docs/runbook.md#admin-audit-retention-rollout).
 
-### Billing deletion cutover
+### Account deletion recovery
 
-Before merging the billing-safe deletion migration/handler, deploy the prerequisite
-`account-delete` maintenance gate as a separate release. It returns HTTP 503 with
-`Retry-After: 60` before authentication, limiter writes, job claims, team changes, or Auth
-deletion, and requires no new database objects. Account deletion is temporarily unavailable.
+If deletion fails, inspect pending and in-progress jobs and the latest
+`account-deletion-retry` and `inactive-account-cleanup` runs. The HTTP maintenance gate
+does not pause cron. The database jobs roll back team changes if the Auth billing guard
+raises `23514`. A concurrent job change or an error while recording a retry failure can leave the
+job row unchanged. Cron status alone cannot confirm each deletion. Check available database
+warnings and current account and job state before intervening.
 
-Record the prerequisite merge SHA and the production `account-delete` active version/source
-revision from Supabase (not a preview or merely a green CI check). Using a disposable test
-account's valid session, POST to the production function and verify HTTP 503, the retry header,
-and the maintenance error. Confirm that its teams, Auth user, deletion jobs, and limiter state
-remain unchanged. Do not log the session token. Wait for requests already running the old
-function version to drain before proceeding. Record the active version and matching deployed
-source, absence of old-version invocations in logs, and bounded-runtime evidence; a deploy
-success alone does not prove old invocations finished.
+Never restore the old team-first handler after the billing guard migration. If the billing-safe
+handler cannot run, keep or redeploy the maintenance gate under the
+[original cutover safeguards](https://github.com/tarkovtracker-org/TarkovTracker/blob/cc17517efef063c8970308a0cbc38fbcb45064f2/docs/runbook.md#billing-deletion-cutover).
+Verify the active function revision and test both refusal and eligible deletion with disposable
+accounts before restoring service.
 
-Only then merge the billing-safe release. Supabase applies migrations before deploying Edge
-Functions: the already-active gate prevents the old team-first handler from running against
-the new Auth deletion guard during that interval. Verify the expected migration and new active
-function version, then smoke-test the billing-safe refusal and eligible deletion paths with disposable fixtures.
-If rollout fails, keep/redeploy the maintenance gate; never roll back to the old team-first
-handler after the billing guard migration. Remove the gate only in the billing-safe handler
-release.
-
-The HTTP gate does not pause the database cron jobs. Unlike the old HTTP handler's separate
-committed calls, `private.retry_account_deletion` and `private.delete_inactive_account` run
-team preparation and Auth deletion within one transaction. Their callers' per-account
-`BEGIN ... EXCEPTION` blocks roll back those changes when the Auth billing guard raises
-`23514`; failure accounting then runs after that rollback. See migrations
-`20261006120000_retry_failed_account_deletions.sql` and
-`20260930003202_automate_inactive_account_cleanup.sql`. These cron paths do not have the HTTP
-handler's partial team-change gap.
-
-Before the billing migration, inspect pending/in-progress deletion jobs and the latest/running
-`account-deletion-retry` and `inactive-account-cleanup` cron runs. Record the read-only evidence
-and investigate failures or unexpected activity. This prerequisite does not require manually
-disabling cron: any additional operational intervention needs evidence and separate authority.
+### Discord linking and role sync
 
 The Settings Discord card reads the unique username from the matching Discord auth identity, not
 the display name or cached `discord_username` (which may contain a numeric ID or display name).
@@ -512,7 +573,7 @@ formatting out of migration history.
    unexpected modifications, deletes or renames. Replay on an isolated local database with
    `pnpm run supabase:check`. Inspect affected functions, policies, triggers, grants and indexes.
 2. Record Git SHA, CLI version, UTC capture time and verified project ref. Compare the remote ref
-   against the gitignored `supabase/.temp/project-ref`; `project_id` in `supabase/config.toml` is
+   against `ref` in the gitignored `supabase/.temp/linked-project.json`; `project_id` in `supabase/config.toml` is
    local. Check the pending version set and reviewed SQL.
 
    ```sh
@@ -685,20 +746,9 @@ metadata, normalized rows, Seasonal history, archives, preferences and team data
 that still ask for the retired columns or RPCs must update. Keep compatibility account timestamps
 and Realtime for normalized readers within the supported boundary.
 
-Before any production drop, require explicit authorization, exact pending SQL/history, independent
-review, CI, a fresh consistent PostgreSQL 17 custom-format table-only backup and an isolated restore
-receipt. Restore only pre-data and data without network, app/Auth access or scheduled extensions.
-Exclude post-data triggers, grants, FKs and publication. Compare counts and full-row aggregate
-fingerprints. Preserve the private archive and sanitized receipts outside Git. A [pinned synthetic
-rehearsal](../scripts/checks/legacy-progress-cleanup-rehearsal.py) is separate evidence and accepts
-only its original local archive and socket. Never substitute production bytes.
-
-Apply through the normal integration from merged main after all gates pass. The migration uses
-one transaction, a one-second lock timeout, a twenty-second statement timeout and `DROP COLUMN
-RESTRICT`. Lock acquisition can time out, and unexpected dependent database objects abort the
-transaction. Before deployment, verify that supported deployed readers no longer select the
-retired columns. After deployment, verify the ledger, affected catalogs, normalized reads/saves,
-team progress, prestige and backup/import. Physical reclamation
+Verify the migration ledger, normalized reads and saves, team progress, prestige and backup imports.
+The [original drop procedure](https://github.com/tarkovtracker-org/TarkovTracker/blob/cc17517efef063c8970308a0cbc38fbcb45064f2/docs/runbook.md#legacy-pvppve-storage-retirement)
+records the authorization, isolated restore and lock requirements. Physical reclamation still
 requires separate low-traffic maintenance authorization, headroom and a lock/outage plan.
 
 ### Durable leave and kick cooldown rollout (#1031)
@@ -735,6 +785,37 @@ disband fallback with other-mode teams and personal progress intact.
 
 A flag cannot restore expired team rows/events. Use approved recovery if needed. Preserve the
 account-deletion whole-transaction retry behavior for `55P03`.
+
+## Production signals
+
+Log markers do not send notifications. Configure the following starting rules in the approved
+monitoring destination and route to the production on-call owner, including billing operations
+for receipt failures. Send only signal, window, count and build if known; never forward raw
+logs. Group repeats by signal and build. Verify receipt and recovery with a synthetic test
+notification before relying on a rule. Do not trigger live billing failures to test delivery.
+
+- **Availability:** Notify on failed `production-health.yml` runs or no completed run for two
+  hours. This hourly guest browser test exercises rendered startup, not signed-in saves.
+- **Pages:** Investigate five `[monitor] pages_5xx` entries in five minutes. These cover Nitro
+  responses only. Check platform exceptions and edge status metrics separately. The optional
+  `NUXT_LOG_SINK_URL` receives existing server logger calls via request `waitUntil` with a
+  five-second transport timeout, not console markers. Review its data policy before enabling.
+- **Browser:** In the private Worker logs filter `event = runtime_counts`, group by build and
+  sum each counter over 15 minutes. Investigate ten combined Vue, window or rejection signals,
+  any `payload_too_large`, or `failed / (accepted + failed)` above 5% with at least 20 such
+  outcomes. Exclude superseded attempts. [Counters](progress-diagnostics.md#optional-runtime-counters)
+  are opt-in, lossy and client supplied; corroborate before escalating. Silence is not health.
+- **Billing:** Check Stripe Edge Function logs for `[monitor] billing_failed:terminal` immediately
+  or three `[monitor] billing_failed:retryable` in ten minutes. On any nonzero `retryable`,
+  `expired` or `terminal` in Postgres `[monitor] operational_counts`, follow
+  [receipt recovery](stripe-webhook-recovery.md#receipt-monitoring). Deduplicate ongoing incidents.
+- **Database:** Check any nonzero `lock_waits` with the observer below. This samples current
+  database lock waits of at least 30 seconds every ten minutes, not all blocking incidents.
+  Alert if neither `[monitor] operational_ok` nor `[monitor] operational_counts` appears for
+  25 minutes. Verify LOG and WARNING visibility, the `operational-signals` cron owner and run
+  history after migration. Check job failures and log ingestion before assuming a clean run.
+  To suspend a costly monitor, have the database owner pause only this job via an approved
+  forward change and mute its missing-heartbeat rule for the maintenance window.
 
 ## Production database observer
 
@@ -803,39 +884,28 @@ first edit. See [browser progress authority](systems/progress-storage.md#browser
 - Verify a release by editing in two tabs, reloading both and confirming the edit persists with
   no recovery warning.
 
-### Combined task cache contract rollout (v2 to v3)
+### Language-neutral catalog verification
 
-Historical release #826 combined progression and overlay provenance in envelope
-format 2, superseding the incompatible standalone #825 writer. That rollout used
-48 `tasks-core-json-v3-*` language/mode entries and
-`overlay-precompute-manifest-json-v3`. These are historical keys. Current neutral
-readers use the complete release below. Reusing an old writer for a current
-snapshot namespace can replace a newer contract, so rollback always requires the
-matching reviewed producer and snapshots still inside their retention window.
-
-### Language-neutral catalog rollout (#1065)
-
-The production release contains 46 neutral objects across 30 mode catalogs, 3 counts views, and 13 language bundles,
+The production release contains 49 neutral objects across 33 mode catalogs, 3 counts views, and 13 language bundles,
 plus three independently validated whole English import snapshots. Follow the
 [producer-before-consumer order](./systems/overlay-and-precompute.md#release-order).
 
 1. Release the overlay's `overlay-neutral.json` sidecar alongside `overlay.json`.
    Verify both digests and that the sidecar's `$source` names the legacy artifact.
-2. Merge the reviewed Tracker producer while the deployed consumer keeps its old
-   contract. The initial migration runner writes both legacy and neutral catalogs.
+2. Verify the reviewed producer is deployed before changing the consumer.
 3. Read the intended published overlay's `$meta.sha256`, then dispatch
    `precompute-tarkov-data.yml` on `main` with that `expectedOverlaySha` and both
    `lang` and `gameMode` empty. The production-precompute environment owns the KV
    edit and private overlay read credentials. A changed published SHA requires a
    new approved full run before promotion.
-4. Require successful storage/readback for every immutable object, the exact 43
+4. Require successful storage/readback for every immutable object, the exact 49
    scopes in `catalogRelease`, its matching `overlaySha`, and successful results
    for all three English imports. Retain the workflow run and diagnostic artifact.
    A filtered run, preview namespace, or older localized manifest cannot satisfy
    this gate.
 5. Promote the consumer after the complete production manifest is available.
    Supply the private overlay read token through the `OVERLAY_TOKEN` process
-   environment or a secret store. `pnpm run verify:overlay` must report all 46 scopes current and three current
+   environment or a secret store. `pnpm run verify:overlay` must report all 49 scopes current and three current
    imports. It checks raw response digest/length, release timestamp, precompute
    source, cache policy, and overlay identity, retrying one concurrent release
    change. A `STALE` fallback does not certify the active release.
@@ -846,9 +916,9 @@ plus three independently validated whole English import snapshots. Follow the
    Require one `strings` request and zero game-data requests respectively. Check
    mode-specific objective translations with stable task/objective IDs. Retain
    production evidence before closing the issue.
-7. Retire the legacy localized writer after promotion and verification. Preserve
-   the whole English import producer. Rollback must use a compatible reviewed
-   application and complete snapshots whose seven-day retention has not expired.
+7. Preserve the whole English import producer. Roll back only with a compatible reviewed
+   application and complete snapshots within their seven-day retention window. Never pair
+   a legacy localized writer with the current snapshot namespace.
 
 ### EFT import snapshot rollout (#1161)
 
@@ -864,7 +934,7 @@ the consumer. Verify all three target envelopes in the selected namespace, their
 expected overlay SHA, fresh storage time, and whole catalog shape. A current
 neutral manifest alone cannot establish import readiness. An English-only
 maintenance refresh can update imports, but leaves the neutral manifest unchanged.
-Use the unfiltered run for the combined language-neutral release so the 46 neutral
+Use the unfiltered run for the combined language-neutral release so the 49 neutral
 scopes and all imports carry the intended source-overlay identity.
 
 After deployment, all three `tasks-import?gameMode=` requests must return 200 and
@@ -881,10 +951,96 @@ The automatic-level removal migration is schema only. New clients and database w
 existing level until refresh, except through an intentional newer reset epoch. Refresh clients
 before validating manual level editing. See [manual player levels](systems/progress-storage.md#manual-player-levels).
 
-Production JSON offsets were removed by bounded maintenance on 2026-10-12, and a read-only
-sweep of the full user range found no remaining `xpOffset` in `user_progress`,
-`user_game_mode_progress`, `user_profile_mode_progress`, or `user_prestige_runs`. The one-off
-cleanup script has been retired ([#1168](https://github.com/tarkovtracker-org/TarkovTracker/issues/1168));
-recover it from git history only after re-reviewing its lock order against Realtime and auth.
-Frontend rollback to an automatic-level client is unsupported because offsets are no longer
-authoritative.
+[Cleanup #1168](https://github.com/tarkovtracker-org/TarkovTracker/issues/1168) removed stored offsets.
+Do not roll back to automatic-level clients or rerun the retired maintenance script.
+
+### Season 2 Supporter Pass rollout
+
+The $20.00 USD pass does not create a subscription, modify a current plan, or add
+donation credit. Access starts at confirmed payment. The original Stripe price
+and open checkouts keep the later of 90 days and the official season end, including
+open coverage while that end is unknown. New offers have a 365-day ceiling,
+even with no known end. Record the confirmed UTC end promptly and disable sales at wipe end.
+The pass grants no in-game items or Battle Pass access.
+
+Create a separate one-time $20 Stripe product and price with the new wording.
+Never register the original price. After applying the ceiling migration, insert
+the new price ID in `public.capped_pass_prices(price_id)` with a privileged connection.
+Set `NUXT_STRIPE_CAPPED_PASS_PRICE` to that ID. Reservations fail closed if the
+price is unregistered. A failed payment that restarts checkout gets current terms.
+
+The admin page alerts staff after nine months when the cap limits effective access.
+Admins can raise the ceiling by 1–365 days per audited action before expiry.
+Confirm the new date and enter a reason. Stale submissions cannot double-extend
+a pass. A confirmed earlier wipe end still applies. The app warns buyers at eleven
+months or 30 days before a revised ceiling. Notices clear on expiry or revocation.
+
+During December UTC, after the pass migrations, run `scripts/ops/christmas-2026-members.sql`
+once to recognize existing active paid members. The trigger records subsequent active
+subscriptions and one-time support through December 31 UTC. Check members whose
+access ended before rollout separately against verified payment history. December
+Season 2 purchases qualify from paid receipts and lose the award on revocation.
+The badge follows public profile consent and Streamer Mode.
+For the separate cosmetic Founder badge, set the server-only
+`NUXT_PROFILE_CHRISTMAS_FOUNDER_USER_ID` to the approved account UUID in the production Pages
+environment. Leave it blank in other environments unless explicitly testing. The Founder badge
+uses the same artwork and visibility rules, but does not grant the paid award, access, or perks.
+
+Sales are off by default. Deploy the additive database migration and Stripe webhook
+before enabling the UI. In an isolated Stripe sandbox, create a dedicated active
+one-time USD Price of 2,000 cents, configure `NUXT_STRIPE_CAPPED_PASS_PRICE`, and keep the
+webhook signing secret and API key in that environment's secret store. Ensure
+`checkout.session.completed`, `checkout.session.async_payment_succeeded`,
+`checkout.session.async_payment_failed`, `checkout.session.expired`,
+`charge.refunded` and `charge.dispute.created` are delivered. Enable
+`NUXT_PUBLIC_SEASON_PASS_ENABLED` only in the test deployment after setting up
+a test season window. Use a fake account and Stripe test payment instruments to
+verify cross-tab checkout reuse, successful and delayed payment, a refund, and
+expiry with and without an underlying subscription.
+
+For early sales, use the actual checkout opening time as starts_at. Access begins
+on payment. Leave ends_at null until the official end is confirmed. Create
+a separate active one-time USD Price of 2,000 cents in live Stripe and configure its live
+ID as NUXT_STRIPE_CAPPED_PASS_PRICE. Never use the sandbox Price in production.
+Deploy `season-pass-discord-reconcile` and configure an authenticated runner to
+POST every minute using the service role secret from the runtime secret store.
+Set `DISCORD_BOT_TOKEN`, `DISCORD_GUILD_ID` and distinct numeric role IDs for
+`DISCORD_SUPPORTER_ROLE_ID`, `DISCORD_SCAV_ROLE_ID`, `DISCORD_TIMMY_ROLE_ID` and
+`DISCORD_CHAD_ROLE_ID`. Incomplete configuration returns 503 before claiming jobs.
+See the [worker](../supabase/functions/_shared/seasonPassDiscord.ts) for batch
+and concurrency limits. For lease recovery, retry timing and role corrections,
+inspect `public.claim_season_pass_discord()` and `public.finish_season_pass_discord(jsonb)`
+in the target database using the [read-only schema checks](#database-migrations).
+On `more: true`, run again after the current call. Alert on persistent 503s or
+growing overdue counts in `private.season_pass_discord_jobs`.
+Verify a grant, unlink during sync, refund,
+expiry and a late season extension in a test guild. Verify that a delayed
+payment updates an open tab through `season_pass_notifications`. Confirm Checkout
+disclosures before enabling the flag. Do not use payment links
+in place of the authenticated checkout. Stripe session funnel reporting tags this
+offer as `season_pass`.
+
+To stop new sales, turn the flag off and expire open pass Checkout Sessions in
+Stripe if they must not settle. Keep the webhook and Discord worker running for
+existing passes and pending settlements. Checkout stops creating Sessions after
+23 hours and searches Stripe for the original attempt. After 24 hours only a
+complete negative lookup in the original Stripe account can release an unbound
+reservation. Investigate ambiguous matches or incomplete scans in Stripe before
+allowing a replacement. A full pass refund revokes only that pass. A dispute
+applies the account-wide [chargeback rule](account-retention.md).
+
+The pass entitlement ends when its account is removed. A detached payment
+receipt retains no account ID and cannot grant access. Billing operators should
+monitor the service-only `public.detached_season_pass_receipts` queue. Reconcile
+the PaymentIntent in Stripe and record the disposition before setting
+`reviewed_at` on that attempt in `public.season_supporter_passes`. Verify the
+queue with sandbox payments before launch. The local database suite races
+settlement and deletion in both orders using separate transactions. The ledger retains the
+season, attempt and Stripe references, state, and timestamps, but no account ID.
+Treat Stripe references as billing data: they still link to Stripe records.
+There is no automatic receipt deletion in this rollout. Before live sales, the billing and
+privacy owners must document how long resolved detached receipts may be kept,
+who can access them, and how they are deleted. Keep unresolved receipts through
+settlement, refund, or dispute review; never delete them as part of application
+rollback. Schema retirement requires a separate forward migration after any
+outstanding settlements, refunds, and retention obligations have been reviewed.

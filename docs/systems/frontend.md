@@ -20,7 +20,21 @@ await against context invalidation.
 ## App bar
 
 `app/shell/AppBar.vue` uses equal outer tracks on large screens to center search in the 56 px app bar.
-The left groups the sidebar toggle with cloud or local save status. The right zone groups utility
+When either side needs more than its equal share, search moves off center, then narrows, so the controls stay on screen.
+The left groups the sidebar toggle with cloud or local save status and the unified EFT Live Sync
+indicator (`AppBarLogSyncIndicator.vue`). It always shows both watcher icons, muted until linked.
+The shared popover offers read-only folder setup where supported. When the browser doesn't provide
+folder access (Brave disables it by default), the popover and Settings → Imports name both
+missing features, automatic quest sync and live map position. They suggest desktop Chrome or
+another browser with folder access. They also offer manual log import and link to the
+[TarkovMonitor guide](https://tarkovtracker.org/resources/tarkovmonitor) for quest sync only on Windows. A compact `Resume` label appears when either
+linked folder needs permission.
+The log section pairs **Sync now** with Live Auto-Sync and shows the detected raid map.
+Routine checks leave the Live badge and toolbar indicator steady. The button shows progress
+during a manual sync. When another tab is watching the logs, the button waits for a status
+update and allows retry after eight seconds without a response. In-raid position groups the screenshot watcher, Follow, and map
+auto-switch settings (`AppBarMapAutoSwitchSection.vue`). Expand the screenshot folder name
+to change or forget it. The right zone groups utility
 controls (Discord, Activity for signed-in players, Help, and guest Preferences) to the left of a
 divider, followed by Supporter and Account or Sign In. On narrow mobile viewports (below 440 px),
 those utility controls collapse into a compact More menu so search, save status, Supporter, and
@@ -146,8 +160,10 @@ and [Pages Function billing](https://developers.cloudflare.com/pages/functions/p
 
 ### Cloudflare cache rule
 
-Verify that the Pages deployment with the admin `?fresh=1` read is live before applying the rule.
-Create a zone Cache Rule for this public route on `tarkovtracker.org`. Use the default cache key
+**Owner approval required.** In the `tarkovtracker.org` zone, inspect Caching → Cache Rules,
+rule order and the current deployment first. Save the prior rules and version. Do not duplicate
+an existing config rule or expand eligibility to `/api/*`. Verify that the Pages deployment
+with the admin `?fresh=1` read is live. For **Twitch config**, use the default cache key
 and set cache eligibility to **Eligible for cache**. For Edge TTL, use the origin cache-control
 header and bypass caching when the header is missing. Leave Browser TTL governed by the origin.
 Keep existing rules in place.
@@ -176,7 +192,67 @@ GETs carrying `Cache-Control` also stay outside the rule, including explicit byp
 older admin tabs. The existing admin save purges the tag with a fallback to the two exact public URLs.
 The separate `PURGE` branch supports the internal method used by
 [Cloudflare's single-file purge API](https://developers.cloudflare.com/cache/how-to/purge-cache/purge-by-single-file/#cache-rules-that-match-on-request-properties).
-Disable this rule to roll back edge caching.
+Disable only a newly introduced rule or restore the prior version to roll back edge caching.
+
+#### Twitch live candidate and verification
+
+For **Twitch live**, propose a separate zone rule for the canonical client request. Use the
+[Cache Rules settings](https://developers.cloudflare.com/cache/how-to/cache-rules/settings/)
+above for both rules: **Eligible for cache**, Edge TTL **Use cache-control header if present,
+bypass cache if not** (`bypass_by_default`), Browser TTL **Respect origin**, no status TTL
+overrides. Keep the full query in the default key; never merge channels. Do not override
+`no-store`, or include the admin endpoint. Confirm no later rule reverses these settings.
+
+```text
+(http.host eq "tarkovtracker.org" and ssl
+ and http.request.method eq "GET"
+ and http.request.uri.path eq "/api/twitch/live"
+ and starts_with(http.request.uri.query, "channel=")
+ and http.request.uri.query ne "channel="
+ and not (http.request.uri.query contains "&")
+ and not http.request.headers.truncated
+ and not any(lower(http.request.headers.names[*])[*] in {
+   "authorization" "cache-control" "origin" "forwarded" "x-forwarded-host"
+   "x-forwarded-scheme" "x-host" "x-original-url" "x-rewrite-url"
+   "x-http-method" "x-http-method-override" "x-method-override"
+ }))
+```
+
+Use the expression editor and validate against the actual plan before activation. The handler
+validates the channel; malformed values and upstream exceptions return HTTP 200 with `no-store`.
+Config queries and failed override reads also return `no-store`. Test failures with mocks.
+**Hold live activation:** an HTTP 200 Twitch GraphQL error without a stream currently looks
+like a cacheable offline result. First distinguish errors and malformed envelopes from a valid
+offline response in the handler, and prove they bypass both the LRU and CDN in tests.
+Public successes set these headers:
+
+| Route                | Cache-Control                        | Cloudflare-CDN-Cache-Control at source |
+| -------------------- | ------------------------------------ | -------------------------------------- |
+| config (no query)    | `public, max-age=300, s-maxage=3600` | `public, max-age=3600`                 |
+| live (valid channel) | `public, max-age=30, s-maxage=60`    | `public, max-age=30`                   |
+
+Record UTC time, response headers and colo before and after approval. Run ordinary GETs twice
+within 30 seconds from the same colo, then once after expiry. Cloudflare may consume the CDN
+header; verify it in handler tests. Do not send a bypass header when measuring warm traffic.
+
+```sh
+for path in config 'live?channel=honeyxxo' 'config?fresh=1' live; do
+  for attempt in 1 2; do
+    printf '%s #%s\n' "$path" "$attempt"
+    curl -fsS --max-time 10 -o /dev/null -D - "https://tarkovtracker.org/api/twitch/$path" |
+      grep -Ei '^(HTTP/|date:|cache-control:|cf-cache-status:|age:|cf-ray:)'
+  done
+done
+```
+
+Look for `HIT` and a nondecreasing `Age` on warm traffic, no `HIT` on the last two cases.
+Verify distinct channel bodies with controlled online/offline fixtures in staging and config
+purge with an approved staging edit. Stop and restore prior rules on stale or cross-channel data,
+cached failures or a failed purge. If live remains `DYNAMIC`, check the effective rule and route;
+do not force a TTL. [Workers execute before cache](https://developers.cloudflare.com/cache/interaction-cloudflare-products/workers/)
+and a generated response need not traverse a cacheable origin fetch. Compare Pages invocations,
+CPU and upstream calls per equal traffic window before claiming savings. A `HIT` alone is not
+proof of fewer billable invocations.
 
 ### Files
 
@@ -306,14 +382,14 @@ Page load
 - The retry URL always carries `_tt_retry=<timestamp>` so the reload bypasses the browser's cached
   HTML and revalidates against the current deployment.
 
-## Dashboard trader progress
+## Trader progress
 
-Trader summaries keep task progress, loyalty level, and reputation visible. Fence shows Scav Karma.
-One inline editor opens at a time. Locked traders appear at the end of the same grid with their
-lock status and unlock requirements visible, with links to known quests or storyline objectives.
-Reputation edits commit on blur or Enter. Changing loyalty commits immediately and raises
-reputation to the catalog minimum when necessary. Existing standing is read as stored until
-edited, and the editor rejects reputation below the selected loyalty level's minimum.
+The dashboard links to Traders. The selected trader's Overview shows editable loyalty and
+reputation, with a separate preview of tier requirements. Fence shows Scav Karma. Locked
+traders show unlock requirements instead of controls. Reputation commits on blur or Enter,
+and Escape discards the draft. Manual reputation has a -10 floor and accepts up to 1000, so
+players can record standing earned past max loyalty. Players can correct untracked rewards without disabling
+future quest updates. See [trader standing](tasks.md) for calculation and override rules.
 
 ## Light/dark theme system
 
@@ -321,7 +397,7 @@ edited, and the editor rejects reputation below the selected loyalty level's min
 and Auto, which follows the system color scheme. The light theme flips the
 neutral `surface` ladder plus companion text/state/border tokens under `[data-theme='light']` on
 `<html>`, so every `surface-*` utility, Nuxt UI `neutral` alias, and the semantic
-`--color-bg/-text/-link` tokens re-render on a warm paper scale. Gameplay accent palettes keep
+`--color-text*` tokens re-render on a warm paper scale. Gameplay accent palettes keep
 their identity: accent _backgrounds_, rings, borders and gradient stops (steps 500-950) and the
 pale tint steps (50-100) are byte-identical in both themes. Only the accent _foreground_ range
 (steps 200-400, plus the bare Nuxt UI accent aliases) is re-pointed at the deep end of the same
@@ -329,6 +405,13 @@ hue under light, because those steps are authored as foregrounds for dark surfac
 otherwise land at 1.0-3.6:1 on paper. The preference
 is device-local: a dedicated `tt_theme` localStorage key (not the user-scoped preferences store)
 so the pre-paint boot script and the in-app `useTheme` composable read the same source.
+
+Winter decorations are enabled by default, independently of the color scheme. The snowflake
+switch in the navigation drawer and Settings > Preferences both update `useAppStore.winterEnabled`.
+The device remembers the choice in `tt_winter` across reloads and sign-ins. Reduced motion keeps
+the static lights and logo artwork while hiding the snowfall. The task map view does the same,
+because snow repaints the viewport every frame. Flakes fade out inside the `winter-snow` keyframes;
+do not mask the snow layer, which multiplies that cost in Firefox.
 
 ### Flow
 
@@ -347,12 +430,10 @@ App boot
 ### Step-by-step
 
 1. `app/assets/css/tailwind.css` ends with `:root[data-theme='light'] { ... }`, which overrides
-   only the neutral tokens (surface ladder role-mapped to parchment canvas → snow cards → dark
-   ink; `--color-text*`, `--state-*`, `--border-*`, `--color-link`, `--color-failed`,
-   `--color-checker-*`, three hardcoded Nuxt UI `--ui-*` aliases, and light-tinted `.vue-flow`
-   `--vf-*` text vars) plus the accent foreground range described above: for every accent family
+   only the neutral tokens (see the stylesheet for the list)
+   plus the accent foreground range described above: for every accent family
    `200 → 950`, `300 → 900`, `400 → 800` (pvp/pve take one extra step because their ladders sit
-   near the neutral end, and `accent` follows primary's steps), and the bare `--ui-<accent>`
+   near the neutral end), and the bare `--ui-<accent>`
    aliases resolve to step 800/900 so
    `text-primary`, `bg-primary/10` and `ring-primary/25` stay legible together.
    `@custom-variant light` enables per-spot `light:` utilities where a specific component needs a
@@ -375,9 +456,9 @@ App boot
 
 ### Invariants
 
-- Dark is the default and is pixel-identical to before: the `:root[data-theme='light']` overrides
+- Dark is the default color scheme. The `:root[data-theme='light']` overrides
   are inert in dark mode and every component `light:` utility requires `data-theme='light'`.
-- Theme state lives in `tt_theme` only; keep it out of the user-scoped preferences store so the
+- Color scheme state lives in `tt_theme` only; keep it out of the user-scoped preferences store so the
   boot script never depends on auth state. Account-level sync is a separate follow-up.
 - `normalizeThemeMode` is the runtime validator (unknown values become dark). The synchronous
   inline `THEME_BOOT_SCRIPT` mirrors this accepted-value validation check identically before runtime
@@ -419,6 +500,50 @@ App boot
 - `app/assets/css/tailwind.css` — `@custom-variant light` and the `[data-theme='light']` token block
 - `app/utils/theme.ts` — ThemeMode, normalization, storage, apply, `THEME_BOOT_SCRIPT`
 - `app/composables/useTheme.ts` — singleton state + set/toggle
-- `app/features/settings/AppPreferencesCard.vue` — theme, language, Privacy Mode, and wiki-link preference
+- `app/stores/useApp.ts` — device-local winter preference (`tt_winter`)
+- `app/shell/WinterToggle.vue`, `WinterForest.vue`, and `WinterHat.vue` — drawer switch and artwork
+- `app/shell/WinterLights.vue` and `WinterSnow.vue` — lights below the app bar and falling snow
+- `app/features/settings/AppPreferencesCard.vue` — theme, language, Privacy Mode, wiki-link, and PWA install preference
 - `app/shell/AppBarPreferences.vue` — app-bar theme and language preferences for both account states
-- `nuxt.config.ts` — boot script, light skeleton fallbacks, pinned `colorMode`
+- `nuxt.config.ts` — boot script, light skeleton fallbacks, pinned `colorMode`, PWA meta tags, and Service Worker version stamping
+
+## Progressive Web App (PWA)
+
+**Summary.** TarkovTracker is installable as a standalone PWA via `public/manifest.webmanifest`
+and a zero-dependency, build-stamped Service Worker (`public/sw.js`) without installing third-party
+PWA build plugins. Dynamic, authenticated, and large-asset routes always bypass the Service Worker,
+and update reloads never run while unsaved in-memory progress exists (`CONTEXT.md`).
+
+### Invariants
+
+- `app/utils/pwaCachingPolicy.ts` defines the canonical request classification and cacheability rules
+  mirrored in `public/sw.js`: non-GET requests, cross-origin requests (Supabase, Stripe, analytics),
+  `/api/*`, `/auth/*`, `/oauth/*`, `/overlay/*`, `/profile/*`, `/@*`, `/_internal/*`,
+  `/stash-scan/*`, `/raid-server/*`, `public/sw.js`, and `_tt_retry` entry-recovery navigations always
+  bypass the Service Worker (`NetworkOnly`).
+- `/_nuxt/*` uses cache-first with bounded entry pruning (with `/` entry `/_nuxt/*` assets
+  precached during `install`); `/img/*`, `/icons/*`, `public/favicon.ico`,
+  `public/apple-touch-icon.png`, and `public/manifest.webmanifest` use stale-while-revalidate;
+  same-origin non-excluded navigations use network-first with a bounded shell cache that retains
+  `/` as the app-shell fallback. Responses with `Cache-Control: no-store`, non-200 status, or
+  non-`basic` type are never cached.
+- `public/sw.js` never calls `skipWaiting()` during `install`. When an older worker still
+  controls open clients, activation waits for an explicit `SKIP_WAITING` message from
+  `app/composables/usePwa.ts` after `hasUnsavedProgressChanges()` confirms no unsaved in-memory
+  progress would be discarded across reload (browsers may activate a waiting worker on next load
+  after all controlled clients close).
+- `scripts/nuxt/buildHooks.ts` (`stampServiceWorkerVersion`) stamps the Nitro-compiled `sw.js`
+  cache version and `/` entry `/_nuxt/*` precache asset list on every production build and fails
+  the build if either placeholder is missing.
+- `public/_headers` serves `public/sw.js` with `Cache-Control: no-cache, no-store, must-revalidate`
+  while preserving `frame-ancestors 'self'` on `/*`.
+
+### Files
+
+- `public/manifest.webmanifest` & `public/icons/` — installable manifest and `192x192`, `512x512`,
+  and maskable icons
+- `public/sw.js` & `app/utils/pwaCachingPolicy.ts` — Service Worker runtime and tested caching policy
+- `public/_headers` & `app/utils/csp.ts` — SW no-store headers and `worker-src` / `manifest-src` CSP
+- `scripts/nuxt/buildHooks.ts` — build-time Service Worker cache version stamping
+- `app/composables/usePwa.ts` & `app/plugins/pwa.client.ts` — client install/update lifecycle
+- `app/shell/PwaUpdateBanner.vue` & `app/layouts/default.vue` — update prompt guarded by save status

@@ -5,15 +5,25 @@ import { useMetadataStore } from '@/stores/useMetadata';
 import { usePreferencesStore } from '@/stores/usePreferences';
 import { useProgressStore } from '@/stores/useProgress';
 import { getQueryString } from '@/utils/routeHelpers';
-import { isTaskListPath, TASK_ROUTE_PATHS } from '@/utils/taskRouteView';
+import {
+  classifyTaskLinkTraits,
+  keepsTaskView,
+  type TaskLinkTraits,
+  isTaskListPath,
+  resolveTaskRouteView,
+  TASK_ROUTE_PATHS,
+} from '@/utils/taskRouteView';
 import type { Task } from '@/types/tarkov';
+import type { TaskSecondaryView } from '@/types/taskFilter';
 export type UseTaskDeepLinkOptions = {
   filteredTasks: Ref<Task[]>;
+  expandMapPanel?: () => void;
   leafletMapRef: Ref<{
     activateObjectivePopup: (id: string) => boolean;
     closeActivePopup: () => void;
   } | null>;
 };
+type TaskLink = { taskId: string; objectiveId: string | undefined; task: Task };
 export interface UseTaskDeepLinkReturn {
   pinnedTaskId: Ref<string | null>;
   pinnedTask: ComputedRef<Task | null>;
@@ -24,9 +34,9 @@ export interface UseTaskDeepLinkReturn {
   highlightObjective: (objectiveId: string) => Promise<void>;
   cleanup: () => void;
 }
-type TaskStatus = 'available' | 'locked' | 'completed' | 'failed';
 export function useTaskDeepLink({
   filteredTasks,
+  expandMapPanel,
   leafletMapRef,
 }: UseTaskDeepLinkOptions): UseTaskDeepLinkReturn {
   const route = useRoute();
@@ -39,29 +49,35 @@ export function useTaskDeepLink({
   const { tasks } = storeToRefs(metadataStore);
   const { tasksCompletions, unlockedTasks, tasksFailed } = storeToRefs(progressStore);
   const pinnedTaskId = ref<string | null>(null);
+  const linkedMapTask = shallowRef<{ taskId: string; mapId: string } | null>(null);
   const highlightTimeout = ref<ReturnType<typeof setTimeout> | null>(null);
   const objectiveHighlightTimeout = ref<ReturnType<typeof setTimeout> | null>(null);
-  const pinnedTask = computed(() => {
-    if (!pinnedTaskId.value) return null;
-    return filteredTasks.value.find((task) => task.id === pinnedTaskId.value) ?? null;
-  });
+  const findFocusableTask = (taskId: string | null) => {
+    const linked = linkedMapTask.value;
+    if (linked?.taskId === taskId && linked.mapId === preferencesStore.getTaskMapView) {
+      return tasks.value.find((task) => task.id === taskId);
+    }
+    return filteredTasks.value.find((task) => task.id === taskId);
+  };
+  const pinnedTask = computed(() => findFocusableTask(pinnedTaskId.value) ?? null);
   const clearPinnedTask = () => {
     pinnedTaskId.value = null;
+    linkedMapTask.value = null;
   };
-  const lightkeeperTraderId = computed(() => metadataStore.getTraderByName('lightkeeper')?.id);
-  const getTaskStatus = (taskId: string): TaskStatus => {
-    const isFailed = tasksFailed.value?.[taskId]?.['self'] ?? false;
-    if (isFailed) return 'failed';
-    const isCompleted = tasksCompletions.value?.[taskId]?.['self'] ?? false;
-    if (isCompleted) return 'completed';
-    const isUnlocked = unlockedTasks.value?.[taskId]?.['self'] ?? false;
-    if (isUnlocked) return 'available';
-    return 'locked';
+  const getTaskStatus = (taskId: string): TaskSecondaryView => {
+    const userView = preferencesStore.getTaskUserView;
+    if (userView === 'all') {
+      if (!preferencesStore.getShowAllFilter) preferencesStore.setShowAllFilter(true);
+      return 'all';
+    }
+    if (tasksFailed.value[taskId]?.[userView]) return 'failed';
+    if (tasksCompletions.value[taskId]?.[userView]) return 'completed';
+    return unlockedTasks.value[taskId]?.[userView] ? 'available' : 'locked';
   };
   const highlightTask = (taskElement: HTMLElement) => {
     taskElement.classList.add(
       'ring-2',
-      'ring-primary-500',
+      'ring-primary-400',
       'ring-offset-2',
       'ring-offset-surface-900'
     );
@@ -71,7 +87,7 @@ export function useTaskDeepLink({
     highlightTimeout.value = setTimeout(() => {
       taskElement.classList.remove(
         'ring-2',
-        'ring-primary-500',
+        'ring-primary-400',
         'ring-offset-2',
         'ring-offset-surface-900'
       );
@@ -146,7 +162,7 @@ export function useTaskDeepLink({
   const waitForTaskToRender = async (taskId: string, maxAttempts = 10) => {
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       await nextTick();
-      if (filteredTasks.value.some((task) => task.id === taskId)) {
+      if (findFocusableTask(taskId)) {
         return true;
       }
       if (attempt < maxAttempts - 1) {
@@ -155,7 +171,7 @@ export function useTaskDeepLink({
         });
       }
     }
-    return filteredTasks.value.some((task) => task.id === taskId);
+    return Boolean(findFocusableTask(taskId));
   };
   const waitForTaskElement = async (taskId: string, maxAttempts = 40) => {
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
@@ -172,86 +188,40 @@ export function useTaskDeepLink({
     }
     return document.getElementById(`task-${taskId}`);
   };
-  const scrollToTask = async (taskId: string) => {
-    const didRenderTask = await waitForTaskToRender(taskId);
-    if (!didRenderTask) return false;
-    const taskIndex = filteredTasks.value.findIndex((task) => task.id === taskId);
-    if (taskIndex === -1) return false;
+  const scrollToTask = async (taskId: string, isCurrent = () => true) => {
+    if (!(await waitForTaskToRender(taskId)) || !isCurrent()) return false;
     pinnedTaskId.value = taskId;
     const focusedTaskElement = await waitForTaskElement(taskId);
-    if (!focusedTaskElement) return false;
+    if (!focusedTaskElement || !isCurrent()) return false;
     focusedTaskElement.scrollIntoView({ behavior: 'smooth', block: 'center' });
     highlightTask(focusedTaskElement);
     return true;
   };
   // Only the list shows every task; the maps and graph routes hand plain task links to it.
-  const handOffToListRoute = async (objectiveIdToHighlight: string | undefined) => {
-    if (objectiveIdToHighlight || isTaskListPath(route.path)) return false;
+  const handOffToListRoute = async (keepTaskView: boolean) => {
+    if (keepTaskView || isTaskListPath(route.path)) return false;
     await router.replace({ path: TASK_ROUTE_PATHS.list, query: { ...route.query } });
     return true;
   };
-  const handleTaskQueryParam = async () => {
-    const taskId = getQueryString(route.query.task);
-    const objectiveIdToHighlight = getQueryString(route.query.highlightObjective);
-    if (!taskId) return;
-    const taskInMetadata = tasks.value.find((t) => t.id === taskId);
-    if (!taskInMetadata) return;
-    // Settle the cleared search before any hand-off reads the query, or it would restore it.
-    const startPath = router.currentRoute.value.path;
-    // Queued behind any pending search write, so that write cannot restore `q` afterwards.
-    await setSearchQuery('');
-    // The user may have left while the queue drained; never pull them back to the list.
-    if (router.currentRoute.value.path !== startPath) return;
-    if (await handOffToListRoute(objectiveIdToHighlight)) return;
-    if (!objectiveIdToHighlight) {
-      const isKappaRequired = taskInMetadata.kappaRequired === true;
-      const isLightkeeperRequired = taskInMetadata.lightkeeperRequired === true;
-      const isLightkeeperTraderTask =
-        lightkeeperTraderId.value !== undefined
-          ? taskInMetadata.trader?.id === lightkeeperTraderId.value
-          : taskInMetadata.trader?.name?.toLowerCase() === 'lightkeeper';
-      const isNonSpecial = !isKappaRequired && !isLightkeeperRequired && !isLightkeeperTraderTask;
-      const canEvaluateRequiredKeys = metadataStore.tasksObjectivesHydrated;
-      const hasRequiredKeys =
-        canEvaluateRequiredKeys && (taskInMetadata.requiredKeys?.length ?? 0) > 0;
-      if (
-        (isLightkeeperRequired || isLightkeeperTraderTask) &&
-        !preferencesStore.getShowLightkeeperTasks
-      ) {
-        preferencesStore.setShowLightkeeperTasks(true);
-      }
-      if (isKappaRequired && preferencesStore.getHideNonKappaTasks) {
-        preferencesStore.setHideNonKappaTasks(false);
-      }
-      if (isNonSpecial && !preferencesStore.getShowNonSpecialTasks) {
-        preferencesStore.setShowNonSpecialTasks(true);
-      }
-      if (
-        canEvaluateRequiredKeys &&
-        !hasRequiredKeys &&
-        preferencesStore.getOnlyTasksWithRequiredKeys
-      ) {
-        preferencesStore.setOnlyTasksWithRequiredKeys(false);
-      }
-      const currentSecondaryView = preferencesStore.getTaskSecondaryView;
-      if (currentSecondaryView !== 'all') {
-        const status = getTaskStatus(taskId);
-        if (currentSecondaryView !== status) {
-          preferencesStore.setTaskSecondaryView(status);
-        }
-      }
-      if (preferencesStore.getTaskPrimaryView !== 'all') {
-        preferencesStore.setTaskPrimaryView('all');
-      }
-    }
-    await nextTick();
-    const didFocusTask = await scrollToTask(taskId);
-    if (!didFocusTask) return;
+  const showLinkedObjective = async (objectiveId: string | undefined, isCurrent: () => boolean) => {
+    if (!objectiveId) return true;
+    await highlightObjective(objectiveId);
+    if (!isCurrent()) return false;
+    leafletMapRef.value?.activateObjectivePopup(objectiveId);
+    return true;
+  };
+  const prepareMapFocus = (taskId: string, focusOnMap: boolean) => {
+    linkedMapTask.value = focusOnMap ? { taskId, mapId: preferencesStore.getTaskMapView } : null;
+    if (focusOnMap) expandMapPanel?.();
+  };
+  const finishTaskLink = async (
+    taskId: string,
+    objectiveId: string | undefined,
+    isCurrent: () => boolean
+  ) => {
+    if (!(await scrollToTask(taskId, isCurrent))) return;
     trackFocusedTaskVisible(taskId);
-    if (objectiveIdToHighlight) {
-      await highlightObjective(objectiveIdToHighlight);
-      leafletMapRef.value?.activateObjectivePopup(objectiveIdToHighlight);
-    }
+    if (!(await showLinkedObjective(objectiveId, isCurrent)) || !isCurrent()) return;
     // Keep the chosen filter when consuming the link; an absent status restores Available.
     const nextQuery = {
       ...route.query,
@@ -259,7 +229,79 @@ export function useTaskDeepLink({
     } as Record<string, string | string[] | undefined>;
     delete nextQuery.task;
     delete nextQuery.highlightObjective;
+    delete nextQuery.focus;
     router.replace({ query: nextQuery });
+  };
+  const resolveTaskLink = (): TaskLink | null => {
+    const taskId = getQueryString(route.query.task);
+    const objectiveId = getQueryString(route.query.highlightObjective);
+    if (!taskId) return null;
+    const task = tasks.value.find((t) => t.id === taskId);
+    return task ? { taskId, objectiveId, task } : null;
+  };
+  const createIsCurrentLink = (taskId: string) => {
+    const startPath = router.currentRoute.value.path;
+    return () => {
+      const current = router.currentRoute.value;
+      return current.path === startPath && getQueryString(current.query.task) === taskId;
+    };
+  };
+  const isMapFocusLink = () =>
+    resolveTaskRouteView(route.path) === 'maps' && getQueryString(route.query.focus) === 'map';
+  const revealLightkeeperTasks = (traits: TaskLinkTraits) => {
+    if (traits.isLightkeeperTask && !preferencesStore.getShowLightkeeperTasks) {
+      preferencesStore.setShowLightkeeperTasks(true);
+    }
+  };
+  const revealKappaTasks = (traits: TaskLinkTraits) => {
+    if (traits.isKappaRequired && preferencesStore.getHideNonKappaTasks) {
+      preferencesStore.setHideNonKappaTasks(false);
+    }
+  };
+  const revealNonSpecialTasks = (traits: TaskLinkTraits) => {
+    if (traits.isNonSpecial && !preferencesStore.getShowNonSpecialTasks) {
+      preferencesStore.setShowNonSpecialTasks(true);
+    }
+  };
+  const relaxRequiredKeysFilter = (traits: TaskLinkTraits) => {
+    if (
+      traits.canEvaluateRequiredKeys &&
+      !traits.hasRequiredKeys &&
+      preferencesStore.getOnlyTasksWithRequiredKeys
+    ) {
+      preferencesStore.setOnlyTasksWithRequiredKeys(false);
+    }
+  };
+  const syncStatusFilterToTask = (taskId: string) => {
+    if (preferencesStore.getTaskSecondaryView !== 'all') {
+      preferencesStore.setTaskSecondaryView(getTaskStatus(taskId));
+    }
+  };
+  // Objective links keep the current filters; plain task links relax any filter hiding the task.
+  const applyTaskLinkFilters = (link: TaskLink, focusOnMap: boolean) => {
+    if (link.objectiveId) return;
+    const traits = classifyTaskLinkTraits(link.task, metadataStore.tasksObjectivesHydrated);
+    revealLightkeeperTasks(traits);
+    revealKappaTasks(traits);
+    revealNonSpecialTasks(traits);
+    relaxRequiredKeysFilter(traits);
+    syncStatusFilterToTask(link.taskId);
+    preferencesStore.setTaskPrimaryView(focusOnMap ? 'maps' : 'all');
+  };
+  const handleTaskQueryParam = async () => {
+    const link = resolveTaskLink();
+    if (!link) return;
+    // Settle the cleared search before any hand-off reads the query, or it would restore it.
+    const isCurrent = createIsCurrentLink(link.taskId);
+    // Queued behind any pending search write, so that write cannot restore `q` afterwards.
+    await setSearchQuery('');
+    // The user may have left while the queue drained; never pull them back to the list.
+    if (!isCurrent()) return;
+    const focusOnMap = isMapFocusLink();
+    if (await handOffToListRoute(keepsTaskView(focusOnMap, link.objectiveId))) return;
+    applyTaskLinkFilters(link, focusOnMap);
+    prepareMapFocus(link.taskId, focusOnMap);
+    await finishTaskLink(link.taskId, link.objectiveId, isCurrent);
   };
   const cleanup = () => {
     if (highlightTimeout.value) {

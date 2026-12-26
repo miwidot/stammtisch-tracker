@@ -5,6 +5,8 @@ export const STORAGE_KEYS = {
   progress: `${STORAGE_PREFIX}progress`,
   preferences: `${STORAGE_PREFIX}preferences`,
   analyticsConsent: `${STORAGE_PREFIX}analytics_consent`,
+  lastUsedSignIn: `${STORAGE_PREFIX}last_used_sign_in`,
+  redirectSignInCandidate: `${STORAGE_PREFIX}redirect_sign_in_candidate`,
   dashboardFocusAttribution: `${STORAGE_PREFIX}dashboard_focus_attribution`,
   progressBackupPrefix: `${STORAGE_PREFIX}progress_backup_`,
   /** One account recovery copy per owner: `${prefix}${userId}` (see `CONTEXT.md`). */
@@ -30,12 +32,19 @@ export const STORAGE_KEYS = {
   sessionDataMigrated: `${STORAGE_PREFIX}tarkovDataMigrated`,
   activityLogManual: `${STORAGE_PREFIX}activity_log_manual`,
   activityLogLastRead: `${STORAGE_PREFIX}activity_log_last_read`,
+  hideoutStationSort: `${STORAGE_PREFIX}hideout_station_sort`,
   tasksMapPanelExpanded: `${STORAGE_PREFIX}tasks_map_panel_expanded`,
   supportBannerDismissedAt: `${STORAGE_PREFIX}support_banner_dismissed_at`,
+  seasonTwoBannerDismissed: `${STORAGE_PREFIX}season_2_banner_dismissed`,
   changelogLastSeen: `${STORAGE_PREFIX}changelog_last_seen`,
+  raidPositionFollow: `${STORAGE_PREFIX}raid_position_follow`,
+  raidPositionWatchEnabled: `${STORAGE_PREFIX}raid_position_watch_enabled`,
+  profileCustomization: `${STORAGE_PREFIX}profile_customization`,
 } as const;
 export const seasonTwoModifiersStorageKey = (userId: string | null): string =>
   `${STORAGE_PREFIX}season_2_modifiers:${userId === null ? 'guest' : `account:${userId}`}`;
+export const eftLogsSyncPrefsStorageKey = (userId: string | null): string =>
+  `${STORAGE_PREFIX}eft_logs_sync_prefs:${userId === null ? 'guest' : `account:${userId}`}`;
 export const LEGACY_STORAGE_KEYS = {
   progress: 'progress',
   preferences: 'preferences',

@@ -10,16 +10,59 @@ clearing search cancels any pending update and restores the visible list immedia
 
 The app-bar search (`app/features/omnibar/AppSearch.vue`) replaced the page search boxes on Tasks and
 Needed Items (Resources keeps its own). There, typing writes the page's `q` (debounced 150 ms, with `router.replace`) and its dropdown
-offers jump results for the other entities; elsewhere the dropdown jumps to tasks, items, or hideout
+offers jump results for the other entities. Needed Items also shows all-catalog matches.
+Item rows reuse stash sell protection across the active mode, including hidden tasks and alternatives.
+Counts exclude shared alternatives. Focus or hover for your own alternative uses.
+After applying team visibility filters, search shows a teammate's optional uses only when
+they have no visible direct need for that item. Meeting a count alone never releases a protected item.
+The sale label covers personal quests and hideout only. Visible teammate needs take precedence.
+The craft badge indicates a recipe exists, not that its unlocks or materials are ready.
+Ctrl+K (also Cmd+K with the default binding) or / focuses search outside editable fields.
+On other pages the dropdown jumps to tasks, items, or hideout
 stations. Opening a `?task=` link clears `q` first so the linked task is not filtered out.
 Task deep-link cleanup retains the selected status filter when removing `task` from the URL, so
 the focused task remains visible after route preferences synchronize.
 
 ## Task views
 
-The route picks the view (`app/utils/taskRouteView.ts`): `/tasks` is the list of every trader's
-tasks, `/tasks/traders` one trader at a time (`trader` param, picked from a strip of traders with
-tasks left and their counts), `/tasks/maps` one map and `/tasks/graph` the trader graph. The Maps
+The List status bar offers an **Invalid** tab to a loaded, signed-in administrator only.
+It is a read-only, page-local audit of the entire selected-mode task catalog after matching core, reward and successfully loaded prestige metadata
+(including an empty prestige catalog), not a saved task filter or personal progress state. It reports enabled tasks whose
+prerequisite references, requirement shapes or trader unlock paths cannot be resolved, including
+circular or blocked prerequisite chains. It optimistically treats supported level, faction,
+edition, prestige, manual confirmation and story alternatives as attainable, so normal progress
+locks and intentionally disabled quests are not invalid findings. It is a potential data-quality
+signal, not proof of in-game availability. While metadata is pending or has failed, the audit
+withholds findings and shows an unknown count rather than treating missing data as invalid. Normal list filters do not apply, and non-admins never
+run the audit.
+
+The Tasks header switches between List at `/tasks`, By trader at `/tasks/traders`, Maps at
+`/tasks/maps`, and Graph at `/tasks/graph`. The list supports a page-local multi-select trader
+filter. Its chips, status counts and search respect that selection. Changing game mode or
+opening a task link clears the selection. By trader shows one trader at a time in a compact
+picker. Each trader's badge counts matching tasks for the current status and team. If the
+selected trader has no matches, the picker selects the first trader with matches. Graph uses
+the same picker with all statuses in its By trader scope once the graph is open.
+
+`/traders` shows personal loyalty, reputation, the next tier and available reputation rewards
+from any trader. The preview buttons inspect tier requirements without editing standing.
+Available quests show whether their individual rewards cover the reputation gap and any
+reputation lost with other traders. Overview and the personal Available tab highlight a story
+objective that directly unlocks more tasks, even while an unrelated starter task is available.
+Alongside available tasks, only started or auto-started chapters qualify. Each link targets
+the objective in the current game mode. When no tasks are available, the unfiltered list
+also explains other unmet requirements, hidden tasks or completion.
+The trader hub's Overview, Trader tasks and Unlocks tabs keep the selected trader.
+By trader and `/traders/tasks?trader=<id>` use the shared Tasks list and group by in-game task
+section outside search. `/traders/unlocks` lists unmet trader requirements for tasks and hideout levels,
+plus purchases unlocked by completing quests. Filter by unlock type or use `?tier=<level>`
+to show the corresponding loyalty level. Browsing Overview and Unlocks preserves the saved
+task graph selection.
+These are individual gates, not a guarantee that every prerequisite is met. The dashboard links
+to Traders and summarizes maximum loyalty and locks. Old dashboard trader links open the
+corresponding overview.
+
+The Maps
 view widens past the other views on large screens (`xl` and `2xl`) so the map gets the room. Its
 map picker (`TaskFilterBar.vue`) wraps every map and its count onto as many rows as needed from
 `sm` up; below `sm` it stays one scrolling row and scrolls the selected map into view. The selected
@@ -29,36 +72,126 @@ page header (`app/features/tasks/TaskViewTabs.vue`) switch views and carry the s
 including a search still being debounced into the URL; sort, trader and map come back from
 preferences, and so does status everywhere except Graph, which always shows every status without
 overwriting the saved one. Graph also drops the sort control, since its layout follows dependencies.
-The Graph canvas needs the `lg` breakpoint (1024px). Below it the Graph tab stays in the header with a
-monitor icon and a screen-reader note. The narrow `/tasks/graph` route hides the mounted toolbar
-and replaces the canvas with an explanation that links to Traders (selected trader, saved status,
-sort mode, sort direction and search carried in the URL). Below `sm` the tabs hide their primary
-icons while Graph keeps its monitor hint,
-so all four fit on one row at 333px. The sidebar keeps one Tasks entry,
-highlighted on every view. No default-view selection is saved; the stored
+The By trader graph canvas needs the `lg` breakpoint (1024px). Click a node or press Enter or
+Space to inspect it. The personal Tasks page supplies the same task card, objective controls and
+Undo handler as the list, never a second progress store. Other scopes do not mount the controls.
+Escape returns focus to the selected node; Open in Tasks and double-click navigate to the list.
+The canvas flows top to bottom by default. Horizontal layout is a local, user-scoped preference
+(`taskGraphHorizontal`); only boolean `true` opts in. Switching rotates the handles, preserves
+selection and isolation, then frames the focused chain or fits the whole graph.
+On narrower screens its scope
+shows a link to Traders carrying the selected trader, saved status, sort and search. The Kappa path
+(`/tasks/graph?goal=kappa`) works at any width. It uses the active mode and personal progress,
+not the selected trader or list filters. The profile links to it only when showing personal progress
+for the active mode. It separates known Collector completion prerequisites from
+Kappa catalog tags, organizes tasks by their in-game trader sections, and links to the full task
+details. Task-count gates show their source thresholds. Tracked progress requires a counter
+definition; when pool metadata exists, it must be verified and have complete coverage. The group
+label is not a loyalty requirement, and the task totals aren't a minimum required for earning
+loyalty. The Lightkeeper path (`/tasks/graph?goal=lightkeeper`) also works at any width.
+It shows the configured Getting Acquainted route separately from any additional reward routes,
+using only completion prerequisites and personal availability blockers. The three mode catalogs
+reviewed for #1658 have eight To the Light prerequisites, starting with Trust but Verify (six
+loyalty level 3 gates and a dialogue), but no Lightkeeper unlock reward. Tags, side branches and
+completion totals do not establish access. Missing or alternate prerequisites remain unverified.
+Below `sm` the tabs hide their primary icons; Graph keeps its monitor hint and
+screen-reader note below `lg`. Labels can wrap within a tab. The sidebar highlights
+Tasks on List, By trader and Graph, Traders on the trader hub, and Maps for `/tasks/maps`
+(`DrawerLinks.vue` and `navigation.ts`).
+Off the Maps view, a quest card's map badge links to `/tasks/maps` with that map and the quest
+(`?map=<id>&task=<id>&focus=map`) selected (`TaskCardLocationBadge.vue`); any-map quests keep a plain badge.
+No default-view selection is saved; the stored
 `taskPrimaryView` preference follows the route and is kept for compatibility. Legacy `/tasks?view=<view>` links are replaced by the matching route with the other
 params kept (`app/middleware/tasks-legacy-view.global.ts`).
 
+### In-raid position
+
+On desktop browsers with `showDirectoryPicker`, **In-raid position** requests read-only access to
+the player's Tarkov Screenshots folder. While the page is visible, the watcher waits 500 ms after
+each scan before checking again. It waits 1,500 ms when a scan finds 1,000 or more entries. It reads
+coordinates and heading from the filename and uses the file's modified time to order captures
+created since folder access was granted. Image contents, filenames, and position stay on the
+device. The Maps document runs without [session replay](../architecture.md#environment-variables).
+The app shell keeps one watcher across tracker pages. **Follow my position** is saved in this
+browser and survives reloads, pauses, and reconnects. It only pans to an active raid position and
+does not start the watcher. Switching game modes clears the marker
+without disconnecting the folder. With Live Log Sync, the current raid capture is hidden on other
+maps and reappears on the confirmed map until the raid ends. Without a confirmed raid map, changing
+maps clears the capture rather than showing it on a potentially unrelated map. Leaving and returning
+to the same map does not require folder access again. When **Remember this folder in this browser**
+and the watcher toggle are enabled, app startup checks `queryPermission` on the saved handle: if
+`'granted'`, watching resumes automatically; if `'prompt'` or revoked (including `NotAllowedError`
+during scans), the watcher enters `needs_permission` with a 1-click resume prompt in the app bar,
+Maps toolbar, and Settings → Imports.
+
+Players can opt into **Remember this folder in this browser** (enabled by default in the map
+control and always used by the app bar and Settings → Imports) before choosing their screenshots
+folder. TarkovTracker stores the browser's directory handle in local IndexedDB. **Reconnect** /
+**Resume position tracking** checks or requests read permission when clicked. **Stop tracking** /
+toggling the Screenshot watcher off pauses scanning and clears `v2_raid_position_watch_enabled`
+while keeping the saved folder handle. **Forget folder** stops tracking, clears the toggle, and
+removes the saved handle.
+
+Pick the raid map manually or opt into **Auto-switch map** under **In-raid position**, the unified
+app-bar Live Sync popover, or Settings → Imports. Live Log Sync must be connected to detect the map
+from a confirmed raid start. Choose to switch at the start or on the next in-raid screenshot, which
+also requires the Screenshots folder. Both the app bar and Settings surface readiness hints when the
+chosen mode needs an inactive watcher. Screenshot mode opens the raid map from any Tracker page
+in the same visible tab, even if the game has keyboard focus on another monitor. It does not open
+new tabs or navigate while the tab is hidden. At raid start works from Dashboard or Maps only.
+Map detection uses the game's location or scene path from the already-loaded catalog; screenshots
+are used only for the position.
+When entering Maps requires a new document to protect replay privacy,
+the same tab briefly keeps a one-time capture timestamp, a salted local file fingerprint, and its
+map/account/mode scope. Maps waits for a confirmed local account state, then re-reads that one
+capture only if the remembered folder is still authorized and the file fingerprint matches.
+The cursor expires after 30 seconds and contains no screenshot name or coordinates.
+No logs, images, or coordinates are uploaded for this feature.
+
+In Settings → Imports → In-raid position, **Screenshot cleanup** is off by default. Leave it off
+to review screenshots in Explorer. You can explicitly allow permanent deletion for the current
+tab's tracking session; the browser asks for write access separately. This does not use the Windows
+Recycle Bin. It applies only to fresh screenshots captured after opt-in and successfully plotted on
+a visible map. This can include screenshots you meant to keep. The filename records only the minute,
+so cleanup starts with the next full minute after you allow it and leave the map visible.
+Captures from earlier or hidden intervals and unreadable, changed, incomplete, or unplotted
+files are kept. Saving an old file again does not make it a new capture. When the clock repeats
+an hour and the filename cannot safely establish a fresh capture, the file is kept.
+Cleanup does not persist across reloads, folder changes, or stops. Write errors disable it without
+interrupting position tracking. The map's position control shows when cleanup is on and can turn it off.
+
+The **You** marker shows the position and heading from the last detected in-game screenshot.
+In Map options → View, **Your position marker** adjusts size and switches between Standard
+(the default pulsing halo when motion is enabled) and Arrow only. Arrow only removes the halo
+and label without removing the floor indicator. Appearance is saved in this browser and does
+not change tracking, follow, or screenshot cleanup. Follow mode centers the map
+and switches floors when the position matches one selectable floor. Inline and fullscreen maps
+share the same session.
+
 ## Filters and page settings
 
-Tasks, Needed Items and Hideout share one pattern built from `app/components/ui/`:
+Tasks, Needed Items and Hideout share controls from `app/components/ui/`. The Tasks toolbar
+combines them in `app/features/tasks/TaskOptionsMenu.vue`.
 
-- **Filters** (`FiltersPopover`, `FilterSection`, `PreferenceSwitch`): on Tasks and Needed Items, a
-  toolbar button showing the active count opens everything that changes _which_ items show. Its
-  Reset clears every saved filter, including ones idle in the current view. Hideout has no Filters
-  menu: its station status tabs stay in the toolbar, and its display and prerequisite switches live
-  in the Settings drawer.
+- **Filters & Display** (`TaskOptionsMenu`) opens beside the sort control on desktop or as a bottom
+  sheet on phones. All task views, including Traders, start on Filters. Display controls the content
+  and collapse behavior of task cards. Preferences controls status tabs, impact sorting and manual
+  fail actions. Changes apply immediately.
+- **Filters** (`FilterSection`, `PreferenceSwitch`) narrow tasks and needed items. The toolbar count
+  reflects active filters. Reset clears saved filters, including ones idle in the current view,
+  and leaves display and behavior preferences intact. Needed Items uses `FiltersPopover`.
 - **Active filter chips** (`ActiveFilterChips`): one removable chip per filter that is narrowing the
   current view. Clear all, shown when there are several, clears only those visible filters. A
   filter that cannot apply to the current view gets no chip and does not count: team-shared off the
   whole team's Available tab, map-only filters off Maps, and the Kappa-only filter on the Hideout
   scope, where it is disabled.
-- **Settings** (`SettingsButton`, `SettingsDrawer`, `PreferenceSettingGroups`): how items _look or
-  behave_. Tasks and Hideout keep a drawer, docked beside the content on wide screens and an overlay
-  otherwise (`usePageSettingsDrawer`). Needed Items has no drawer; its appearance options are the
-  toolbar view controls.
-- Navigation stays outside both menus: task status tabs and the team view selector on Tasks, and
-  the All, Tasks and Hideout scope tabs on Needed Items.
+- **Settings** on Hideout uses `SettingsDrawer`, docked beside the content on wide screens and
+  overlaid otherwise. Needed Items keeps its appearance options in the toolbar.
+- Navigation stays in the toolbar, including task status tabs, the team view selector on Tasks,
+  and the All, Tasks and Hideout scope tabs on Needed Items.
+- The team selector flags settings that hide team tasks or map objectives. Its restore action
+  returns to Whole team and removes the broad visibility restrictions, without changing which
+  individual teammates you have hidden or what they share.
 - **Sort** (`SortControl`): the sort select plus a direction button.
 
 Task types (`useTaskContentFilters`) are additive: a task shows when it belongs to any selected type.
@@ -117,17 +250,40 @@ is not confused with the eye.
 
 ## Canonical task progression
 
+### Raid server details
+
+On Maps, expand **Raid server** in the tab that owns Live Log Sync. The panel can show the
+current raid or the most recent ended raid without needing to be opened before matchmaking.
+Live Log Sync keeps at most one address in that tab’s memory and labels an ended raid. A new
+watch can read recent records in the existing five-minute raid lookback; older addresses are
+not restored. Starting another raid, changing profiles, enabling Streamer Mode, or stopping
+Live Log Sync clears the previous address.
+
+The IPv4 address and port are hidden until revealed. Copy IP and port does not reveal it on
+screen. Closing details, changing pages, or hiding the tab hides the address again. The tracker
+does not save the address, send it to another tab, or submit it to a geolocation or analytics
+service. Maps is excluded from session replay.
+
+The fixed, same-origin DB-IP Lite asset is loaded only when opening details for an eligible
+online raid. It estimates country, with US Census region where the
+source has a recognized state. The result describes the logged network endpoint,
+not necessarily an official matchmaking region, physical datacenter, or measured ping.
+Uncertain or unavailable results display **Server area unknown**.
+
+Source, attribution, and reproducible updates are documented in
+[\`scripts/raid-server/README.md\`](../../scripts/raid-server/README.md).
+
 ### Server-side start requirements
 
-`app/utils/taskOtherRequirements.ts` preserves published start gates. `app/stores/taskServerGates.ts`
+`app/utils/tasks/requirements.ts` preserves published start gates. `app/utils/tasks/serverGates.ts`
 evaluates global-variable comparisons literally, separately from quest edges. Missing or malformed
 values stay unknown, including for `== 0`. Unknown gates stay locked and share explanations
 across cards and recommendations. Finish/fail conditions do not become start gates.
 
 Story gates use recorded objectives or the producer's tutorial baseline. Missing mode-scoped
 chapters/objectives become unknown. Mark available, complete, fail, implied prerequisite
-completion and EFT imports record the relevant story objective. A completed, manually failed
-or confirmed-available task proves its gates. Automatic branch failure does not. Repair
+completion and EFT imports record the relevant story objective. An explicitly accepted, completed,
+manually failed or confirmed-available task proves its supported gates. Automatic branch failure does not. Repair
 backfills ordinary objectives after the latest unmark without fabricating baseline timestamps.
 Undo releases only the objectives that action introduced unless another task still proves
 them. Manual uncomplete keeps them. All mark/unmark writes advance the objective clock.
@@ -174,7 +330,7 @@ task-ID ties follow PostgreSQL C/code-point order. Standalone imports sanitize a
 
 ### Trader, story and prestige gates
 
-`app/utils/taskRequirements.ts` normalizes trader loyalty and reputation comparisons. Apply
+`app/utils/tasks/requirements.ts` normalizes trader loyalty and reputation comparisons. Apply
 declared operators literally and default a missing legacy operator to `>=`. Preserve upstream
 type and record unknown diagnostics for malformed explicit task, trader or prestige gates.
 Only absent optional inputs omit a gate. Overlay and localized patches retain original IDs
@@ -182,17 +338,19 @@ and diagnostics. An objectives-only merge cannot replace core gates. A malformed
 diagnostic blocks independently of inference. The overlay's supported id-less New Beginning
 gate uses the authoritative prestige task map.
 
-`app/stores/taskAvailability.ts` memoizes per-task/user evaluations with cycle protection.
+`app/utils/tasks/availability.ts` memoizes per-task/user evaluations with cycle protection.
 `useProgress.taskEvaluations` drives locked cards, sorting and recommendations. Known trader
 gates can be disabled; unknown data stays locked. Required status `complete|failed` accepts
 either terminal outcome. A story route permits **independent gates AND (quest prerequisites
 OR recorded progress in an explicitly wired chapter)**. Chapter order never grants access.
 For Preserve a Valuable Piece, eligibility alone does not prove Cut Down to the Root was
-accepted. An imported EFT start or explicit in-game availability confirmation is required;
-a reset invalidates the confirmation even when the reset device runs behind. A terminal Jaeger
+accepted. An imported EFT start or explicit in-game availability confirmation is required.
+Live sync records a trusted start even when the task is already accepted in Tracker.
+A reset invalidates the confirmation even when the reset device runs behind. A terminal Jaeger
 status closes the route. The five-second game delay is informational because the tracker does
 not have an authoritative acceptance clock.
-Other active prerequisites retain their existing planning behavior.
+Other active prerequisites allow planning when the prerequisite is available. Explicit
+acceptance remains recorded separately for integrations.
 
 Eligibility and caches use the selected mode. An isolated profile uses its own metadata and
 progress and ignores superseded requests. Required core/objective failures are fatal;
@@ -217,7 +375,7 @@ quest's standing changes without leaving a new saved minimum.
 EFT cannot infer the quest branch from a completion with a story alternative. Tarkov.dev
 profile import has no quest-completion backfill.
 
-Personal quest gates and dashboard trader cards use standing derived from successful task IDs
+Personal quest gates and trader cards use standing derived from successful task IDs
 in the selected run. Finish rewards add signed reputation to each named recipient. Repeated
 completions contribute once, and undo removes the contribution. A manual reputation edit
 captures the completed IDs already included in that standing. Existing saved standing is
@@ -228,22 +386,33 @@ completion contributes when first recovered. Players can turn off quest reputati
 trader and edit the held value directly. Re-enabling applies future quest changes, and later
 reputation edits retain the distinction between quests completed before and after resuming.
 
-In Auto, standard trader loyalty uses the highest catalog tier whose PMC level and reputation
-are met. It skips tiers with a nonzero commerce requirement in the catalog since Tracker
-has no commerce progress to evaluate. Auto is the default when no loyalty has been saved.
-Existing saved loyalty stays manual until the player selects Auto. Manual loyalty and reputation
-can be set independently. Specialized traders keep their existing rules. Hideout reconciliation
+Standard loyalty defaults to the highest tier supported by PMC level and reputation.
+Tiers requiring trade volume need manual verification. Editing reputation sets an absolute
+baseline, including any untracked daily rewards. Choosing a tier with insufficient reputation
+offers a correction to the minimum or a manual override without changing PMC level. The editor
+previews any hideout resets before applying a manual change. An override above calculated
+loyalty resumes automatic calculation once the selected tier is earned, including after sync.
+Lower and legacy manual choices stay manual until the player resumes automatic loyalty.
+Quest reward tracking remains independent. Specialized traders keep their existing rules. Hideout reconciliation
 and public API reads use saved standing, so a change to the quest-derived estimate cannot
 revoke an existing build or change the public response contract.
 
 ### Presentation and ordering
+
+The Available view lists unfinished quests the player can work on. EFT starts and integrations
+can record acceptance for API consumers. The tracker uses the same Available view and Complete
+action for quests with or without a recorded start. When only a recorded start makes a quest
+available, its requirements section says so, because the tracker's level, loyalty or task progress
+is behind the game. Completion, failure and a neutral reset clear
+acceptance. Undo restores prior acceptance, including unknown acceptance and alternatives
+affected by completion.
 
 Cards show a short collapsed blocker list and shared requirement explanations. Expanded rows
 put blockers first and group equivalent trader gates. Show story routes as independent
 alternatives. Time-gate notes display finite positive upstream min/max delay for unfinished
 tasks, with no countdown or effect on sorting, availability, or Mark available.
 
-`app/utils/taskSorter.ts` progression sorts available, single numeric gate by distance,
+`app/utils/tasks/sort.ts` progression sorts available, single numeric gate by distance,
 quest-chain gate, multiple gates, completed, terminal-blocked and unknown. All-users views use
 the best visible rank. Trader sorting uses trader/loyalty/readiness then stable name/ID.
 Pinned partitions, map/status groups and Kappa chains stay intact. Partial-rank chains take
@@ -257,6 +426,20 @@ Missing objective data asks the player to review the chapter. “Opens” counts
 tasks whose only remaining gate is the exact objective. The unfiltered personal Available
 empty state reuses this guidance. Known story blockers deep-link to their objective.
 
+Tracker’s internal endpoint returns eligible quest IDs as `activeTaskIds` and identifies the
+snapshot actually evaluated in `X-Catalog-Release`. It rereads the KV manifest on every request.
+Each isolate keeps at most one public snapshot per mode in a shared least-recently-used cache.
+The 8 MiB admission budget charges the full uncompressed batch plus 1 KiB per task for indexes;
+this is an estimated retention weight, not a measurement of V8 heap usage. Oversized or stale
+snapshots are evaluated without admission. Prestige, failure edges, invalidation, trader unlocks
+and edition exclusions are indexed once per snapshot. Preferences, saves and evaluations stay
+request-local. Browser evaluations still derive indexes from the current mutable inputs.
+The personal progress API returns the unfiltered Available set for the token's
+game mode. Tracker's server evaluates the current catalog and saved progress, including the
+account's trader-level preference. The API marks eligible quests with `active: true`, including
+quests without a saved task row. The view applies game eligibility and skips local display
+filters such as Kappa, map, and search.
+
 ### Invariants
 
 - PvP/PvE/Seasonal never borrow other modes' metadata or progress. No new runtime dependency
@@ -269,6 +452,19 @@ empty state reuses this guidance. Known story blockers deep-link to their object
   precompute and verify all 48 entries and provenance before cache invalidation.
   See [overlay release verification](overlay-and-precompute.md#release-verification) for
   incompatible producer/preseed/consumer ordering.
+
+### Internal availability revalidation
+
+Authenticated gateway evaluations may supply a boolean `requireTraderLevels` from the same
+progress snapshot. Omission retains the preference lookup. Only a fresh matching evaluation
+returns `X-Availability-Release` when the evaluator build commit is known. The opaque token is
+`v2:<full lowercase build SHA>:<URI-encoded manifest batch identity>`. An evaluator-only deploy
+therefore invalidates saved tokens even when the catalog has not changed.
+For a matching progress revision, edition, mode and preference, the gateway can send only
+`{ mode, knownRelease }`. The private, no-store reply is `{ unchanged, release }` and reads
+only the current manifest. Missing evidence yields `false` and `null`. On any mismatch send the
+full evaluation, never reuse IDs from a stale or unverified snapshot. Deploy Pages before enabling
+this gateway path.
 
 ## Map transit layer
 
@@ -349,8 +545,8 @@ or guaranteed in-game access. Raw coordinates and their upstream provenance rema
 
 ## Extract requirement cues and details
 
-Extract pins show always-visible requirement icons beside the pin head, ahead of the on-demand
-name label, in the Layers panel's "Extract icons" key order. Up to three icons show, then `+N`;
+Extract pins show always-visible requirement icons beside the pin head, in the map Legend tab's
+"Extract icons" order; the on-demand name label sits centered under the pin tip. Up to three icons show, then `+N`;
 the co-op handshake is skipped on co-op pins because the glyph already shows it. Selecting an
 extract (or pressing Enter on its marker) opens a compact plain-text popup above the pin head, so
 the pin and its name stay visible: one icon row per requirement with a short instruction and an
@@ -414,18 +610,44 @@ not invented when data is missing. Refresh both sections in the overlay; the app
 
 ## Map markers, legend, and sizing
 
+The map links to the creator of the active artwork using the credits in
+[`app/data/maps.json`](../../app/data/maps.json). Maps with a `satellite` entry offer a Map style choice
+(Drawn or Satellite) at the top of the Layers tab. The choice is stored locally as
+`map_basemap_style` and shared by every map, inline and full screen. Satellite mode uses a shared basemap
+and a raster floor overlay when one is configured. The drawing stays visible until the satellite
+basemap loads and on floors without imagery. If the basemap has no loaded tiles in the current
+view after requests settle, the drawing returns. Moving back to a supported floor restores
+the selected style. Both styles use the same map projection, viewport, quest markers and extracts.
+
+Map options → View changes wheel zoom, the floor-wheel shortcut, double-click zoom, and hint
+frequency for every inline and full-screen map on this browser. Defaults are Shift + Scroll for
+zoom, Ctrl + Scroll on multi-floor maps, and double-click zoom on. Unmodified wheel can be set
+to zoom instead of scrolling the page. The nonblocking hint appears once by default, and only
+when zoom needs a modifier. Help lists active shortcuts; floor buttons and zoom buttons stay
+available when their gestures are disabled.
+
 `app/features/maps/utils/markerGlyphs.ts` draws 30 px pins anchored at their tips. PMC, Scav,
 co-op and transit use distinct glyphs. Shared and unknown extracts share the exit glyph but
 keep their classification and colors. Names show on hover, tap, zoom or Always show names.
-Enter opens extract details. Transit pins stay out of the tab order. Accessible labels include
+Zoom and Always show names skip spawn pins (every one reads "PMC Spawn") and pins on other
+floors; those name themselves on hover and tap only.
+Enter opens extract details. Transit pins stay out of the tab order. PMC spawns draw one pin per
+spawn location (`app/features/maps/utils/spawnLocations.ts`): points on the same floor (from the map's floor data) within 12 m of each
+other join, usually the five points of one squad spawn, and the pin sits at their center. Points
+the floor data cannot place join only neighbors within 3 m in height, and their group spans at
+most 5 m. Points are sorted by height and position first, so catalog order never moves a pin.
+Grouping uses 12 m grid cells and reads at most 1,000 points, so an oversized catalog cannot
+stall the page. Accessible labels include
 name, floor direction and requirements.
 
 `app/features/maps/utils/objectiveGlyphs.ts` draws high-contrast 26 px chips by upstream type.
 The transparent same-size dot or zone owns hover, click and stacked hit-testing. Keep the chip
 above its zone and below extract pins. Distant-floor chips fade and regain contrast on hover.
-Zone outlines appear at two chip widths/heights or on hover at any size.
+Zone outlines appear at two chip widths/heights or on hover at any size. Close objective chips
+and their floor arrows share a numbered marker. Click, tap, or focus it and press Enter to
+choose an objective; zooming in separates markers as space becomes available.
 
-`app/features/maps/utils/objectiveColors.ts` owns category, quest and objective-type colors,
+`app/utils/maps/objectiveColors.ts` owns category, quest and objective-type colors,
 color-blind-safe palettes and overrides. Stable automatic colors use pre-hide `mapTaskIds`.
 Hiding, show-only and manual overrides cannot recolor other quests. Changing the eligible
 set may reassign colors. Category rows still filter in other color modes. Glyphs always identify
@@ -436,13 +658,22 @@ item/gear, quantity, FIR and key-group details. Multi-count objectives show prog
 popups omit toggles/progress. Editable popups mark/unmark, jump to the task list and hide or
 show only that quest. Compact density uses icon-only footer controls.
 
-`app/features/maps/utils/mapLayerGroups.ts` owns the Layers panel. Task rows are always
+`MapControlPanel.vue` is the map's one options panel, with one control type per tab: Layers
+(checkboxes), Legend (reference only) and View (switch, segmented choice and sliders that apply to
+the open map at once, so zoom and pan speed can be tried in place). A group checkbox is mixed
+while some rows are hidden; clicking it shows the hidden rows, or hides the group once all show.
+Legend explains chip colors for the current color mode and lists only objective icons present in
+the map's marks. Map options is its own card: its header button opens the panel directly under it, apart from
+the In-raid position and Help toolbar. The panel covers the map's right side, opens by default only
+on maps at least 768 px wide, and moves the zoom controls to its left edge while open.
+
+`app/features/maps/utils/mapLayerGroups.ts` owns the Layers rows. Task rows are always
 listed; extract/location rows depend on drawable markers. Hidden rows remain listed.
 Shared/unknown and co-op start visible when either faction's extracts starts visible.
 The shared row shows “unknown” only when the map contains unclassified markers. Local
 `mapLayerVisibility` overrides defaults across refresh, navigation and fullscreen. Changing
 the extract default clears remembered extract rows locally. Synced changes update unremembered
-rows only. Panel open state is local. In narrow containers controls stack above the map and
+rows only. Panel open state and tab are local. In narrow containers controls stack above the map and
 the panel scrolls within its height cap.
 
 Inline height follows 75% of the window, bounded by 320 px and 85%, until an explicit
@@ -477,7 +708,8 @@ when leaving Tasks → Maps. Preserve hidden state and direct-link focus. The em
 reset the filter even with the map closed.
 
 Hit-test visible points and zones in container pixels. Count a zone/center as one. For
-overlap, list points then zones smallest first. Choosing one pins its full popup.
+overlap, list points then zones smallest first. Choosing one pins its full popup. Hover opens
+the popup without moving the map. A pinned popup can pan the map to fit.
 
 ### Files
 
@@ -490,16 +722,72 @@ overlap, list points then zones smallest first. Choosing one pins its full popup
 - `app/features/maps/composables/useMapRequiredItems.ts` — selected-map item/key aggregation.
 - `app/features/tasks/task-objective-equipment.ts` — canonical bring-mode equipment extraction.
 - `app/pages/tasks.vue` — passes filtered tasks and shared visibility into the map components.
-- `app/features/maps/utils/mapTaskVisibility.ts` — hidden-quest helpers and popup action type.
+- `app/utils/maps/mapTaskVisibility.ts` — hidden-quest helpers and popup action type.
 - `app/features/maps/MapTaskVisibilityPanel.vue` and `app/features/tasks/TaskMapVisibilityToggles.vue`
   — hide / "show only" controls above the map and on task cards (via `mapTaskVisibilityKey`).
-- `app/features/maps/utils/objectiveColors.ts`, `app/features/maps/MapObjectiveColorControls.vue`,
+- `app/utils/maps/objectiveColors.ts`, `app/features/maps/MapObjectiveColorControls.vue`,
   `app/features/maps/MapQuestLegend.vue` and `app/features/maps/composables/useMapTaskHighlight.ts` — objective color modes, quest colors and quest highlight.
 - `app/features/tasks/MapHiddenTasksSection.vue` — collapsed list section for hidden map quests.
 
 ## Task list and Needed Items
 
+### Storyline map layer
+
+**Map options → Layers → Show storyline objectives** starts enabled. This toggle is shared by
+inline and fullscreen maps. It hides only storyline markers. The count stays visible when the
+layer is off and counts each objective once across alternate spawns. Search matches chapter or
+objective text.
+
+The existing task status tabs select one view at a time. A fresh profile starts on Available.
+Search temporarily selects All unless the player selects a tab during search. Clearing search
+restores the saved tab. Storyline markers follow that same selection.
+
+- **Available** shows actionable incomplete steps (✦) in the **Your Objective** marker color.
+- **Locked** shows future steps (purple ◆) and steps labeled **Availability unknown** (purple ?).
+- **All** shows Available, Locked (including uncertain) and Completed steps, matching the task list.
+  A search therefore also finds steps the player already completed.
+- **Completed** shows recorded completed objectives (green ✓). Finishing a chapter alone does
+  not confirm every optional pickup.
+- **Failed** shows no storyline objectives. Excluded branches stay hidden in every view.
+
+Locked, unknown, and completed markers keep fixed colors and distinct glyphs.
+
+Use **Find a step on this map** to locate a marker. Select the step again to cycle through local
+alternatives. The popup links to Storyline for completion. All possible spawns share one completion
+record across maps. Markers do not guarantee a spawn. Teammate progress does not grant availability.
+
+### Storyline status
+
+Tasks shows a collapsed chapter overview outside Maps and Graph. Its available count and per-objective
+statuses use the same mode-scoped storyline progress as the map. Open a chapter to see individual
+objectives and follow an objective link to edit its canonical progress in Storyline. A completed
+chapter does not count an unrecorded objective as completed; its row shows **Not recorded**. Unknown
+availability and route exclusion have separate statuses. Storyline has no independent persisted
+failure state. Trader filters apply to ordinary task cards. The storyline overview is hidden during
+task search.
+
+The dashboard's **Up Next** already links to a storyline recommendation and can point from blocked
+trader tasks to their storyline gates. The chapter-by-chapter progress view stays on Storyline and
+the profile's Storyline tab.
+
+Needed Items still covers task and hideout requirements. The storyline catalog describes pickup
+alternatives. It does not publish a structured handover contract.
+To add remaining storyline handovers, publish each handover's chapter and objective IDs, accepted
+item IDs, count, found-in-raid rule, and mode coverage. Then read canonical storyline completion
+by chapter and objective ID. A pickup marker, localized description, or alternate spawn does not
+establish a handover quantity.
+
 ### Task list loading
+
+Completing, failing, unlocking or reordering a quest is not a filter change: loaded batches are
+preserved (clamped to the new length, refilling from below) instead of resetting, while a
+deliberate context change still resets to one batch. For the page's own task actions, the anchor
+card — or its nearest surviving rendered neighbour — is restored to its pre-change position;
+background/teammate updates keep their batches without moving the viewport. Restoration only
+adjusts scroll (never focus), uses the genuine scroll root when the list is height-constrained
+(otherwise the window), and never runs while a `?task=` deep link owns scrolling. See
+`app/pages/tasks.vue`, `app/features/tasks/composables/useTasksPageEffects.ts` and
+`app/features/tasks/taskListScrollAnchor.ts`.
 
 `app/composables/useInfiniteScroll.ts` loads eight-card batches only for connected, laid-out
 sentinels. Hidden/detached elements use no budget. Keep preload margin and auto-load caps.
@@ -526,8 +814,12 @@ preference. Hydration discards legacy `taskCardDensity` values, including comfor
 database column for older clients; this UI change requires no column removal or data rewrite.
 
 Collapse-by-default and hide-rewards remain independent preferences, both off by default.
-Collapse-by-default applies to list cards; map cards start expanded. Matching deep links expand
-their card. If a linked quest is absent from the current mode's catalog, the Tasks page explains
+Collapse-by-default applies to list cards. Map cards start expanded. With two or more listed tasks,
+one button shows **Collapse all** whenever any card is open. When every card is collapsed, it
+shows **Expand all** and opens every listed card. Newly listed tasks inherit the last bulk action.
+Hidden sections and the map panel stay independent. Changing map, view or mode resets the cards.
+Following a deep link opens its card. Players can still collapse it individually or with the group.
+If a linked quest is absent from the current mode's catalog, the Tasks page explains
 why and offers to switch to any mode where the quest ID matches. The link stays active until
 the quest opens or the player dismisses the notice.
 

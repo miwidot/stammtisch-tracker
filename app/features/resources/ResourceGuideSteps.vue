@@ -4,7 +4,7 @@
       <li
         v-for="(n, index) in resource.guide?.steps"
         :key="n"
-        class="flex items-start gap-4 border-b border-white/5 pb-5 last:border-0 last:pb-0"
+        class="border-line-subtle flex items-start gap-4 border-b pb-5 last:border-0 last:pb-0"
       >
         <span
           class="bg-primary-500/20 text-primary-300 mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-sm font-semibold"
@@ -24,8 +24,8 @@
   </ResourceGuideSection>
 </template>
 <script setup lang="ts">
-  import { getGuideStepsHeading, type Resource } from '@/features/resources/resourceData';
   import ResourceGuideSection from '@/features/resources/ResourceGuideSection.vue';
+  import { getGuideStepsHeading, type Resource } from '@/utils/resources/resourceData';
   const props = defineProps<{ resource: Resource }>();
   const { t } = useI18n({ useScope: 'global' });
   const sectionTitle = computed(() => {

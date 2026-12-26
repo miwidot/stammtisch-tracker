@@ -10,7 +10,7 @@
       :href="UPSTREAM_CONTRIBUTORS_URL"
       target="_blank"
       rel="noopener noreferrer"
-      class="text-info-400 hover:text-info-300 focus-visible:ring-primary-500 mt-3 inline-flex min-h-11 items-center gap-1.5 rounded text-sm transition-colors focus-visible:ring-2 focus-visible:outline-none"
+      class="text-info-400 hover:text-info-300 focus-visible:ring-primary-400 mt-3 inline-flex min-h-11 items-center gap-1.5 rounded text-sm transition-colors focus-visible:ring-2 focus-visible:outline-none"
     >
       <UIcon name="i-mdi-github" aria-hidden="true" class="h-4 w-4 shrink-0" />
       <span>{{ t('page.credits.contributors.upstream_link') }}</span>

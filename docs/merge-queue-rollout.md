@@ -29,15 +29,38 @@ the queue ruleset. Roll back preview retention independently through the preview
 
 ## Review Admission
 
-Trusted main verifies the current PR head and its native queue integration separately. Completed
-exact-head CodeRabbit/Cubic evidence, an independent collaborator review, or a valid admin
-attestation can admit an ordinary PR. Sensitive changes also need exact-head approval.
-Unresolved findings or threads, changes requested, drafts and closed PRs hold admission.
+Trusted main verifies the current PR head and its native queue integration separately. The check
+reports on every PR, but it requires review and approval only when a changed file, or the previous
+path of a renamed one, is in a sensitive area:
+
+| Sensitive area      | Covers                                                                                                                                                                                                                                                             |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Database            | `supabase/`, Worker contracts and shared code                                                                                                                                                                                                                      |
+| Sign-in and access  | Files named for auth, login, sessions, permissions, tokens, credentials, secrets, accounts or admin; server middleware, team, shared-profile, access configuration, bot-check and request-identity code; server files that use the admin database key              |
+| Billing             | Files named for billing, payments, Stripe or entitlements; server supporter and seasonal entitlement code                                                                                                                                                          |
+| User progress       | Progress and team stores; storage, storyline migration, backup and import helpers; progress initialization and mode-switch owners                                                                                                                                  |
+| Gate and production | `.github/`, `scripts/ci`, `scripts/ops`, `scripts/precompute`, `scripts/preview`, `scripts/production`, `scripts/release`, check and review scripts, signed-in evidence, review policy docs, root runtime/test/lint config, Wrangler config and dependency patches |
+| Dependencies        | `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `.npmrc`, except verified Dependabot minor/patch bumps and generated releases                                                                                                                             |
+
+A sensitive PR needs both an exact-head review (completed CodeRabbit/Cubic evidence, an independent
+collaborator review, or an admin attestation) and exact-head approval. Every other PR is admitted as
+`ordinary-policy` / `review-exempt`: required CI and preview are its proof, and it does not wait for
+review bots. Only the path decides; patch size and content do not. Tests, locale files and Markdown
+are not sensitive by name, but still are inside a sensitive directory. Name matching can flag a
+harmless file, which costs one approval. Put new sensitive code under a listed path or name, or add
+it to the policy and this table together. A workflow test fails if a server file that uses the admin
+database key is not covered.
+
+For every PR, unresolved review threads, changes requested, drafts and unmerged closed PRs hold
+admission. A bot finding without a thread does not itself hold an ordinary PR. For sensitive PRs it cannot count as clean provider review; independent human review or an admin attestation remains an alternative. Crowdin retains the stricter substantive-finding hold.
+Delayed events for a confirmed completed merge leave statuses untouched. A lingering queue
+ref must match the live PR's merge commit exactly. Incomplete evidence still blocks admission.
 A green provider check alone is insufficient. The authenticated CodeRabbit summary may report a
 clean result inline or in its dedicated status section. In both formats, the source and covered
 commit IDs must match the current head and the result must report no actionable findings.
 Scope and provider provenance are enforced in
-[`review-admission-policy.mjs`](../scripts/ci/review-admission-policy.mjs).
+[`review-admission-policy.mjs`](../scripts/ci/review-admission-policy.mjs). Crowdin sync PRs keep
+their own [validation proof](#crowdin-translation-admission); a canonical sync with malformed scope or missing proof needs independent review and exact-head approval rather than the ordinary exemption.
 
 A policy hold publishes failure on the head and live queue commit while the controller run can
 succeed. Integrity, identity and API failures fail the run. Consumers require the successful
@@ -48,9 +71,9 @@ and CI provenance.
 
 ### Approval commands
 
-Approvals are plain PR comments, read by Review Admission from trusted main
-([`review-admission-attestation.mjs`](../scripts/ci/review-admission-attestation.mjs)). Each is a
-single line naming the exact 40-character head:
+Only sensitive PRs need these commands. Approvals are plain PR comments, read by Review Admission
+from trusted main ([`review-admission-attestation.mjs`](../scripts/ci/review-admission-attestation.mjs)). Each is a
+single line naming the exact 40-character head; surrounding whitespace is ignored:
 
 ```text
 /approve <40-character-reviewed-PR-head-SHA>
@@ -68,7 +91,7 @@ native queue integration or the App-pinned admission gate. A new head needs a ne
 Editing or deleting the comment withdraws it: comment edits and deletions wake admission, which
 rereads live comments, and receipt consumers (release promotion, Crowdin, Dependabot) recheck the
 attesting comment, its unchanged body and the author's current admin role before trusting a
-receipt. When a bot PR has green CI/preview but admission reports
+receipt. When a sensitive PR has green CI/preview but admission reports
 `Completed exact-head independent review is required.`, ask a non-author write collaborator for an
 approving review or post the admin command after reviewing the head. Skipped, rate-limited, and
 "no reviewable files" provider results do not count as completed review.
@@ -171,13 +194,22 @@ The queue then reuses that work instead of repeating it
 - the evidence's source CI run is the latest attempt of this repository's `pull_request` CI for
   that head, and every full-validation job in it succeeded.
 
-Main's code decides: the CI `Validation plan` job checks out the default branch into
+Main's code decides: the CI `Queue validation reuse` job checks out the default branch into
 `.trusted-main` for this lookup, and the preview controller repeats it before publishing. A reused
 entry runs only the always-selected jobs (`Lint & Format`, `Systems drift check`, `Security`) and
 publishes `Preview Result` on the queue commit pointing at the PR's preview run, with no new
 deployment. Any missing, mismatched or unreadable evidence validates the entry in full. Release
 version PRs are excluded because finalization needs a queue preview deployment on the merged SHA.
 Previews deployed before deployment evidence recorded `treeSha` are not reusable.
+
+The queue still runs dependency and secret checks on every entry. It skips the repeat CodeQL scan
+only when the source PR CI attempt completed its CodeQL job and GitHub recorded the analysis for
+the same PR test merge tree, with the same base and PR head. Both workflow files for the scan must
+match the base versions. Missing, incomplete or unreadable analysis evidence runs CodeQL on the
+queue commit. The queue-only lookup holds the permission to read analysis records. PR, main,
+manually dispatched and scheduled scans continue as before. To roll back CodeQL reuse alone, remove
+the `reuse-codeql` input, `needs` and `if` from the CI Security call, then restore the unconditional
+CodeQL job.
 
 GitHub queue guidance: <https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue>.
 

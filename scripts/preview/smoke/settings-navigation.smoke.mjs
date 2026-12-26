@@ -124,11 +124,20 @@ for (const viewport of [
       await expect(page.locator('#backup-restore')).toBeVisible();
       await expect(page).toHaveURL(/#backup-restore$/);
     });
-    test('Seasonal hidden-Prestige links retain the visible Progression fallback', async ({
+    test('Seasonal Prestige links reflect the tracking mode after navigation and reload', async ({
       page,
     }) => {
       await page.goto(`${origin}/settings#preferences`);
       await expect(page.locator('#preferences')).toBeVisible();
+      await page.getByRole('button', { name: 'Toggle Menu Drawer', exact: true }).press('Enter');
+      const modes = page.getByRole('group', { name: 'Select game mode' });
+      await expect(modes.getByRole('button', { name: 'PvP', exact: true })).toBeVisible();
+      await expect(modes.getByRole('button', { name: 'PvE', exact: true })).toBeVisible();
+      const seasonalOffered = await modes
+        .getByRole('button', { name: 'Seasonal', exact: true })
+        .isVisible();
+      await page.getByRole('button', { name: 'Close menu', exact: true }).press('Escape');
+      await expect(modes).toBeHidden();
       await page.evaluate(() => {
         document
           .querySelector('#__nuxt')
@@ -139,12 +148,14 @@ for (const viewport of [
       await navigate(page, '/settings?navigation-test=1043#prestige');
       await expect(page).toHaveURL(/navigation-test=1043#progression$/);
       await expectActiveTabVisible(page, 'Progression');
+      // A full load restores the persisted mode. A paused Seasonal selection restores as PvP.
       await page.goto(`${origin}/settings#prestige`);
-      await expect(page).toHaveURL(/#progression$/);
-      await expectActiveTabVisible(page, 'Progression');
+      await expect(page).toHaveURL(seasonalOffered ? /#progression$/ : /#prestige$/);
+      const restoredTab = seasonalOffered ? 'Progression' : 'Prestige';
+      await expectActiveTabVisible(page, restoredTab);
       await navigate(page, '/settings#settings-prestige');
-      await expectActiveTabVisible(page, 'Progression');
-      await expect(page.locator('#progression')).toBeVisible();
+      await expectActiveTabVisible(page, restoredTab);
+      await expect(page.locator(seasonalOffered ? '#progression' : '#prestige')).toBeVisible();
     });
     test('initial and SPA deep links, legacy aliases, refresh and Back/Forward retain targets', async ({
       page,
@@ -227,4 +238,34 @@ test('nested Skills target stays visible when level metadata replaces its loadin
       .__vue_app__.config.globalProperties.$pinia._s.get('metadata').playerLevels = levels;
   }, levels);
   await expectNestedTarget(page, '#skills', '#progression');
+});
+test('finding a nested setting keeps mobile navigation reachable and the draft intact', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 333, height: 507 });
+  await page.goto(`${origin}/settings?from=finder`);
+  const draft = page.locator('#settings-display-name-input-pvp');
+  await draft.fill('Unsubmitted');
+  const finder = page.getByRole('button', { name: 'Find a setting', exact: true });
+  await finder.click();
+  const dialog = page.getByRole('dialog');
+  const search = dialog.getByRole('textbox', { name: 'Find a setting' });
+  await expect(search).toBeFocused();
+  await search.fill('map zoom');
+  await expect(dialog.getByRole('option')).toHaveAttribute('data-highlighted', '');
+  // Filtering can shrink the list out from under a stationary pointer.
+  await search.hover();
+  await page.mouse.move(1, 1);
+  await expect(dialog.getByRole('option')).toHaveAttribute('data-highlighted', '');
+  await search.press('Enter');
+  await expect(page).toHaveURL(/\?from=finder#map-settings$/);
+  await expect(page.locator('#map-settings')).toBeFocused();
+  await expectNestedTarget(page, '#map-settings', '#preferences');
+  await expect(finder).toBeInViewport({ ratio: 1 });
+  await expectActiveTabVisible(page, 'Preferences');
+  await finder.click();
+  await search.fill('faction');
+  await dialog.getByRole('option', { name: /Progression/ }).click();
+  await expect(draft).toBeVisible();
+  await expect(draft).toHaveValue('Unsubmitted');
 });

@@ -4,6 +4,7 @@ import {
 } from '@/composables/useAnalyticsConsent';
 import { logger } from '@/utils/logger';
 import { shouldEnableAnalyticsIntegrations } from '@/utils/runtimeConfig';
+import { TASK_ROUTE_PATHS } from '@/utils/taskRouteView';
 type Clarity = ((...args: unknown[]) => void) & { q?: unknown[][] };
 declare global {
   interface Window {
@@ -35,9 +36,13 @@ const AUTH_CREDENTIAL_KEYS = new Set([
   'tracker_state',
   'tracker_token',
 ]);
-const isOAuthPath = (path: string): boolean => {
+const isSensitivePath = (path: string): boolean => {
   try {
-    return /^\/(?:oauth(?:\/|$)|auth\/callback(?:\/|$))/i.test(decodeURIComponent(path));
+    const decoded = decodeURIComponent(path).toLowerCase();
+    return (
+      /^\/(?:oauth(?:\/|$)|auth\/callback(?:\/|$))/.test(decoded) ||
+      decoded.replace(/\/+$/, '') === TASK_ROUTE_PATHS.maps
+    );
   } catch {
     return true;
   }
@@ -51,12 +56,12 @@ const hasCredentialParams = (url: URL): boolean => {
 const isSensitiveUrl = (value: string): boolean => {
   try {
     const url = new URL(value, window.location.origin);
-    return isOAuthPath(url.pathname) || hasCredentialParams(url);
+    return isSensitivePath(url.pathname) || hasCredentialParams(url);
   } catch {
     return true;
   }
 };
-const hasOAuthReferrer = (): boolean => {
+const hasSensitiveReferrer = (): boolean => {
   if (!document.referrer) {
     return false;
   }
@@ -67,7 +72,7 @@ const hasOAuthReferrer = (): boolean => {
     return true;
   }
 };
-const hasOAuthDocument = () => isSensitiveUrl(window.location.href) || hasOAuthReferrer();
+const hasSensitiveDocument = () => isSensitiveUrl(window.location.href) || hasSensitiveReferrer();
 const getDocumentNavigationUrl = (fullPath: string): string => {
   const destination = new URL(fullPath, window.location.origin);
   if (
@@ -80,16 +85,16 @@ const getDocumentNavigationUrl = (fullPath: string): string => {
   }
   return fullPath;
 };
-const protectOAuthNavigation = () => {
+const protectSensitiveNavigation = () => {
   // Keep sensitive URLs out of the current recorder's history hooks entirely.
-  const removeOAuthGuard = useRouter().beforeEach((to) => {
+  const removeGuard = useRouter().beforeEach((to) => {
     if (isSensitiveUrl(to.fullPath)) {
       window.location.assign(getDocumentNavigationUrl(to.fullPath));
       return false;
     }
   });
   if (import.meta.hot) {
-    import.meta.hot.dispose(removeOAuthGuard);
+    import.meta.hot.dispose(removeGuard);
   }
 };
 export default defineNuxtPlugin(() => {
@@ -113,10 +118,10 @@ export default defineNuxtPlugin(() => {
     logger.error('[Analytics] Invalid Microsoft Clarity project ID format');
     return;
   }
-  if (hasOAuthDocument()) {
+  if (hasSensitiveDocument()) {
     return;
   }
-  protectOAuthNavigation();
+  protectSensitiveNavigation();
   const { state } = useAnalyticsConsent();
   let scriptLoadPromise: Promise<void> | null = null;
   let syncRequestId = 0;

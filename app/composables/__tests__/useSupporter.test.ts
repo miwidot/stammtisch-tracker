@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
 import { mockNuxtImport } from '@nuxt/test-utils/runtime';
+import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { effectScope, reactive } from 'vue';
 import { resolveSupportBanner } from '@/features/dashboard/supportBanner';
-import { createDeferred } from '@/utils/test-helpers';
+import { createDeferred } from '#tests/test-helpers/createDeferred';
 const userState = reactive({
   id: 'user-1',
   loggedIn: true,
@@ -24,13 +25,17 @@ const mockSupabase = {
       refreshSession: vi.fn(),
     },
     channel: mockChannel,
-    from: vi.fn(() => ({
-      select: vi.fn(() => ({
-        eq: vi.fn(() => ({
-          maybeSingle: mockMaybeSingle,
-        })),
-      })),
-    })),
+    from: vi.fn((table: string) => {
+      const selection = {
+        select: vi.fn(() => selection),
+        eq: vi.fn(() => selection),
+        maybeSingle: mockMaybeSingle,
+      };
+      if (table !== 'supporter_account_status') {
+        throw new Error('Unexpected supporter table: ' + table);
+      }
+      return selection;
+    }),
     removeChannel: mockRemoveChannel,
   },
   user: userState,
@@ -45,6 +50,7 @@ vi.mock('@/utils/logger', () => ({
 }));
 mockNuxtImport('useNuxtApp', () => () => ({
   $supabase: mockSupabase,
+  $i18n: { t: (key: string) => key },
 }));
 describe('useSupporter', () => {
   beforeEach(async () => {
@@ -63,6 +69,128 @@ describe('useSupporter', () => {
     const { useSupporter } = await import('@/composables/useSupporter');
     useSupporter().reset();
   });
+  const mountLivePage = async () => {
+    const { useSupporterRealtime } = await import('@/composables/useSupporter');
+    return mount({
+      setup() {
+        useSupporterRealtime();
+        return () => null;
+      },
+    });
+  };
+  const fakeChannel = () => ({ on: vi.fn().mockReturnThis(), subscribe: vi.fn().mockReturnThis() });
+  it('shares one pending join across overlapping pages and retains the badge on exit', async () => {
+    const { useSupporter } = await import('@/composables/useSupporter');
+    const supporter = useSupporter();
+    const live = fakeChannel();
+    mockChannel.mockReturnValue(live);
+    mockMaybeSingle.mockResolvedValue({
+      data: { pass_paid_at: '2026-12-01', pass_expires_at: null },
+      error: null,
+    });
+    await supporter.fetchStatus(userState.id);
+    const first = await mountLivePage();
+    const second = await mountLivePage();
+    await flushPromises();
+    expect(mockChannel).toHaveBeenCalledOnce();
+    expect(supporter.badgeLabel.value).toBe('Timmy');
+    first.unmount();
+    expect(mockRemoveChannel).not.toHaveBeenCalled();
+    live.subscribe.mock.calls[0]![0]('SUBSCRIBED');
+    await flushPromises();
+    second.unmount();
+    expect(mockRemoveChannel).toHaveBeenCalledExactlyOnceWith(live);
+    expect(supporter.badgeLabel.value).toBe('Timmy');
+    live.on.mock.calls[0]![2]();
+    expect(mockMaybeSingle).toHaveBeenCalledTimes(2);
+  });
+  it('holds purchase controls until the page refresh replaces cached non-ownership', async () => {
+    const { useSupporter } = await import('@/composables/useSupporter');
+    const supporter = useSupporter();
+    const live = fakeChannel();
+    mockChannel.mockReturnValue(live);
+    mockMaybeSingle.mockResolvedValueOnce({ data: null, error: null });
+    await supporter.fetchStatus(userState.id);
+    const page = await mountLivePage();
+    await flushPromises();
+    expect(supporter.hasCurrentStatus.value).toBe(true);
+    expect(supporter.checkoutPending.value).toBe(true);
+    mockMaybeSingle.mockResolvedValueOnce({ data: { season_pass_state: 'paid' }, error: null });
+    live.subscribe.mock.calls[0]![0]('SUBSCRIBED');
+    await flushPromises();
+    expect(supporter.seasonPassStatus.value).toBe('paid');
+    expect(supporter.checkoutPending.value).toBe(false);
+    page.unmount();
+  });
+  it.each([false, true])(
+    'keeps a checkout read after page exit unless reset: %s',
+    async (reset) => {
+      const { useSupporter } = await import('@/composables/useSupporter');
+      const supporter = useSupporter();
+      mockChannel.mockReturnValue(fakeChannel());
+      const page = await mountLivePage();
+      await flushPromises();
+      const pending = createDeferred<{ data: { pass_paid_at: string }; error: null }>();
+      mockMaybeSingle.mockReturnValueOnce(pending.promise);
+      const read = supporter.fetchStatus(userState.id);
+      page.unmount();
+      if (reset) supporter.reset();
+      pending.resolve({ data: { pass_paid_at: '2026-12-01' }, error: null });
+      await expect(read).resolves.toBe(!reset);
+      expect(supporter.badgeLabel.value).toBe(reset ? null : 'Timmy');
+      expect(supporter.checkoutPending.value).toBe(false);
+    }
+  );
+  it('drops late joins and change notifications on account switch and logout', async () => {
+    const first = fakeChannel();
+    const second = fakeChannel();
+    mockChannel.mockReturnValueOnce(first).mockReturnValueOnce(second);
+    userState.loggedIn = false;
+    const page = await mountLivePage();
+    await flushPromises();
+    expect(mockChannel).not.toHaveBeenCalled();
+    userState.loggedIn = true;
+    await flushPromises();
+    userState.id = 'user-2';
+    await flushPromises();
+    expect(mockChannel.mock.calls).toEqual([['supporters:user-1'], ['supporters:user-2']]);
+    first.subscribe.mock.calls[0]![0]('SUBSCRIBED');
+    userState.loggedIn = false;
+    await flushPromises();
+    second.subscribe.mock.calls[0]![0]('CHANNEL_ERROR');
+    second.on.mock.calls[1]![2]();
+    page.unmount();
+    expect(mockRemoveChannel.mock.calls).toEqual([[first], [second]]);
+    expect(mockMaybeSingle).not.toHaveBeenCalled();
+  });
+  it('does not rejoin or fall back after leaving during pending topic release', async () => {
+    const leaving = createDeferred<string>();
+    mockRemoveChannel.mockReturnValueOnce(leaving.promise);
+    mockChannel.mockReturnValue(fakeChannel());
+    const first = await mountLivePage();
+    await flushPromises();
+    first.unmount();
+    const next = await mountLivePage();
+    await flushPromises();
+    next.unmount();
+    leaving.resolve('ok');
+    await flushPromises();
+    expect(mockChannel).toHaveBeenCalledOnce();
+    expect(mockMaybeSingle).not.toHaveBeenCalled();
+  });
+  it('refreshes by read when an unclean leave prevents a new join', async () => {
+    mockRemoveChannel.mockResolvedValueOnce('error');
+    mockChannel.mockReturnValue(fakeChannel());
+    mockMaybeSingle.mockResolvedValue({ data: null, error: null });
+    const first = await mountLivePage();
+    await flushPromises();
+    first.unmount();
+    const next = await mountLivePage();
+    await flushPromises();
+    expect(mockChannel).toHaveBeenCalledOnce();
+    expect(mockMaybeSingle).toHaveBeenCalledOnce();
+    next.unmount();
+  });
   const startInitialSubscription = async () => {
     const nextChannel = { on: vi.fn(), subscribe: vi.fn() };
     nextChannel.on.mockReturnValue(nextChannel);
@@ -80,6 +208,127 @@ describe('useSupporter', () => {
       status: nextChannel.subscribe.mock.calls[0]?.[0],
     };
   };
+  it('projects pass-only Timmy access without creating a billing subscription', async () => {
+    const { useSupporter } = await import('@/composables/useSupporter');
+    const status = useSupporter();
+    mockMaybeSingle.mockResolvedValue({
+      data: { pass_paid_at: '2026-12-22T12:00:00Z', pass_expires_at: null, christmas_2026: true },
+      error: null,
+    });
+    await status.fetchStatus('user-1');
+    expect(status.activeTier.value).toBe('timmy');
+    expect(status.billingSubscription.value).toBeNull();
+    expect(status.isActiveSubscriber.value).toBe(false);
+    expect(status.hasHolidayBadge.value).toBe(true);
+    userState.id = 'user-2';
+    expect(status.activeTier.value).toBeNull();
+    expect(status.hasHolidayBadge.value).toBe(false);
+  });
+  it('catches a payment between joining and Postgres change delivery', async () => {
+    const { supporter, subscribing, status, nextChannel } = await startInitialSubscription();
+    status('SUBSCRIBED');
+    await subscribing;
+    expect(supporter.activeTier.value).toBeNull();
+    mockMaybeSingle.mockResolvedValueOnce({
+      data: {
+        pass_paid_at: '2026-12-17T00:00:00Z',
+        pass_expires_at: null,
+        season_pass_state: 'paid',
+      },
+      error: null,
+    });
+    const ready = nextChannel.on.mock.calls.find(([event]) => event === 'system');
+    ready?.[2]({ extension: 'postgres_changes', status: 'ok' });
+    await vi.waitFor(() => expect(supporter.activeTier.value).toBe('timmy'));
+  });
+  it('reads one account row and refreshes for delayed payment, an extension, and a refund', async () => {
+    const { supporter, subscribing, status, nextChannel } = await startInitialSubscription();
+    status('SUBSCRIBED');
+    await expect(subscribing).resolves.toBe(true);
+    expect(mockSupabase.client.from).toHaveBeenCalledExactlyOnceWith('supporter_account_status');
+    const notification = nextChannel.on.mock.calls.find(
+      (call) => call[1].table === 'season_pass_notifications'
+    );
+    expect(notification?.[1]).toMatchObject({ filter: 'user_id=eq.user-1' });
+    const pass = { pass_paid_at: '2026-12-07T00:00:00Z', pass_expires_at: '2099-01-01T00:00:00Z' };
+    mockMaybeSingle.mockResolvedValueOnce({
+      data: { ...pass, season_pass_state: 'paid' },
+      error: null,
+    });
+    notification?.[2]();
+    await vi.waitFor(() => expect(supporter.activeTier.value).toBe('timmy'));
+    mockMaybeSingle.mockResolvedValueOnce({
+      data: { ...pass, pass_expires_at: '2099-02-01T00:00:00Z', season_pass_state: 'paid' },
+      error: null,
+    });
+    notification?.[2]();
+    await vi.waitFor(() =>
+      expect(supporter.activeSeasonPass.value?.expiresAt).toBe('2099-02-01T00:00:00Z')
+    );
+    mockMaybeSingle.mockResolvedValueOnce({ data: { season_pass_state: 'revoked' }, error: null });
+    notification?.[2]();
+    await vi.waitFor(() => expect(supporter.seasonPassStatus.value).toBe('revoked'));
+    expect(supporter.activeTier.value).toBeNull();
+    expect(mockMaybeSingle).toHaveBeenCalledTimes(4);
+    supporter.unsubscribe();
+  });
+  it('expires a pass locally without another account request', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-11T00:00:00Z'));
+    const scope = effectScope();
+    try {
+      const { useSupporter } = await import('@/composables/useSupporter');
+      const supporter = scope.run(() => useSupporter())!;
+      mockMaybeSingle.mockResolvedValue({
+        data: {
+          pass_paid_at: '2026-12-10T00:00:00Z',
+          pass_expires_at: '2026-12-11T00:00:01Z',
+          season_pass_state: 'paid',
+        },
+        error: null,
+      });
+      await expect(supporter.fetchStatus('user-1')).resolves.toBe(true);
+      expect(supporter.activeTier.value).toBe('timmy');
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(supporter.activeTier.value).toBeNull();
+      expect(supporter.seasonPassStatus.value).toBe('paid');
+      expect(mockMaybeSingle).toHaveBeenCalledOnce();
+    } finally {
+      scope.stop();
+      vi.useRealTimers();
+    }
+  });
+  it('translates the expired pass checkout instead of showing the fetch error', async () => {
+    mockSupabase.client.auth.getSession.mockResolvedValue({
+      data: { session: { access_token: 'fixture-access-token' } },
+      error: null,
+    });
+    mockFetch.mockRejectedValue(
+      Object.assign(new Error('HTTP 409'), {
+        data: { data: { code: 'season_pass_checkout_expired' } },
+      })
+    );
+    const { useSupporter } = await import('@/composables/useSupporter');
+    const supporter = useSupporter();
+    await expect(supporter.createSeasonPassCheckout()).resolves.toBeNull();
+    expect(supporter.error.value).toBe('page.supporter.season_pass_checkout_expired');
+    expect(supporter.checkoutPending.value).toBe(false);
+  });
+  it('removes cached pass access when the pass read fails', async () => {
+    const { useSupporter } = await import('@/composables/useSupporter');
+    const supporter = useSupporter();
+    mockMaybeSingle.mockResolvedValueOnce({
+      data: { pass_paid_at: '2026-12-07T00:00:00Z', pass_expires_at: '2099-01-01T00:00:00Z' },
+      error: null,
+    });
+    expect(await supporter.fetchStatus('user-1')).toBe(true);
+    expect(supporter.activeTier.value).toBe('timmy');
+    expect(mockSupabase.client.from).toHaveBeenCalledWith('supporter_account_status');
+    mockMaybeSingle.mockResolvedValueOnce({ data: null, error: { message: 'Unavailable' } });
+    expect(await supporter.fetchStatus('user-1')).toBe(false);
+    expect(supporter.activeTier.value).toBeNull();
+    expect(supporter.error.value).toBe('Unavailable');
+  });
   it('keeps past-due billing management separate from projected prepaid access', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-10-09T00:00:00Z'));
@@ -102,7 +351,7 @@ describe('useSupporter', () => {
         error: null,
       });
       await status.fetchStatus('user-1');
-      expect(mockSupabase.client.from).toHaveBeenLastCalledWith('supporters');
+      expect(mockSupabase.client.from).toHaveBeenCalledWith('supporter_account_status');
       expect(status.supporter.value).toMatchObject({ type: 'one_time', tier: 'scav' });
       expect(status.isActiveSubscriber.value).toBe(false);
       expect(status.isSubscribed.value).toBe(true);
@@ -189,7 +438,7 @@ describe('useSupporter', () => {
   });
   it('loads supporter status while a join is deferred and refreshes once it subscribes', async () => {
     vi.useFakeTimers();
-    const { installRealtimeVisibility } = await import('@/utils/realtimeVisibility');
+    const { installRealtimeVisibility } = await import('@/utils/realtime/channel');
     const { useSupporter } = await import('@/composables/useSupporter');
     const supporter = useSupporter();
     const channel = { on: vi.fn(), subscribe: vi.fn() };
@@ -510,6 +759,42 @@ describe('useSupporter', () => {
     expect(ids[0]).toEqual(expect.any(String));
     expect(ids[1]).toBe(ids[0]);
     expect(ids[2]).not.toBe(ids[0]);
+  });
+  it('reports checkout requests and outcomes to GA4 only with active consent', async () => {
+    const { useAnalyticsConsent } = await import('@/composables/useAnalyticsConsent');
+    const { googleAnalyticsReady } = await import('@/composables/useSupporterFunnelAnalytics');
+    const { useSupporter } = await import('@/composables/useSupporter');
+    const { accept, decline, reset } = useAnalyticsConsent();
+    const track = vi.fn();
+    window.gtag = track;
+    googleAnalyticsReady.value = true;
+    mockSupabase.client.auth.getSession.mockResolvedValue({
+      data: { session: { access_token: 'token' } },
+      error: null,
+    });
+    mockFetch.mockResolvedValueOnce({ url: 'https://checkout.test' });
+    mockFetch.mockRejectedValueOnce(new Error('Connection lost'));
+    mockFetch.mockResolvedValueOnce({ url: 'https://checkout.test' });
+    const checkout = useSupporter();
+    const params = { mode: 'payment', amount: 5 } as const;
+    try {
+      decline();
+      await expect(checkout.createCheckout(params)).resolves.toBe('https://checkout.test');
+      expect(track).not.toHaveBeenCalled();
+      accept();
+      await expect(checkout.createCheckout(params)).resolves.toBeNull();
+      await expect(checkout.createCheckout(params)).resolves.toBe('https://checkout.test');
+      expect(track.mock.calls).toEqual([
+        ['event', 'support_checkout_request', { offer_type: 'one_time' }],
+        ['event', 'support_checkout_error', { offer_type: 'one_time' }],
+        ['event', 'support_checkout_request', { offer_type: 'one_time' }],
+        ['event', 'support_checkout_created', { offer_type: 'one_time' }],
+      ]);
+    } finally {
+      googleAnalyticsReady.value = false;
+      delete window.gtag;
+      reset();
+    }
   });
   it('keeps a retry keyed while auth state hydrates and gives a changed selection a new key', async () => {
     mockSupabase.client.auth.getSession.mockResolvedValue({
