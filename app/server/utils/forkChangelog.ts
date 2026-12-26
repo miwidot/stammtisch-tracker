@@ -15,6 +15,20 @@ interface ForkChangelogEntry {
 export const FORK_CHANGELOG_ENTRIES: readonly ForkChangelogEntry[] = [
   {
     date: '2026-12-26',
+    label: { de: 'Season 2 ist gestartet', en: 'Season 2 has started' },
+    bullets: {
+      de: [
+        'Hinzugefügt: Fortschritt für Season 2 (UNTAR Control). Wechsle dafür in der linken Leiste auf Saison. Du startest dort bei null',
+        'Dein Fortschritt in PvP und PvE bleibt unverändert, der aus Season 1 bleibt gespeichert',
+      ],
+      en: [
+        'Added: progress tracking for Season 2 (UNTAR Control). Switch to Seasonal in the left sidebar. It starts from zero',
+        'Your PvP and PvE progress is unchanged, and your Season 1 progress stays saved',
+      ],
+    },
+  },
+  {
+    date: '2026-12-26',
     label: { de: 'Händler, Munition und Live-Sync', en: 'Traders, ammo and live sync' },
     bullets: {
       de: [

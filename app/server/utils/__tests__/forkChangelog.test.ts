@@ -48,8 +48,8 @@ describe('fork changelog data', () => {
     expect(en).toContain('Settings > Progression');
   });
   it('tells players in the settings note that all progress stays intact, in both languages', () => {
-    const [, , de] = forkChangelogItems('de');
-    const [, , en] = forkChangelogItems('en');
+    const [, , , de] = forkChangelogItems('de');
+    const [, , , en] = forkChangelogItems('en');
     expect(de!.label).toBe('Bitte Einstellungen prüfen');
     expect(de!.bullets.map(String)).toContain(
       'Dein Quest- und Hideout-Fortschritt bleibt vollständig erhalten.'
@@ -59,17 +59,25 @@ describe('fork changelog data', () => {
       'All your task, hideout and other progress stays fully intact.'
     );
   });
+  it('announces the Season 2 opening on top, in both languages', () => {
+    const [de] = forkChangelogItems('de');
+    const [en] = forkChangelogItems('en');
+    expect(de!.label).toBe('Season 2 ist gestartet');
+    expect(en!.label).toBe('Season 2 has started');
+    expect(de!.bullets.join(' ')).toContain('bei null');
+    expect(en!.bullets.join(' ')).toContain('from zero');
+  });
   it('announces the Season 2 planner as provisional and the new-account setup, in both languages', () => {
-    const [, de] = forkChangelogItems('de');
-    const [, en] = forkChangelogItems('en');
+    const [, , de] = forkChangelogItems('de');
+    const [, , en] = forkChangelogItems('en');
     expect(de!.label).toBe('Season-2-Planer und Einrichtung');
     expect(en!.label).toBe('Season 2 planner and setup');
     expect(de!.bullets.join(' ')).toContain('vorläufig');
     expect(en!.bullets.join(' ')).toContain('provisional');
   });
   it('announces the sync of 2026-12-26 with the paused season, in both languages', () => {
-    const [de] = forkChangelogItems('de');
-    const [en] = forkChangelogItems('en');
+    const [, de] = forkChangelogItems('de');
+    const [, en] = forkChangelogItems('en');
     expect(de!.label).toBe('Händler, Munition und Live-Sync');
     expect(en!.label).toBe('Traders, ammo and live sync');
     expect(de!.bullets.join(' ')).toContain('Season 1 ist vorbei');

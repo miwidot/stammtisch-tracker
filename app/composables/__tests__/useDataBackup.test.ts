@@ -20,7 +20,9 @@ vi.mock('@/utils/constants', async (importOriginal) => {
   return {
     ...constants,
     get TRACKING_GAME_MODES() {
-      return tracking.seasonalOpen ? constants.GAME_MODE_VALUES : constants.TRACKING_GAME_MODES;
+      return tracking.seasonalOpen
+        ? constants.GAME_MODE_VALUES
+        : [constants.GAME_MODES.PVP, constants.GAME_MODES.PVE];
     },
   };
 });
@@ -440,7 +442,7 @@ describe('useDataBackup', () => {
               level: 1,
               pmcFaction: 'BEAR',
             }),
-            seasonNumber: 1,
+            seasonNumber: ACTIVE_SEASON_NUMBER,
             seasonal: expect.objectContaining({
               displayName: null,
               level: 1,
@@ -1796,7 +1798,7 @@ describe('useDataBackup', () => {
         gameEdition: 3,
         pve: progress,
         pvp: progress,
-        seasonNumber: 2,
+        seasonNumber: ACTIVE_SEASON_NUMBER - 1,
         seasonal: progress,
         tarkovUid: null,
       };
@@ -1986,6 +1988,7 @@ describe('useDataBackup', () => {
           pve: { ...validBackup.pve, taskCompletions: { [retiredTask]: { complete: true } } },
           seasonal: { ...validBackup.pve, taskCompletions: { [retiredTask]: { complete: true } } },
           seasonNumber: ACTIVE_SEASON_NUMBER,
+          seasonalSeasonNumber: ACTIVE_SEASON_NUMBER,
           _version: 2,
         };
         const archiveData = source === 'flat recovery' ? pvp : ordinary;
@@ -2303,7 +2306,7 @@ describe('useDataBackup', () => {
         ...validBackup,
         _version: 2,
         currentGameMode: 'seasonal',
-        seasonNumber: 2,
+        seasonNumber: ACTIVE_SEASON_NUMBER - 1,
         seasonal: validBackup.pvp,
       };
       const { parseBackupFile, confirmBackupImport } = await loadComposable();
@@ -2329,7 +2332,7 @@ describe('useDataBackup', () => {
         ...validBackup,
         _version: 2,
         currentGameMode: 'seasonal',
-        seasonNumber: 2,
+        seasonNumber: ACTIVE_SEASON_NUMBER - 1,
         seasonal: validBackup.pvp,
       };
       const { parseBackupFile, confirmBackupImport } = await loadComposable();
