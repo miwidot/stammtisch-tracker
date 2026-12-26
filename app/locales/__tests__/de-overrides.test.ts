@@ -538,4 +538,10 @@ describe('effective German locale', () => {
       .map(([key]) => key);
     expect(leaked).toEqual([]);
   });
+  it('keeps the Seasonal mode button short enough for one line in the sidebar', () => {
+    // Three equal columns in the drawer; "Saisonal" broke as "Saisona/l".
+    const label = overrides.get('game_settings.seasonal_label') ?? '';
+    expect(label).toBe('Saison');
+    expect(label.length).toBeLessThanOrEqual(6);
+  });
 });

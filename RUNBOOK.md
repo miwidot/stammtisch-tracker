@@ -659,6 +659,22 @@ Quelle der Wahrheit: `supabase/fork-migration-plan.json`. Keine angewendete Migr
 - Gateway-Migrationen übersprungen: richtig, solange wir Upstreams externe API nicht betreiben
 - `20261208050237` (Season-Schreibstopp) auf beiden Stacks anwenden
 
+## 7f. Season 2 öffnen (vorbereitet 2026-12-26)
+
+**Stand:** Branch `feat/season-2-opening` auf `main` (`a74fdab3`), nur die drei Upstream-Änderungen #1945, #1946 und #1947. Der übrige Upstream-Stand folgt mit dem nächsten Sync.
+
+**Erst ausrollen, wenn** Battlestate den Start bestätigt hat und Upstream die drei PRs gemergt hat (dann Startzeit und Migrationsnamen gegen Upstream abgleichen).
+
+1. Backup der Datenbank (7c).
+2. `20261226124000`: Season-Nummer 2, Start und Ende. Prüfen: `active_season_number()` liefert 2, `seasonal_tracking_open()` noch `false`.
+3. Produzentenlauf. Prüfen, ob `https://json.tarkov.dev/pvp-season/season` schon Season 2 liefert.
+4. `20261226125000`: Schreiben öffnen. **Nie vor Schritt 2**, sonst öffnet es Season 1 wieder.
+5. App bauen und umschalten. Prüfen: Saison ist in der Seitenleiste wählbar, neuer Spielstand hat `season_number` 2, die Zeilen mit `season_number` 1 sind unverändert.
+
+**Gotcha:** Solange `ACTIVE_SEASON.startsAt` `null` ist, lehnt die App datierte Saison-Importe ab (EFT-Logs, Tarkov.dev-Profil). Von Hand eintragen geht.
+
+**Rückweg:** `seasonal_tracking_open()` wieder auf `false` setzen, dann den alten Checkout starten. Die Season-Nummer bleibt auf 2.
+
 ## 8. Bekannte offene Punkte
 
 ### Vor einem Produktivgang zwingend
