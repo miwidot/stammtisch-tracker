@@ -359,7 +359,7 @@ Drei volle Modi zusammen überschreiten 1 MiB; der Client teilt dann je Modus au
 
 Upstream hat die Lokalisierung mit dem Sync 2026-12-26 gemergt; der eigene Patch ist kein eigener Code mehr. Abweichend bleibt nur die Route aus 3.18, ihre Tests (`seasonPreview.test.ts`) prüfen `season_de` weiter.
 
-### 3.23 Sync 2026-12-26 (Upstream `972fb8d6`, v1.94)
+### 3.23 Sync 2026-12-26 (Upstream `7d992147`, v1.94)
 
 **Eingeschaltet:** Munitionstabelle und Panzerplatten (beide in `DrawerLinks.vue`, weil der Ressourcenbereich nicht verlinkt ist), neue Händlerseiten, Erfolge, Winter-Design mit Schalter, PWA, EFT-Live-Sync und Screenshot-Position (lesen nur im Browser gewählte Ordner), Namensauflösung `/api/tarkov-dev/account-names` (öffentlich in `INVARIANT_PUBLIC_ROUTES`, redigiertes Log).
 

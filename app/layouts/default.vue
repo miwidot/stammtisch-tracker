@@ -9,7 +9,7 @@
     </a>
     <!-- Navigation Drawer (fixed) -->
     <ClientOnly>
-      <WinterSnow v-if="appStore.winterEnabled" />
+      <WinterSnow v-if="showSnow" />
       <NavDrawer />
       <AppBar :style="{ left: mainMarginLeft }" />
     </ClientOnly>
@@ -62,6 +62,7 @@
   import { SUPPORTER_UI_ENABLED } from '@/utils/forkConfig';
   import { logger } from '@/utils/logger';
   import { SHELL_DRAWER_COLLAPSED_WIDTH, SHELL_DRAWER_EXPANDED_WIDTH } from '@/utils/shellConfig';
+  import { resolveTaskRouteView } from '@/utils/taskRouteView';
   const consentBannerImport = () => import('@/components/analytics/AnalyticsConsentBanner.vue');
   const AnalyticsConsentBanner = defineAsyncComponent(consentBannerImport);
   if (import.meta.client) {
@@ -70,6 +71,11 @@
     });
   }
   const appStore = useAppStore();
+  const route = useRoute();
+  // Snow repaints the viewport every frame, so keep it off the map workspace.
+  const showSnow = computed(
+    () => appStore.winterEnabled && resolveTaskRouteView(route.path) !== 'maps'
+  );
   const { belowMd } = useSharedBreakpoints();
   const { usesWindowScroll } = useScrollRoot();
   const isMounted = ref(false);

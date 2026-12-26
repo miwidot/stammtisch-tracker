@@ -487,6 +487,22 @@
       },
       "progress": {
         "view_full_progress": "Gesamten Fortschritt ansehen"
+      },
+      "season_banner": {
+        "region_label": "Status von Season 2",
+        "maintenance_title": "Update für Season 2 läuft:",
+        "countdown_hours": "noch bis zu {hours} Std. {minutes} Min.",
+        "countdown_minutes": "noch bis zu {minutes} Min.",
+        "maintenance_body": "Voraussichtlich fertig {window} (deine Zeit), es kann aber länger dauern.",
+        "awaiting_title": "Season 2: Start noch nicht bestätigt",
+        "awaiting_body": "Die geschätzte Dauer für Patch 1.4.0.0 ist abgelaufen. Season 2 startet, sobald die Server wieder laufen.",
+        "active_title": "Season 2: UNTAR Control ist gestartet",
+        "active_body_switch": "Wechsle in der Modusauswahl zu Saison-PvP oder sieh dir deinen Modifikator-Plan für UNTAR Control an.",
+        "active_body_current": "Du verfolgst deinen Fortschritt in Season 2. Deinen Modifikator-Plan für UNTAR Control kannst du jederzeit ansehen.",
+        "patch_notes": "Patchnotes",
+        "planner_cta": "Modifikator-Planer",
+        "switch_seasonal_cta": "Zu Saison wechseln",
+        "dismiss_label": "Hinweis zu Season 2 ausblenden"
       }
     },
     "storyline": {
@@ -1060,7 +1076,6 @@
       "superseded_discard_failed": "Diese Wiederherstellungskopie konnte nicht verworfen werden.",
       "recovery_copies_added": "{count} Wiederherstellungskopie hinzugefügt. Stelle sie unter „Wiederherstellungskopien“ wieder her. | {count} Wiederherstellungskopien hinzugefügt. Stelle sie unter „Wiederherstellungskopien“ wieder her.",
       "recovery_copies_already_present": "Die Kopien in dieser Datei sind bereits unter „Wiederherstellungskopien“ aufgeführt.",
-      "recovery_copies_sign_in": "Melde dich an, um Wiederherstellungskopien wiederherzustellen. Sie werden für ein angemeldetes Konto aufbewahrt.",
       "recovery_copies_add_failed": "Nur {added} von {total} Wiederherstellungskopien konnten in diesem Browser gespeichert werden. Gib Browser-Speicher frei und stelle die Datei erneut wieder her.",
       "invalid_superseded_archive": "Diese Datei mit Wiederherstellungskopien ist ungültig oder hat eine nicht unterstützte Version. Es wurde nichts importiert.",
       "superseded_archive_too_large": "Diese Datei mit Wiederherstellungskopien ist zu groß (maximal 16 MiB).",
@@ -1072,7 +1087,8 @@
       "reset_permanent_warning": "Dein PvP- und PvE-Fortschritt wird dauerhaft zurückgesetzt. Der Fortschritt in Saisonal PvP bleibt erhalten.",
       "backup_alias_catalog_unavailable": "Die aktuellen Aufgaben-IDs konnten nicht geladen werden. Stelle die Sicherung erneut wieder her, sobald der Aufgabenkatalog verfügbar ist.",
       "backup_export_owner_changed": "Dein angemeldetes Konto hat gewechselt. Exportiere die Sicherung erneut.",
-      "superseded_seasonal_paused": "Du kannst diese Kopie herunterladen, solange die Saison-Verfolgung pausiert ist."
+      "superseded_seasonal_paused": "Du kannst diese Kopie herunterladen, solange die Saison-Verfolgung pausiert ist.",
+      "superseded_unknown_season": "Bei dieser Kopie ist nicht gespeichert, aus welcher Saison sie stammt. Du kannst sie herunterladen, aber nicht wiederherstellen."
     },
     "account_data": {
       "billing_unavailable": "Wir konnten nicht prüfen, ob dein Abo beendet ist. Dein Konto wurde beibehalten. Bitte versuche es später erneut.",
@@ -1198,7 +1214,8 @@
         "tarkov_uid_conflict": "Dieses Tarkov-Profil ist bereits mit einem anderen TarkovTracker-Account verknüpft und wurde deshalb hier nicht verknüpft. Der importierte Fortschritt wurde gespeichert. Entferne die Verknüpfung im anderen Konto und importiere dann erneut.",
         "save_failed": "Das Profil wurde auf diesem Gerät importiert, konnte aber noch nicht in deinem Konto gespeichert werden. Prüfe deine Verbindung; der Import bleibt bis zur Synchronisierung auf diesem Gerät.",
         "archived_import_failed": "Dein vorheriger Durchlauf wurde archiviert und das neue Prestige begonnen, aber der Profilimport wurde nicht fertig. Importiere das Profil erneut, um den neuen Durchlauf zu füllen.",
-        "prestige_changed": "Das Prestige-Level deines Trackers hat sich während des Imports geändert, daher wurde er abgebrochen, bevor das Profil dieses Modus angewendet wurde. Rufe das Profil erneut ab und wähle, wie mit dem Prestige-Wechsel umgegangen werden soll."
+        "prestige_changed": "Das Prestige-Level deines Trackers hat sich während des Imports geändert, daher wurde er abgebrochen, bevor das Profil dieses Modus angewendet wurde. Rufe das Profil erneut ab und wähle, wie mit dem Prestige-Wechsel umgegangen werden soll.",
+        "profile_other_season": "Dieses Profil wurde bei Tarkov.dev in der aktuellen Saison noch nicht aktualisiert und kann deshalb nicht in den Saison-Modus importiert werden. Öffne das Saison-Profil auf Tarkov.dev, lass es laden und versuche es dann erneut."
       },
       "cooldown_hint": "Kürzlich importiert. Du kannst dieses Profil in etwa {minutes} min erneut importieren.",
       "guided_lookup_title": "So findest du deine Tarkov.dev-Profil-URL",
@@ -1263,7 +1280,8 @@
       "prestige_choice_level_only_hint": "Behält deine Aufgaben und deinen Fortschritt. Die Startzeit kannst du danach unter Einstellungen, Prestige setzen.",
       "prestige_archive_login_required": "Melde dich an, um deinen Durchlauf zu archivieren. Ohne Konto kannst du nur die Zahl ändern.",
       "prestige_lower_warning": "{mode}: Tarkov.dev zeigt {game}, niedriger als {tracker} in deinem Tracker. Der Import senkt das Prestige-Level im Tracker.",
-      "prestige_choice_required": "Wähle, wie mit dem Prestige-Wechsel umgegangen werden soll, um fortzufahren."
+      "prestige_choice_required": "Wähle, wie mit dem Prestige-Wechsel umgegangen werden soll, um fortzufahren.",
+      "mode_status_other_season": "Andere Saison"
     },
     "device_data": {
       "recovery_copies_warning": "Dadurch wird auch {count} Wiederherstellungskopie dieses Kontos gelöscht. Lade sie vorher unter „Wiederherstellungskopien“ in „Sichern & Wiederherstellen“ herunter, falls du sie noch brauchst. | Dadurch werden auch {count} Wiederherstellungskopien dieses Kontos gelöscht. Lade sie vorher unter „Wiederherstellungskopien“ in „Sichern & Wiederherstellen“ herunter, falls du sie noch brauchst.",

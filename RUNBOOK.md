@@ -591,7 +591,7 @@ Prüfung nach dem Einspielen: `select count(*) from cron.job where jobname in ('
 
 ## 7e. Upstream-Sync 2026-12-26 (lokal vorbereitet, nichts gepusht)
 
-**Stand:** App-Branch `sync/full-2026-12-26` (Basis `191f856d` = Produktion, Merge von Upstream `972fb8d6`, v1.94, 294 Commits). Nur lokal; **der Besitzer prüft, bevor irgendetwas gepusht, gemergt oder deployt wird.** Abweichungen und Schalter: FORK.md 3.23.
+**Stand:** App-Branch `sync/full-2026-12-26` (Basis `191f856d` = Produktion, Merge von Upstream `7d992147`, v1.94, 297 Commits). Nur lokal; **der Besitzer prüft, bevor irgendetwas gepusht, gemergt oder deployt wird.** Abweichungen und Schalter: FORK.md 3.23.
 
 ### Ein Release, eine Reihenfolge
 

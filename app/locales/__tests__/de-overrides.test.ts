@@ -266,7 +266,6 @@ describe('effective German locale', () => {
       'settings.data_management.bug_report_description',
       'settings.data_management.older_tab_recovery_available',
       'settings.data_management.superseded_other_season',
-      'settings.data_management.recovery_copies_sign_in',
       'needed_items.hidden_for_you_hint',
       'stash_import.excess',
     ]);
