@@ -535,7 +535,7 @@ Der Übersetzungsstand ändert sich laufend; aktuelle Zahlen liefert `status:loc
 
 ## 7d. Upstream-Sync 2026-11-30 und Season-2-Planer (lokal vorbereitet, nichts gepusht)
 
-**Stand:** App-Branch `sync/full-2026-11-30` (Basis `ff2cf93b`, Merge von Upstream `c5d1a9fb`, v1.91, 62 Commits), Overlay-Branch `feat/season-preview-catalog` (Basis `b9acf5f5`). Beides liegt nur lokal; **der Besitzer prüft, bevor irgendetwas gepusht, gemergt oder deployt wird.** Konflikte, Schalter und Prüfzahlen: FORK.md (Abschnitt 3.18 bis 3.21) und der Merge-Commit.
+**Stand (überholt, siehe 7e): `191f856d` mit diesem Sync läuft inzwischen in Produktion.** Ursprünglicher Stand: App-Branch `sync/full-2026-11-30` (Basis `ff2cf93b`, Merge von Upstream `c5d1a9fb`, v1.91, 62 Commits), Overlay-Branch `feat/season-preview-catalog` (Basis `b9acf5f5`). Beides liegt nur lokal; **der Besitzer prüft, bevor irgendetwas gepusht, gemergt oder deployt wird.** Konflikte, Schalter und Prüfzahlen: FORK.md (Abschnitt 3.18 bis 3.21) und der Merge-Commit.
 
 ### Ein Release, eine Reihenfolge
 
@@ -588,6 +588,75 @@ Prüfung nach dem Einspielen: `select count(*) from cron.job where jobname in ('
 
 - Handle-Umbenennung: aus, bis entschieden (Schalter plus Migrationsauslassung)
 - Deep Link auf `/setup` ohne Sitzung: kommt nach der Anmeldung auf der Startseite an (kein Rücksprung); ein Rücksprung braucht eine Änderung am Handoff, die die Nonce-Prüfung nicht berühren darf
+
+## 7e. Upstream-Sync 2026-12-26 (lokal vorbereitet, nichts gepusht)
+
+**Stand:** App-Branch `sync/full-2026-12-26` (Basis `191f856d` = Produktion, Merge von Upstream `972fb8d6`, v1.94, 294 Commits). Nur lokal; **der Besitzer prüft, bevor irgendetwas gepusht, gemergt oder deployt wird.** Abweichungen und Schalter: FORK.md 3.23.
+
+### Ein Release, eine Reihenfolge
+
+1. **App-Branch pushen** (nach Freigabe).
+2. **Overlay-Pin bewegen:** `scripts/producer/tracker.lock.json` im Overlay-Repo auf den gepushten Commit, Tests dort, dann nach 7c ausrollen und **einen** Produzentenlauf. Prüfen: das neue Release enthält `achievements`. Das Neutral-Overlay-Format ist unverändert. Die alte App ignoriert zusätzliche Kataloge; dass der neue Produzentenlauf sonst zur alten App passt, ist nicht geprüft, deshalb zuerst stammdev.
+3. **Datenbank sichern**, dann die Migrationen nach der Liste unten in Dateireihenfolge, beim ersten Fehler abbrechen. Vorher feststellen, was aus 7d schon angewendet ist. **Die übersprungenen Dateien nie mitlaufen lassen**, auch nicht bei einem Neuaufbau.
+4. **App:** Checkout, `pnpm install --frozen-lockfile` (lädt zwei Pakete als Tarball von github.com), Build (7c), Neustart. Danach FORK.md §8.
+5. **Edge Functions:** die von uns eingesetzten (`team-*`, `token-create`, `_shared`-Teile dafür) haben sich im Verhalten nicht geändert, kein Neueinspielen nötig. `stripe-webhook` und `season-pass-discord-reconcile` **nicht** einspielen.
+6. Rückweg: Checkout `191f856d` plus Neustart. **Einschränkung:** `20261208050237` sperrt Season-Schreibzugriffe in der Datenbank; die alte App kann danach keinen Season-Fortschritt mehr speichern (gewollt, Season 1 ist vorbei).
+
+Umgebung: **keine neue Pflichtvariable**, Node `>=24.22.3` und pnpm `11.14.0` unverändert. Nicht setzen: `NUXT_MAP_AVAILABILITY_SERVICE_TOKEN`, `NUXT_PUBLIC_LEADERBOARD_BASE_URL`, `NUXT_PUBLIC_SEASON_PASS_ENABLED`, `NUXT_PUBLIC_RUNTIME_DIAGNOSTICS`, `NUXT_STRIPE_*`.
+
+### Migrationen: Anwendungsliste (nichts davon wurde ausgeführt)
+
+Quelle der Wahrheit: `supabase/fork-migration-plan.json`. Keine angewendete Migration schreibt gespeicherten Fortschritt um oder löscht ihn.
+
+| Migration        | Entscheidung        | Inhalt                                                                                                       |
+| ---------------- | ------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `20261130192659` | anwenden            | Historien-Prüfung ersetzt (nur Funktion)                                                                     |
+| `20261130202845` | anwenden            | Spalte `progress_read_revision`, Trigger, `read_api_progress` (additiv)                                      |
+| `20261203155438` | anwenden            | Lese-Projektion der Quest-IDs; View `prestige_run_history`, die die App liest                                |
+| `20261203161847` | anwenden            | Quest-ID-Aliasse (Honest Review)                                                                             |
+| `20261204015030` | **überspringen**    | Inaktivitäts-Löschung **nächtlich**; bricht ohne Job mit Fehler ab (`INTO STRICT`), mit Job löscht er Konten |
+| `20261204020017` | **überspringen**    | **Löschrisiko:** verkürzt die Frist und ersetzt die Löschfunktionen für inaktive Konten                      |
+| `20261204103728` | anwenden            | Quest-ID-Aliasse (PvE-Platzhalter)                                                                           |
+| `20261204235523` | anwenden            | Ende Season 1 auf 2026-12-07 12:00 UTC                                                                       |
+| `20261205180000` | anwenden            | `prestigeStartedAt` bleibt beim Bereinigen und Zusammenführen erhalten                                       |
+| `20261206203627` | anwenden            | Annahme-Status von Aufgaben bleibt erhalten                                                                  |
+| `20261208050237` | anwenden            | Season-Schreibzugriffe pausiert; Daten bleiben lesbar                                                        |
+| `20261212060000` | anwenden            | Erfolge bleiben beim Bereinigen und Zusammenführen erhalten (nötig für die Erfolge-Seite)                    |
+| `20261213222957` | anwenden            | Schnellere Historien-Prüfung (nur Funktionen)                                                                |
+| `20261214005209` | **überspringen**    | Season Pass (Zahlungen, Discord-Jobs)                                                                        |
+| `20261217093000` | **überspringen**    | Pass-Abdeckung und Weihnachts-Badge; braucht die Pass-Tabellen                                               |
+| `20261219054000` | **überspringen**    | Pass-Preisdeckel; braucht die Pass-Tabellen                                                                  |
+| `20261220001000` | **überspringen**    | Cron `operational-signals` (Betreiber-Telemetrie)                                                            |
+| `20261220020000` | **überspringen**    | Gateway-Abrechnung für Upstreams externe API; ruft eine übersprungene Funktion auf                           |
+| `20261220101000` | anwenden            | Tabelle `user_profile_appearance` (RLS Besitzer, Kaskade)                                                    |
+| `20261221193000` | **überspringen**    | `authenticate_api_token` für das externe Gateway                                                             |
+| `20261221210000` | **überspringen**    | `read_api_team_progress` für das externe Gateway                                                             |
+| `20261226120000` | **anwenden (Fork)** | plant `inactive-account-cleanup` erneut aus (idempotent); pgTAP dafür gibt es nicht                          |
+
+### Schalter dieses Syncs
+
+| Schalter                     | Aus bedeutet                | Serverseitig durchgesetzt                                |
+| ---------------------------- | --------------------------- | -------------------------------------------------------- |
+| `LEADERBOARDS_ENABLED=false` | keine Leaderboards          | Seite 404, keine Snapshot-Adresse in der Laufzeit-Config |
+| `SUPPORTER_UI_ENABLED=false` | zusätzlich kein Season Pass | `/api/admin/season-pass` 404, Pass-Migrationen fehlen    |
+
+### Prüfung nach dem Einspielen (zusätzlich zu 7c und FORK.md §8)
+
+- [ ] `select count(*) from cron.job where jobname in ('inactive-account-cleanup','operational-signals');` liefert 0
+- [ ] `select to_regclass('public.user_profile_appearance'), to_regclass('public.prestige_run_history');` beide nicht `NULL`
+- [ ] Fortschritt speichern und neu laden (PvP, PvE); Season-Fortschritt ist lesbar, aber gesperrt
+- [ ] Erfolge-Seite lädt (nach dem Produzentenlauf), `/api/tarkov/achievements` 200
+- [ ] `/leaderboards` und `/api/admin/season-pass` 404
+- [ ] `ss -tnp` des App-Prozesses: keine neuen Fremdziele
+- [ ] App installieren (PWA), Login-Handoff danach einmal durchspielen
+
+### Offene Entscheidungen des Besitzers
+
+- Winter-Design ist standardmäßig an (Upstream); abschalten?
+- Namensauflösung `account-names` (fragt tarkov.dev serverseitig) bleibt an?
+- Handle-Umbenennung: weiter aus
+- Gateway-Migrationen übersprungen: richtig, solange wir Upstreams externe API nicht betreiben
+- `20261208050237` (Season-Schreibstopp) auf beiden Stacks anwenden
 
 ## 8. Bekannte offene Punkte
 

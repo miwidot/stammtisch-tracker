@@ -69,7 +69,7 @@ describe('fork migration plan', () => {
     expect(sql).toContain('not valid');
     expect(sql).not.toContain('revoke insert');
   });
-  it('keeps the skipped migrations (telemetry and audit retention) skipped and unclassified elsewhere', () => {
+  it('keeps the skipped migrations (telemetry, audit retention, account deletion, payments, gateway) skipped and unclassified elsewhere', () => {
     for (const version of Object.keys(plan.skip)) {
       expect(plan.apply[version]).toBeUndefined();
       expect(plan.optional[version]).toBeUndefined();
@@ -79,7 +79,28 @@ describe('fork migration plan', () => {
       '20261127171744',
       '20261128225316',
       '20261129000744',
+      '20261204015030',
+      '20261204020017',
+      '20261214005209',
+      '20261217093000',
+      '20261219054000',
+      '20261220001000',
+      '20261220020000',
+      '20261221193000',
+      '20261221210000',
     ]);
+  });
+  it('ends with a fork migration that unschedules the inactive account cleanup again', () => {
+    const file = migrations.find((name) => name.startsWith('20261226120000_fork_'))!;
+    const sql = readFileSync(join(migrationDir, file), 'utf8');
+    expect(sql).toContain("cron.unschedule('inactive-account-cleanup')");
+    // A later upstream file must not sort after it and schedule the job again.
+    const later = migrations.filter((name) => name > file && !name.includes('_fork_'));
+    for (const name of later) {
+      expect(readFileSync(join(migrationDir, name), 'utf8')).not.toContain(
+        'inactive-account-cleanup'
+      );
+    }
   });
   it('has no runtime caller of an object that a skipped migration would create', () => {
     const scanned = ['app', 'supabase/functions', 'workers', 'scripts']

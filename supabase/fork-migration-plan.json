@@ -1,11 +1,23 @@
 {
-  "comment": "Migrations that arrived with the upstream sync of 2026-11-30 and how this fork applies them to its own stacks (RUNBOOK 7d). Migration files stay exactly as upstream has them; nothing here is executed by the repo. tests/fork-migrations.test.ts fails when a new upstream migration is not classified.",
+  "comment": "Migrations that arrived with the upstream syncs of 2026-11-30 and 2026-12-26 and how this fork applies them to its own stacks (RUNBOOK 7d and 7e). Migration files stay exactly as upstream has them; nothing here is executed by the repo. tests/fork-migrations.test.ts fails when a new upstream migration is not classified.",
   "classifiedAfter": "20261121102517",
   "apply": {
     "20261123095052": "Adds user_preferences.show_supporter_badge (preferences sync writes the column) and the service_role-only supporter badge view. Harmless without supporters.",
     "20261123165750": "Kord Breach season end 2026-12-07 09:00 UTC (private.active_season_ends_at).",
     "20261124180107": "Season 2 modifier plans: table, RLS (owner only, no delete grant), cascade on auth.users deletion.",
-    "20261127153227": "Batched task availability validation (replaces private.prepare_task_identity_progress)."
+    "20261127153227": "Batched task availability validation (replaces private.prepare_task_identity_progress).",
+    "20261130192659": "Replaces the API history sanitizer so stored history is not revalidated (function only).",
+    "20261130202845": "Adds user_game_mode_progress.progress_read_revision, its trigger and read_api_progress (service_role only). Additive.",
+    "20261203155438": "Read-time projection of saved task ids: prestige_run_history view (the app reads it), team_member_mode_summary view, prestige archive function. Stored rows are not rewritten.",
+    "20261203161847": "Task id alias manifest (Honest Review). Function only.",
+    "20261204103728": "Task id alias manifest for PvE placeholders. Function only.",
+    "20261204235523": "Season 1 end 2026-12-07 12:00 UTC.",
+    "20261205180000": "Keeps prestigeStartedAt in the progress sanitizer and merge.",
+    "20261206203627": "Keeps task acceptance flags through sanitizing and merging, composed with prestige.",
+    "20261208050237": "Pauses seasonal writes (season 1 over): wrappers and guard triggers. Archived seasonal progress stays readable; nothing is deleted.",
+    "20261212060000": "Keeps achievement progress through sanitizing and merging. Needed by the achievements page.",
+    "20261213222957": "Faster progress history validation (functions only).",
+    "20261220101000": "Table user_profile_appearance (owner RLS, cascade on auth.users). Needed by the published profile appearance."
   },
   "partial": {
     "20261121122524": {
@@ -21,7 +33,16 @@
     "20261121121946": "API request activity (per-token request log with client names and quota). Telemetry, out by owner decision. Only caller is the guarded settings panel.",
     "20261127171744": "Hourly pg_stat_statements snapshots of the progress sync statement. Telemetry, out.",
     "20261128225316": "Per-request payload timing table and a copy of private.sync_user_game_mode_progress that writes it (content-length, request id). Telemetry, out. The function stays as 20261106155525 defines it, which is identical apart from the collector.",
-    "20261129000744": "Admin audit retention: a daily job that DELETES admin_audit_log rows older than 90 days, plus a trigger and backfill for the cache-purge marker. Not needed at runtime (cache-meta falls back to the audit table), and the file wraps itself in BEGIN/COMMIT. Skipped by owner decision."
+    "20261129000744": "Admin audit retention: a daily job that DELETES admin_audit_log rows older than 90 days, plus a trigger and backfill for the cache-purge marker. Not needed at runtime (cache-meta falls back to the audit table), and the file wraps itself in BEGIN/COMMIT. Skipped by owner decision.",
+    "20261204015030": "Moves inactive-account-cleanup to nightly. The fork unscheduled that job (20261121150000); the file would raise (SELECT INTO STRICT finds no job) and, if the job existed, would delete accounts every night.",
+    "20261204020017": "Shortens the inactive-account pending window and replaces the two deletion functions. Accounts are only deleted through the main site here.",
+    "20261214005209": "Season supporter pass (payments, Discord pass jobs). Supporter and payment UI are off.",
+    "20261217093000": "Season pass coverage and the Christmas 2026 supporter badge. Depends on the skipped pass tables.",
+    "20261219054000": "Season pass price ceiling and admin extensions. Depends on the skipped pass tables.",
+    "20261220001000": "Cron job operational-signals every 10 minutes (operator telemetry about payment events).",
+    "20261220020000": "Gateway accounting and read_api_progress_v2 for upstream's external API gateway, which the fork does not run. Calls record_api_request_activity of a skipped migration.",
+    "20261221193000": "authenticate_api_token for upstream's external API gateway, which the fork does not run.",
+    "20261221210000": "read_api_team_progress for upstream's external API gateway, which the fork does not run."
   },
   "skippedObjects": [
     "api_request_activity",
@@ -29,10 +50,16 @@
     "get_api_request_activity",
     "snapshot_progress_sync_timing",
     "progress_sync_timing_snapshots",
-    "progress_sync_payload_timing"
+    "progress_sync_payload_timing",
+    "operational_counts",
+    "record_api_gateway_accounting",
+    "read_api_progress_v2",
+    "authenticate_api_token",
+    "read_api_team_progress"
   ],
   "allowedReferences": ["app/features/settings/useApiTokenActivity.ts"],
   "fork": {
-    "20261130090000": "Fork migration, apply last and in file order on every stack: revokes UPDATE(handle) from authenticated, drops the rename policy (idempotent, so it also repairs a database that received all of 20261121122524) and reserves brand and role names with a NOT VALID check (existing handles untouched, new claims checked)."
+    "20261130090000": "Fork migration, apply last and in file order on every stack: revokes UPDATE(handle) from authenticated, drops the rename policy (idempotent, so it also repairs a database that received all of 20261121122524) and reserves brand and role names with a NOT VALID check (existing handles untouched, new claims checked).",
+    "20261226120000": "Fork migration, apply last: unschedules inactive-account-cleanup again (idempotent), so a database that received the upstream cleanup migrations never deletes accounts."
   }
 }
