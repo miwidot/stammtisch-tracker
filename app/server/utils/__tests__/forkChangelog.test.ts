@@ -67,6 +67,12 @@ describe('fork changelog data', () => {
     expect(de!.bullets.join(' ')).toContain('bei null');
     expect(en!.bullets.join(' ')).toContain('from zero');
   });
+  it('tells players that imports work for Season 2, in both languages', () => {
+    const [de] = forkChangelogItems('de');
+    const [en] = forkChangelogItems('en');
+    expect(de!.bullets.join(' ')).toContain('EFT-Logs, Live-Sync und Tarkov.dev-Profil');
+    expect(en!.bullets.join(' ')).toContain('EFT logs, live sync and the Tarkov.dev profile');
+  });
   it('announces the Season 2 planner as provisional and the new-account setup, in both languages', () => {
     const [, , de] = forkChangelogItems('de');
     const [, , en] = forkChangelogItems('en');

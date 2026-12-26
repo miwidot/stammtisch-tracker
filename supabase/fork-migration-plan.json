@@ -19,7 +19,8 @@
     "20261213222957": "Faster progress history validation (functions only).",
     "20261220101000": "Table user_profile_appearance (owner RLS, cascade on auth.users). Needed by the published profile appearance.",
     "20261226124000": "Season 2 values: active_season_number() = 2, start and end NULL until announced (functions only). Writes stay closed. Season 1 rows are kept.",
-    "20261226125000": "Opens seasonal writes again. Only after 20261226124000 is verified on the same database, otherwise it reopens Season 1."
+    "20261226125000": "Opens seasonal writes again. Only after 20261226124000 is verified on the same database, otherwise it reopens Season 1.",
+    "20261226190000": "Season 2 start date 2026-12-26 (private.active_season_starts_on, function only). Belongs to the app change of ACTIVE_SEASON.startsAt."
   },
   "partial": {
     "20261121122524": {

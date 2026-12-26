@@ -19,10 +19,12 @@ export const FORK_CHANGELOG_ENTRIES: readonly ForkChangelogEntry[] = [
     bullets: {
       de: [
         'Hinzugefügt: Fortschritt für Season 2 (UNTAR Control). Wechsle dafür in der linken Leiste auf Saison. Du startest dort bei null',
+        'Hinzugefügt: EFT-Logs, Live-Sync und Tarkov.dev-Profil funktionieren jetzt auch für Season 2. Übernommen wird nur, was nach dem Season-Start am 26. Dezember passiert ist',
         'Dein Fortschritt in PvP und PvE bleibt unverändert, der aus Season 1 bleibt gespeichert',
       ],
       en: [
         'Added: progress tracking for Season 2 (UNTAR Control). Switch to Seasonal in the left sidebar. It starts from zero',
+        'Added: EFT logs, live sync and the Tarkov.dev profile now work for Season 2 too. Only what happened after the season start on December 26 is imported',
         'Your PvP and PvE progress is unchanged, and your Season 1 progress stays saved',
       ],
     },
