@@ -119,14 +119,14 @@ describe('fork migration plan', () => {
     );
     expect(unexpected).toEqual([]);
   });
-  it('lets the only remaining caller run only behind the API activity flag', () => {
-    for (const allowed of plan.allowedReferences) {
-      const source = readFileSync(join(root, allowed), 'utf8');
-      const flag = source.indexOf('if (!API_ACTIVITY_ENABLED) return null;');
-      const call = source.indexOf('.rpc(');
-      expect(flag).toBeGreaterThan(-1);
-      expect(call).toBeGreaterThan(flag);
-    }
+  // Every other allowed caller is unreachable here: the /api/stripe and season pass admin routes
+  // answer 404 (fork-closed-surfaces), useSupporter is gated (useSupporter.fork.test.ts), the
+  // two Edge Functions are not deployed and the script is an upstream CI check.
+  it('lets the API activity caller run only behind its flag', () => {
+    const source = readFileSync(join(root, 'app/features/settings/useApiTokenActivity.ts'), 'utf8');
+    const flag = source.indexOf('if (!API_ACTIVITY_ENABLED) return null;');
+    expect(flag).toBeGreaterThan(-1);
+    expect(source.indexOf('.rpc(')).toBeGreaterThan(flag);
   });
   it('omits exactly the statements that would open handle renames, and they are what the file holds', () => {
     const [version, entry] = Object.entries(plan.partial)[0]!;

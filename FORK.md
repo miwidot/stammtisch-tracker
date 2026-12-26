@@ -365,12 +365,12 @@ Upstream hat die Lokalisierung mit dem Sync 2026-12-26 gemergt; der eigene Patch
 
 **Ausgeschaltet** (Server mit durchgesetzt, `tests/fork-closed-surfaces.test.ts`):
 
-| Funktion           | Schalter / Stelle                     | Wirkung                                                                                                                                                                |
-| ------------------ | ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Leaderboards       | `LEADERBOARDS_ENABLED=false`          | `/leaderboards` 404 (`no-supporter-sales.global.ts`), nicht in Navigation, Prerender, Sitemap; `leaderboardBaseUrl` leer, auch wenn die Variable gesetzt ist           |
-| Season Pass        | `SUPPORTER_UI_ENABLED=false`          | `SeasonPassNotice` und Admin-Prüfkarte nicht gerendert, `/api/admin/season-pass` 404 (`no-stripe-endpoints.ts`), `SEASON_PASS_ENABLED` auch per Env nicht einschaltbar |
-| Contributor-Abruf  | `UPSTREAM_GITHUB_ENABLED` (Build)     | ohne `true` liefert der Build die mitgelieferte Liste und fragt GitHub nicht (`resolveContributorsSnapshot`)                                                           |
-| Interne Karten-API | `NUXT_MAP_AVAILABILITY_SERVICE_TOKEN` | ohne Variable antwortet `/_internal/map-quest-availability` immer 401; bei uns ungesetzt                                                                               |
+| Funktion           | Schalter / Stelle                     | Wirkung                                                                                                                                                                      |
+| ------------------ | ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Leaderboards       | `LEADERBOARDS_ENABLED=false`          | `/leaderboards` zeigt 404, HTTP 200 (`no-supporter-sales.global.ts`), nicht in Navigation, Prerender, Sitemap; `leaderboardBaseUrl` leer, auch wenn die Variable gesetzt ist |
+| Season Pass        | `SUPPORTER_UI_ENABLED=false`          | `SeasonPassNotice` und Admin-Prüfkarte nicht gerendert, `/api/admin/season-pass` 404 (`no-stripe-endpoints.ts`), `SEASON_PASS_ENABLED` auch per Env nicht einschaltbar       |
+| Contributor-Abruf  | `UPSTREAM_GITHUB_ENABLED` (Build)     | ohne `true` liefert der Build die mitgelieferte Liste und fragt GitHub nicht (`resolveContributorsSnapshot`)                                                                 |
+| Interne Karten-API | `NUXT_MAP_AVAILABILITY_SERVICE_TOKEN` | ohne Variable antwortet `/_internal/map-quest-availability` immer 401; bei uns ungesetzt                                                                                     |
 
 **PWA:** `public/manifest.webmanifest` trägt Name, Sprache `de`, Farbe `#10110e`; Icons unter `public/icons/` sind das Stammtisch-Logo (inklusive eigener `maskable`-Fassung). Der Service Worker (`public/sw.js`, Gegenstück `app/utils/pwaCachingPolicy.ts`) cacht weder `/api/`, `/auth/` noch eine Adresse mit `tracker_token` im Fragment.
 
@@ -382,6 +382,14 @@ Upstream hat die Lokalisierung mit dem Sync 2026-12-26 gemergt; der eigene Patch
 - `clearHiddenStreamerMode` in `zz.preferences-sync.client.ts`.
 - Supporter-Badge-Wächter in `sharedProfileSupporterBadge.ts`.
 - Kontolöschung: `SettingsAccountPanel.vue` rendert nur `StammtischAccountDeletionNotice`.
+
+**Aus der Sicherheitsprüfung (2026-12-26):**
+
+- **Namensauflösung** bleibt ohne Login, mit der Härtung aus 3.20: Prozess-Cache auf Node, 2 MiB beim Lesen (`app/server/utils/boundedJson.ts`), `redirect: 'error'`, 5 s Zeitlimit, gleiche gleichzeitige Anfragen teilen einen Abruf. Beide Budgets zählen **Konto-IDs** (20 pro Minute, 100 ungecachte pro Stunde).
+- **`api-protection`** urteilt über den Pfad, auf dem h3 routet (`event.path`, einmal dekodiert), nicht über die rohe URL. Bei einem Sync nie auf `getRequestURL` zurückfallen. Punktsegmente sind nie öffentlich.
+- **`/sw.js` und Manifest:** `Cache-Control` per `routeRules`, weil `public/_headers` nur auf Cloudflare Pages wirkt.
+- **Öffentliches Profil** (ergänzt 3.21): Fremde bekommen weder Erfolge noch angenommene Quests (`active`, auch in `lastApiUpdate`). Die Erfolge-Kachel und der Reiter sind in fremden Profilen ausgeblendet (`ProfileProgression.vue`). Die vom Besitzer veröffentlichte Profilgestaltung (z. B. Erfolgs-Emblem) bleibt sichtbar.
+- **Supporter-Status:** `useSupporter` fragt bei ausgeschalteter Oberfläche nichts ab. `skippedObjects` enthält alle Objekte der übersprungenen Pass-, Gateway- und Telemetrie-Migrationen.
 
 **Overlay-Repo:** `app/server/utils/neutralOverlay.ts` ist unverändert. Neu ist der Katalog `achievements` und geänderter Precompute-Code; der Pin in `scripts/producer/tracker.lock.json` muss auf den gepushten Commit dieses Syncs, sonst fehlen die Erfolge (RUNBOOK 7e).
 
@@ -501,7 +509,7 @@ Die teuren Fehler sind die stillen (verschwundene deutsche Texte, tote Spieldate
 - [ ] `pnpm run lint` (inkl. `design:lint`: Exit 0, sechs Kontrastwarnungen erwartet)
 - [ ] **Season-2-Planer** (3.18): `/api/tarkov/season-preview` 200 mit `provisional: true`, Datei aus dem Release entfernt = 503 `no-store`; kein Abruf von `raw.githubusercontent.com`
 - [ ] `/setup` und der Planer ohne Sitzung auf `/login`; Dashboard-Hinweis erst nach geladenem Cloud-Stand (3.19)
-- [ ] `/leaderboards` und `/api/admin/season-pass` → 404; kein Season-Pass-Hinweis; kein Leaderboard-Eintrag in der Leiste (3.23)
+- [ ] `/leaderboards` zeigt die 404-Seite (HTTP selbst 200), `/api/admin/season-pass` → 404 (ohne Login 401); kein Season-Pass-Hinweis; kein Leaderboard-Eintrag in der Leiste (3.23)
 - [ ] Als App installierbar mit unserem Namen und Icon; `/sw.js` wird nicht von nginx oder Cloudflare gecacht
 - [ ] Schalter aus: kein Supporter-Badge im Profil, keine Aktivitäts-RPC, Handle nicht umbenennbar (`has_column_privilege('authenticated','public.profile_handles','handle','UPDATE')` = false)
 

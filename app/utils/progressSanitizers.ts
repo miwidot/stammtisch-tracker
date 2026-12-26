@@ -224,15 +224,20 @@ export const sanitizeTraderMap = (value: unknown): UserProgressData['traders'] =
   }
   return sanitized;
 };
-/** Public form of the completion map: no real in-game completion times (FORK.md 3.21). */
+// An accepted quest is not an outcome; entries that only record acceptance stay private.
+const isAcceptanceOnly = (completion: UserProgressData['taskCompletions'][string]): boolean =>
+  completion.active === true && !completion.complete && !completion.failed;
+/** Public form of the completion map: no completion times or accepted quests (FORK.md 3.21). */
 export const sanitizePublicTaskCompletionMap = (
   value: unknown
 ): UserProgressData['taskCompletions'] =>
   Object.fromEntries(
-    Object.entries(sanitizeTaskCompletionMap(value)).map(([taskId, completion]) => {
-      const { eftCompletedAt: _private, ...rest } = completion;
-      return [taskId, rest];
-    })
+    Object.entries(sanitizeTaskCompletionMap(value))
+      .filter(([, completion]) => !isAcceptanceOnly(completion))
+      .map(([taskId, completion]) => {
+        const { eftCompletedAt: _time, active: _accepted, ...rest } = completion;
+        return [taskId, rest];
+      })
   );
 /** Public form of the trader map: level and reputation only, no checkpoint or clocks. */
 export const sanitizePublicTraderMap = (value: unknown): UserProgressData['traders'] =>

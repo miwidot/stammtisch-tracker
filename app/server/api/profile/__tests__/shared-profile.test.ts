@@ -512,9 +512,8 @@ describe('Shared Profile API', () => {
       const before = JSON.stringify(recorded);
       const { default: handler } = await import('@/server/api/profile/[userId]/[mode].get');
       const result = await handler(mockEvent as H3Event);
-      expect(result.data?.achievements).toEqual({
-        '6512ea46f7a078264a4376e4': { complete: true, timestamp: 12 },
-      });
+      // Fork (FORK.md 3.21): another account's achievements are not shared.
+      expect(result.data).not.toHaveProperty('achievements');
       expect(result.data?.storyChapters?.tour?.objectives).toEqual({
         escape: { complete: true },
         therapist: { complete: false },
@@ -1023,9 +1022,10 @@ describe('Shared Profile API', () => {
     expect(mockFetch.mock.calls.map(([url]) => url)).toContain('https://json.tarkov.dev/pve/tasks');
     expect(result.mode).toBe('pve');
     expect(result.data?.taskCompletions).toMatchObject({
-      '597a0f5686f774273b74f676': { active: false, complete: true, failed: true },
-      '597a160786f77477531d39d2': { active: false, complete: true, failed: false },
+      '597a0f5686f774273b74f676': { complete: true, failed: true },
+      '597a160786f77477531d39d2': { complete: true, failed: false },
     });
+    expect(result.data?.taskCompletions?.['597a160786f77477531d39d2']).not.toHaveProperty('active');
     expect(result.data?.taskCompletions?.legacy).not.toHaveProperty('active');
   });
   it('uses the configured Tarkov JSON base for failure metadata', async () => {
@@ -1148,7 +1148,7 @@ describe('Shared Profile API', () => {
       'secret-quest-list'
     );
   });
-  it('preserves active API task updates and drops unsupported update states', async () => {
+  it('drops accepted and unsupported API task updates for other accounts', async () => {
     mockFetch
       .mockResolvedValueOnce(progressResponse())
       .mockResolvedValueOnce(
@@ -1168,10 +1168,8 @@ describe('Shared Profile API', () => {
       .mockResolvedValueOnce(preferencesResponse());
     const { default: handler } = await import('@/server/api/profile/[userId]/[mode].get');
     const result = await handler(mockEvent as H3Event);
-    expect(result.data?.lastApiUpdate).toMatchObject({
-      id: 'update-1',
-      tasks: [{ id: 'task-active', state: 'active' }],
-    });
+    expect(result.data?.lastApiUpdate).toMatchObject({ id: 'update-1' });
+    expect(JSON.stringify(result.data)).not.toContain('task-active');
   });
   it('hides display name for public pvp profile when privacy mode is enabled', async () => {
     mockFetch

@@ -49,7 +49,7 @@ describe('sanitizeSharedProfileProgress', () => {
         },
         email: 'private@example.com',
       },
-      { includeDisplayName: true }
+      { includeDisplayName: true, includeOwnerFields: true }
     );
     expect(result).toEqual({
       achievements: { [ACHIEVEMENT_ID]: { complete: true, timestamp: 5 } },
@@ -150,7 +150,7 @@ describe('sanitizeSharedProfileProgress', () => {
           tasks: [{ id: '  kept  ', state: 'active' }, { id: 'queued', state: 'queued' }, 'raw'],
         },
       },
-      { includeDisplayName: false }
+      { includeDisplayName: false, includeOwnerFields: true }
     );
     expect(result?.lastApiUpdate?.tasks).toEqual([{ id: 'kept', state: 'active' }]);
   });

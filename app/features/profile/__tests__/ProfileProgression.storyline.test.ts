@@ -661,6 +661,25 @@ describe('ProfileProgression storyline chapter toggle', () => {
       wrapper.unmount();
     }
   );
+  // Fork (FORK.md 3.21): the response for other people carries no achievements.
+  it.each([
+    ['without', {}, false],
+    [
+      'with',
+      { achievements: { '6512ea46f7a078264a4376e4': { complete: true, timestamp: 1 } } },
+      true,
+    ],
+  ] as const)('offers achievements on a shared profile %s them', async (_c, extra, shown) => {
+    routeState.params = { userId: '11111111-1111-4111-8111-111111111111', mode: 'pvp' };
+    routeState.query = { tab: 'achievements' };
+    sharedProfileFetch.mockResolvedValueOnce({ data: createProgressData(extra), mode: 'pvp' });
+    vi.stubGlobal('$fetch', sharedProfileFetch);
+    const wrapper = await createWrapper(true);
+    await flushPromises();
+    expect(wrapper.find('[data-testid="select-achievements-tab"]').exists()).toBe(shown);
+    expect(wrapper.findComponent({ name: 'ProfileAchievementsTab' }).exists()).toBe(shown);
+    wrapper.unmount();
+  });
   it('lets a visitor try another mode when their initial private link returns a 404', async () => {
     const userId = '11111111-1111-4111-8111-111111111111';
     routeState.params = { userId, mode: 'pve' };
@@ -1003,8 +1022,16 @@ describe('ProfileProgression storyline chapter toggle', () => {
     'guards achievement changes on %s profiles',
     async (view) => {
       if (view === 'inactive') routeState.query = { mode: 'pve' };
-      if (view === 'shared')
+      if (view === 'shared') {
         routeState.params = { userId: '11111111-1111-4111-8111-111111111111', mode: 'pvp' };
+        // Fork (FORK.md 3.21): the tab is only offered when the response carries achievements.
+        sharedProfileFetch.mockResolvedValue({
+          data: createProgressData({
+            achievements: { '6512ea46f7a078264a4376e5': { complete: true, timestamp: 1 } },
+          }),
+          gameEdition: 1,
+        });
+      }
       const wrapper = await createWrapper();
       await flushPromises();
       const tabs = wrapper.getComponent({ name: 'ProfileTabs' });

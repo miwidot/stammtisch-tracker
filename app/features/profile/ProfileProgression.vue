@@ -78,7 +78,7 @@
         :trader-standings="traderStandings"
         :heatmap="activityHeatmap"
         :days="days"
-        :hidden-modules="activeCustomization.hiddenModules"
+        :hidden-modules="visibleHiddenModules"
         :first-progress-label="firstProgressLabel"
         :latest-progress-label="latestProgressLabel"
         :recent-completed-tasks="recentCompletedTasks"
@@ -1186,6 +1186,16 @@
       ? t('page.profile.loading_data', 'Loading progression metadata...')
       : t('page.profile.hideout_catalog_unavailable', 'Hideout data is unavailable for this mode.')
   );
+  // Fork (FORK.md 3.21): other people's achievements are not in the response, so the sections
+  // are left out instead of claiming that nothing was earned.
+  const showAchievements = computed(
+    () => !isViewingSharedProfile.value || Object.keys(modeData.value.achievements ?? {}).length > 0
+  );
+  const visibleHiddenModules = computed(() =>
+    showAchievements.value
+      ? activeCustomization.value.hiddenModules
+      : [...activeCustomization.value.hiddenModules, 'trophies' as const]
+  );
   const earnedAchievements = computed(() =>
     achievementsList.value.filter(
       (entry) => modeData.value.achievements?.[entry.id]?.complete === true
@@ -1213,7 +1223,7 @@
       t
     )
   );
-  const progressStripTiles = computed<ProgressStripTile[]>(() => [
+  const allProgressTiles = computed<ProgressStripTile[]>(() => [
     {
       id: 'tasks',
       label: t('common.tasks', 'Tasks'),
@@ -1276,6 +1286,9 @@
       barClass: 'bg-primary-500/80',
     },
   ]);
+  const progressStripTiles = computed(() =>
+    allProgressTiles.value.filter((tile) => tile.id !== 'achievements' || showAchievements.value)
+  );
   const dateFormatter = computed(
     () => new Intl.DateTimeFormat(locale.value, { dateStyle: 'medium' })
   );
@@ -1425,13 +1438,14 @@
   const handleAchievementChange = (id: string, complete: boolean) => {
     if (isViewingCurrentMode.value) tarkovStore.setAchievement(id, complete);
   };
-  const selectedProfileTab = computed(
-    () => PROFILE_TAB_PANELS.find((panel) => panel === route.query.tab) ?? 'overview'
-  );
+  const selectedProfileTab = computed(() => {
+    const panel = PROFILE_TAB_PANELS.find((item) => item === route.query.tab) ?? 'overview';
+    return panel === 'achievements' && !showAchievements.value ? 'overview' : panel;
+  });
   const visibleProfileTab = computed<ProfileTab | null>(() =>
     canRenderProfileContent.value ? selectedProfileTab.value : null
   );
-  const profileTabItems = computed(() => [
+  const allProfileTabItems = computed(() => [
     {
       value: 'tasks',
       label: t('common.tasks', 'Tasks'),
@@ -1453,6 +1467,9 @@
       icon: 'i-mdi-trophy-outline',
     },
   ]);
+  const profileTabItems = computed(() =>
+    allProfileTabItems.value.filter((tab) => tab.value !== 'achievements' || showAchievements.value)
+  );
   const onTabChange = (value: string | number) => {
     const panel = PROFILE_TAB_PANELS.find((item) => item === value);
     if (!panel || panel === selectedProfileTab.value) return;

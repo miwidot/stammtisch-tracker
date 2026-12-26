@@ -146,6 +146,14 @@ const readApiTaskUpdates = (
     ...(taskCount !== undefined ? { taskCount } : {}),
   };
 };
+// Fork (FORK.md 3.21): the last API update also names accepted quests; drop those for others.
+const withoutAcceptedUpdates = (value: unknown): unknown => {
+  if (!isRecord(value) || !Array.isArray(value.tasks)) return value;
+  const tasks = value.tasks.filter((task) => !isRecord(task) || task.state !== 'active');
+  const removed = value.tasks.length - tasks.length;
+  const taskCount = toFiniteNumber(value.taskCount);
+  return { ...value, tasks, ...(taskCount === null ? {} : { taskCount: taskCount - removed }) };
+};
 const sanitizeApiUpdateMeta = (value: unknown): SanitizedApiUpdateMeta | null => {
   if (!isRecord(value)) {
     return null;
@@ -167,7 +175,7 @@ export const sanitizeSharedProfileProgress = (
     : sanitizePublicTaskCompletionMap;
   const traders = options.includeOwnerFields ? sanitizeTraderMap : sanitizePublicTraderMap;
   return compactProgress({
-    ...sharedAchievements(value.achievements),
+    ...(options.includeOwnerFields ? sharedAchievements(value.achievements) : {}),
     displayName: options.includeDisplayName ? sanitizeDisplayName(value.displayName) : null,
     level: truncateAtLeast(toFiniteNumber(value.level), 1),
     pmcFaction: sharedFaction(value.pmcFaction),
@@ -181,7 +189,9 @@ export const sanitizeSharedProfileProgress = (
     prestigeLevel: sharedPrestigeLevel(value.prestigeLevel),
     storyChapters: nonEmptyMap(sanitizeStoryChaptersMap(value.storyChapters)),
     taskAvailability: nonEmptyMap(sanitizeTaskAvailabilityMap(value.taskAvailability)),
-    lastApiUpdate: sanitizeApiUpdateMeta(value.lastApiUpdate),
+    lastApiUpdate: sanitizeApiUpdateMeta(
+      options.includeOwnerFields ? value.lastApiUpdate : withoutAcceptedUpdates(value.lastApiUpdate)
+    ),
   });
 };
 /** Effective read model; backups continue exporting the unmodified recorded store. */

@@ -34,7 +34,11 @@ describe('season pass administration', () => {
     vi.stubGlobal('createError', (options: object) => Object.assign(new Error('closed'), options));
     const guard = (await import('@/server/middleware/no-stripe-endpoints'))
       .default as unknown as (event: { path: string }) => unknown;
-    for (const path of ['/api/admin/season-pass', '/api/admin/season-pass?userId=1']) {
+    for (const path of [
+      '/api/admin/season-pass',
+      '/api/admin/season-pass?userId=1',
+      '/api/stripe/season-pass',
+    ]) {
       expect(statusOf(() => guard({ path }))).toBe(404);
     }
     expect(statusOf(() => guard({ path: '/api/admin/supporter' }))).toBeUndefined();

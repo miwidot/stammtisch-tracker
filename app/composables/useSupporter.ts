@@ -8,6 +8,7 @@ import {
   type SupporterCheckoutSelection,
 } from '@/composables/useSupporterFunnelAnalytics';
 import { seasonPassWarning } from '@/features/supporter/seasonPassDeadline';
+import { SUPPORTER_UI_ENABLED } from '@/utils/forkConfig';
 import { logger } from '@/utils/logger';
 import {
   createChannelReleaseLatch,
@@ -248,7 +249,8 @@ export function useSupporter() {
     initialRead = null;
   };
   async function fetchStatus(userId: string): Promise<boolean> {
-    if (!userId || !isCurrentUser(userId)) return false;
+    // Fork: the view comes from skipped payment migrations (FORK.md 3.19).
+    if (!SUPPORTER_UI_ENABLED || !userId || !isCurrentUser(userId)) return false;
     const requestVersion = ++statusRequestVersion;
     loading.value = true;
     error.value = null;
@@ -342,7 +344,7 @@ export function useSupporter() {
     return nextChannel;
   }
   async function subscribe(userId: string): Promise<boolean> {
-    if (!$supabase || !userId) return false;
+    if (!SUPPORTER_UI_ENABLED || !$supabase || !userId) return false;
     if (channel && channelUserId === userId) {
       if (statusLoadedForUserId.value === userId) return true;
       return initialRead?.promise ?? fetchStatus(userId);

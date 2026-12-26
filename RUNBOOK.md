@@ -635,10 +635,10 @@ Quelle der Wahrheit: `supabase/fork-migration-plan.json`. Keine angewendete Migr
 
 ### Schalter dieses Syncs
 
-| Schalter                     | Aus bedeutet                | Serverseitig durchgesetzt                                |
-| ---------------------------- | --------------------------- | -------------------------------------------------------- |
-| `LEADERBOARDS_ENABLED=false` | keine Leaderboards          | Seite 404, keine Snapshot-Adresse in der Laufzeit-Config |
-| `SUPPORTER_UI_ENABLED=false` | zusätzlich kein Season Pass | `/api/admin/season-pass` 404, Pass-Migrationen fehlen    |
+| Schalter                     | Aus bedeutet                | Serverseitig durchgesetzt                             |
+| ---------------------------- | --------------------------- | ----------------------------------------------------- |
+| `LEADERBOARDS_ENABLED=false` | keine Leaderboards          | Seite zeigt 404 (HTTP 200), keine Snapshot-Adresse    |
+| `SUPPORTER_UI_ENABLED=false` | zusätzlich kein Season Pass | `/api/admin/season-pass` 404, Pass-Migrationen fehlen |
 
 ### Prüfung nach dem Einspielen (zusätzlich zu 7c und FORK.md §8)
 
@@ -646,7 +646,8 @@ Quelle der Wahrheit: `supabase/fork-migration-plan.json`. Keine angewendete Migr
 - [ ] `select to_regclass('public.user_profile_appearance'), to_regclass('public.prestige_run_history');` beide nicht `NULL`
 - [ ] Fortschritt speichern und neu laden (PvP, PvE); Season-Fortschritt ist lesbar, aber gesperrt
 - [ ] Erfolge-Seite lädt (nach dem Produzentenlauf), `/api/tarkov/achievements` 200
-- [ ] `/leaderboards` und `/api/admin/season-pass` 404
+- [ ] `/leaderboards` antwortet mit HTTP **200** (SPA-Hülle), erst die App zeigt die 404-Seite; im Browser prüfen, nicht mit `curl`. `/api/admin/season-pass` antwortet ohne Anmeldung 401, mit Anmeldung 404
+- [ ] `curl -sI <Adresse>/sw.js | grep -i cache-control` zeigt `no-cache, no-store, must-revalidate` (auch hinter nginx und Cloudflare); `/manifest.webmanifest` zeigt `no-cache`
 - [ ] `ss -tnp` des App-Prozesses: keine neuen Fremdziele
 - [ ] App installieren (PWA), Login-Handoff danach einmal durchspielen
 
