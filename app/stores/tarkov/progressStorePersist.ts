@@ -11,6 +11,7 @@ import {
   parsePersistedProgressState,
   progressPersistStorage,
   progressStorageSerializer,
+  rekeySavedGuestProgress,
   setActiveProgressWritesBlocked,
   type PersistedProgressSnapshot,
   type GuestProgressSource,
@@ -18,17 +19,25 @@ import {
 import { hasRetainableModeProgress } from '@/stores/tarkov/progressMerge';
 import { relieveProgressStoragePressure } from '@/stores/tarkov/storageQuota';
 import { saveSupersededProgressCopy } from '@/stores/tarkov/supersededProgress';
-import { ACTIVE_SEASON_NUMBER, GAME_MODES } from '@/utils/constants';
+import { ACTIVE_SEASON_NUMBER, GAME_MODES, getTrackingGameMode } from '@/utils/constants';
 import { logger } from '@/utils/logger';
 import { sanitizeOwnedUserState } from '@/utils/progressSanitizers';
 import { STORAGE_KEYS } from '@/utils/storageKeys';
 import { getCurrentSupabaseUserId, parseUserScopedStorage } from '@/utils/userScopedStorage';
+import type { TaskIdAliases } from '@tarkovtracker/progress-contracts/taskIdAliases';
 import type { StateTree, PiniaPluginContext } from 'pinia';
 const QUOTA_CHECK_INTERVAL_MS = 60000;
 let lastQuotaCheckTime = 0;
 let resettingProgressMemory = false;
 const guestProgressSources = new WeakMap<StateTree, GuestProgressSource>();
 let serializedGuestSource: { value: string; source?: GuestProgressSource } | null = null;
+export const rekeyHydratedGuestProgress = async (
+  state: StateTree,
+  ledger: TaskIdAliases
+): Promise<void> => {
+  const source = guestProgressSources.get(state);
+  if (source) await rekeySavedGuestProgress(source, ledger);
+};
 /** Session reset clears memory; its caller separately retains, restores, or clears durable progress. */
 export const resetProgressStoreMemory = (store: {
   $patch: (mutator: (state: UserState) => void) => void;
@@ -138,7 +147,7 @@ const deserialize = (value: string): UserState => {
     const restored = restoreScopedState(value);
     if (getCurrentSupabaseUserId() === null)
       progressStorageSerializer.reset(parsePersistedProgressState(value, null));
-    return restored;
+    return { ...restored, currentGameMode: getTrackingGameMode(restored.currentGameMode) };
   } catch (e) {
     logger.error('[TarkovStore] Error deserializing localStorage:', e);
     return structuredClone(defaultState);

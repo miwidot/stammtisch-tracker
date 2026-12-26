@@ -2,6 +2,12 @@ import { mockNuxtImport } from '@nuxt/test-utils/runtime';
 import { flushPromises, mount } from '@vue/test-utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import ResetProgressSection from '@/features/settings/ResetProgressSection.vue';
+import type { GameMode } from '@/utils/constants';
+const trackingModes = vi.hoisted((): GameMode[] => []);
+vi.mock('@/utils/constants', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/utils/constants')>()),
+  TRACKING_GAME_MODES: trackingModes,
+}));
 const {
   resetAllDataMock,
   resetPvEDataMock,
@@ -45,7 +51,7 @@ const UInput = {
 };
 const UModal = {
   template:
-    '<div v-if="open"><slot name="header" /><slot name="body" /><slot name="footer" :close="close" /></div>',
+    '<div v-if="open"><slot name="header" /><div data-testid="dialog-title"><slot name="title" /></div><slot name="body" /><slot name="footer" :close="close" /></div>',
   props: ['open'],
   emits: ['update:open', 'close'],
   setup(
@@ -64,6 +70,7 @@ const findButtonByText = (wrapper: ReturnType<typeof mount>, text: string) => {
 };
 describe('ResetProgressSection', () => {
   beforeEach(() => {
+    trackingModes.splice(0, trackingModes.length, 'pvp', 'pve', 'seasonal');
     resetAllDataMock.mockReset();
     resetAllDataMock.mockResolvedValue(undefined);
     resetPvEDataMock.mockReset();
@@ -92,6 +99,14 @@ describe('ResetProgressSection', () => {
         },
       },
     });
+  it('names the dialog through the modal title and cancels without resetting', async () => {
+    const wrapper = createWrapper();
+    await findButtonByText(wrapper, 'common.reset_pvp_data')!.trigger('click');
+    expect(wrapper.get('[data-testid="dialog-title"]').text()).toBe('common.reset_pvp_data');
+    await findButtonByText(wrapper, 'common.cancel')!.trigger('click');
+    expect(wrapper.find('[data-testid="dialog-title"]').exists()).toBe(false);
+    expect(resetPvPDataMock).not.toHaveBeenCalled();
+  });
   it('requires confirm word before resetting all data', async () => {
     const wrapper = createWrapper();
     const openResetAllButton = findButtonByText(wrapper, 'common.reset_all_data');
@@ -181,6 +196,27 @@ describe('ResetProgressSection', () => {
       expect.objectContaining({
         color: 'success',
         title: 'settings.reset_seasonal.success_title',
+      })
+    );
+  });
+  it('offers a combined PvP and PvE reset during the Seasonal pause', async () => {
+    trackingModes.pop();
+    const wrapper = createWrapper();
+    expect(findButtonByText(wrapper, 'common.reset_seasonal_data')).toBeUndefined();
+    expect(wrapper.text()).toContain('settings.data_management.reset_permanent_warning');
+    await findButtonByText(wrapper, 'settings.data_management.reset_permanent_data')!.trigger(
+      'click'
+    );
+    await wrapper.find('input').setValue('settings.danger_zone.confirm_word');
+    await findButtonByText(wrapper, 'settings.data_management.reset_confirm')!.trigger('click');
+    await flushPromises();
+    expect(resetAllDataMock).toHaveBeenCalledTimes(1);
+    expect(resetSeasonalDataMock).not.toHaveBeenCalled();
+    expect(toastAddMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        color: 'success',
+        title: 'settings.reset_all.permanent_success_title',
+        description: 'settings.reset_all.permanent_success_description',
       })
     );
   });

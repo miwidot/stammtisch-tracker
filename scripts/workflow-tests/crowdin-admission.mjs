@@ -152,6 +152,36 @@ test('only validated trusted Crowdin translations receive an explicitly labeled 
   assert.equal(decision.review.kind, 'review-exempt');
   assert.equal(f.calls.filter((call) => call.endpoint === 'compare').length, 2);
 });
+test('an exact trusted Crowdin receipt can cover an omitted large locale patch', async () => {
+  const f = fixture();
+  f.files[0].filename = 'app/locales/zh.json';
+  f.files[0].changes = 1888;
+  delete f.files[0].patch;
+  f.comparison = structuredClone(f.files);
+  f.tree[0].path = f.files[0].filename;
+  const proof = await crowdinEligibility(f.github, f.pr, f.files);
+  const result = admissionDecision(input(f, proof));
+  assert.equal(result.risk, 'low');
+  assert.equal(result.review.provider, 'crowdin-policy');
+  assert.equal(result.sensitiveApprovalId, null);
+  assert.throws(() => admissionDecision(input(f, null)), /Trusted Crowdin validation/);
+  const unverified = input(f, null);
+  unverified.adminAttestation = {
+    provider: 'admin-attestation',
+    commit: head,
+    actorId: 1,
+    reviewId: 1,
+  };
+  assert.throws(() => admissionDecision(unverified), /needs exact-head collaborator approval/);
+  unverified.trusted.add('maintainer');
+  unverified.comments = [
+    { id: 1, body: `/approve ${head}`, user: { id: 1, type: 'User', login: 'maintainer' } },
+  ];
+  const manuallyReviewed = admissionDecision(unverified);
+  assert.equal(manuallyReviewed.risk, 'sensitive');
+  assert.equal(manuallyReviewed.review.provider, 'admin-attestation');
+  assert.equal(manuallyReviewed.sensitiveApprovalId, 1);
+});
 test('spoofed Crowdin title/labels/author or repository identity cannot select the exemption', async () => {
   const changes = [
     (f) => {
@@ -189,10 +219,17 @@ test('spoofed Crowdin title/labels/author or repository identity cannot select t
     change(f);
     assert.equal(await crowdinEligibility(f.github, f.pr, f.files), null);
     assert.equal(f.calls.length, 0);
-    assert.throws(() => admissionDecision(input(f, null)));
+    if (f.pr.draft) {
+      assert.throws(() => admissionDecision(input(f, null)), /open and ready/);
+      continue;
+    }
+    // Translations alone are ordinary; the spoof gains nothing for a sensitive file.
+    assert.equal(admissionDecision(input(f, null)).review.provider, 'ordinary-policy');
+    f.files.push({ filename: 'supabase/migrations/new.sql', changes: 1 });
+    assert.throws(() => admissionDecision(input(f, null)), /independent review/);
   }
 });
-test('mixed, renamed, deleted, English, nested or incomplete inventories require normal review', async () => {
+test('mixed, renamed, deleted, English, nested or incomplete inventories never use the exemption', async () => {
   for (const path of [
     '.github/workflows/ci.yml',
     'app/locales/en.json',
@@ -205,7 +242,7 @@ test('mixed, renamed, deleted, English, nested or incomplete inventories require
     f.files.push({ ...f.files[0], filename: path });
     f.pr.changed_files = 2;
     assert.equal(await crowdinEligibility(f.github, f.pr, f.files), null);
-    assert.throws(() => admissionDecision(input(f, null)), /independent review/);
+    assert.throws(() => admissionDecision(input(f, null)), /independent review/, path);
   }
   for (const change of [
     (f) => {
@@ -225,6 +262,7 @@ test('mixed, renamed, deleted, English, nested or incomplete inventories require
     const f = fixture();
     change(f);
     assert.equal(await crowdinEligibility(f.github, f.pr, f.files), null);
+    assert.throws(() => admissionDecision(input(f, null)), /independent review/);
   }
 });
 test('immutable comparison and regular-blob tree proof reject truncated, stale or executable scopes', async () => {
@@ -420,11 +458,48 @@ test('Crowdin retains the existing bounded trusted merge path and permission bou
   const shared = readFileSync('scripts/ci/github-ci-gate.sh', 'utf8');
   assert.match(workflow, /run: bash "\$RUNNER_TEMP\/crowdin-pr.sh" merge/);
   assert.doesNotMatch(workflow, /workflow_run:|handoff/);
-  assert.match(shared, /attempt <= 120/);
   assert.match(shared, /inputs\[pull_request\]=\$number/);
   assert.match(shared, /"\$sha" "\$number" "\$admission_run"/);
   assert.match(gate, /wait_for_review_admission "\$PR_NUMBER" "\$HEAD_SHA"/);
   assert.match(gate, /enqueue_reviewed_pr "\$PR_NUMBER" "\$HEAD_SHA"/);
+});
+test('Crowdin waits for the same queued publisher and stops on rejection or exhaustion', () => {
+  const replay = (ready, decision) =>
+    execFileSync(
+      'bash',
+      [
+        '-c',
+        `
+          set -eu
+          source scripts/ci/github-ci-gate.sh
+          GITHUB_REPOSITORY=owner/repo
+          elapsed=0 calls=0
+          # Dispatch runs in a subshell. Record every gh call outside its captured stdout.
+          exec 3>&1
+          gh() { printf 'dispatch ' >&3; echo 49184358604; }
+          sleep() { elapsed=$((elapsed + $1)); }
+          node() {
+            [[ "$1" == scripts/ci/review-admission-cli.mjs ]] || exit 98
+            [[ "$2 $3 $4 $5" == "owner/repo pinned 1780 49184358604" ]] || exit 99
+            calls=$((calls + 1))
+            if (( elapsed < READY )); then return 2; fi
+            return "$RESULT"
+          }
+          result=0
+          wait_for_review_admission 1780 pinned || result=$?
+          echo "$result $calls $elapsed"
+        `,
+      ],
+      {
+        encoding: 'utf8',
+        stdio: 'pipe',
+        env: { ...process.env, READY: String(ready), RESULT: String(decision) },
+      }
+    ).trim();
+  // #1780 took 721 seconds to start and another 23 seconds to publish.
+  assert.equal(replay(744, 0), 'dispatch 0 59 750');
+  assert.equal(replay(0, 1), 'dispatch 1 1 0');
+  assert.equal(replay(3600, 0), 'dispatch 1 120 1665');
 });
 test('only the supported non-English locale inventory can use the exemption', async () => {
   const codes = [...readFileSync('app/utils/locales.ts', 'utf8').matchAll(/'([a-z]{2})'/g)]

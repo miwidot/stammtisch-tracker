@@ -7,6 +7,11 @@ The agent contract lives in [AGENTS.md](../AGENTS.md).
 Search existing issues, use the matching issue template, and request assignment before starting.
 Look for `good-first-issue`, consult [labels](../.github/LABELS.md) and the [project board](../.github/PROJECT_BOARD.md), or ask in [Discord](https://discord.gg/M8nBgA2sT6). See [support](../SUPPORT.md), [security reporting](../SECURITY.md), and the [code of conduct](../CODE_OF_CONDUCT.md) for the appropriate private channels.
 
+## Suggesting an external resource
+
+For third-party tools, guides, and references, see the
+[external resource submission policy](./external-resources.md) and use the dedicated issue form.
+
 ## Development setup
 
 ### Prerequisites
@@ -25,13 +30,23 @@ Look for `good-first-issue`, consult [labels](../.github/LABELS.md) and the [pro
    reference: [`./runbook.md`](./runbook.md) and [`./architecture.md`](./architecture.md).
 3. **Start dev server**: `pnpm run dev` (serves on `localhost:3000`)
 
+Local game-data catalogs use public Tarkov.dev data when `OVERLAY_TOKEN` and
+`NEUTRAL_OVERLAY_URL` are unset. Tasks, items, hideout and translations work in this mode.
+Corrections and additions from the overlay are absent, and the editions and story chapter
+lists are empty. Without a legacy overlay the map shows extract requirements as unknown.
+Features that rely on private data or deployed snapshots, such as the season
+preview and EFT log import, still need those sources. Set a read-only `OVERLAY_TOKEN` to develop
+against the private overlay, or set `NEUTRAL_OVERLAY_URL` or `OVERLAY_URL` to use a compatible
+HTTPS artifact for the corresponding catalog or legacy routes.
+
 > Most features work without Supabase configured; auth and sync are simply disabled.
 
 ### Coding standards
 
 Coding standards are documented in [`../AGENTS.md`](../AGENTS.md) (Commands,
 Validation, Invariants sections). That file is the canonical
-source — do not duplicate its rules here. Key reminders for new contributors:
+source — do not duplicate its rules here. See [module conventions](module-conventions.md) for
+where to put new code. Key reminders for new contributors:
 
 - `<script setup lang="ts">` with TypeScript strict
 - Tailwind v4 only — no `<style>` blocks, SCSS, or scoped CSS
@@ -107,8 +122,31 @@ Branch naming convention:
 - `docs/topic` - Documentation
 - `chore/task` - Maintenance tasks
 
-Each pull request must focus on a single change (fix, update, documentation, or feature). Unrelated
-changes may be requested to be split or closed.
+### Batch changes before opening a PR
+
+A PR ships **one outcome**, not one commit. Keep small, logical commits on a local branch. Group
+changes that share a purpose, validation, and rollback, including their tests and documentation.
+For example, batch related profile labels and layout fixes; keep a billing migration separate.
+Split work that needs a different reviewer, deployment order, approval, or rollback.
+
+| Guideline      | Default for a normal PR                                                 |
+| -------------- | ----------------------------------------------------------------------- |
+| Target         | 100–350 substantive changed lines and 3–15 files                        |
+| Reassess scope | At 400 lines or 20 files, look for an independently shippable split     |
+| Normal ceiling | 500 substantive lines or 25 files, whichever comes first                |
+| Minimum        | No hard minimum; hold routine polish under 50 lines for a related batch |
+
+Count additions plus deletions across the PR, including substantive tests and docs. Report raw
+lines and file counts separately from generated churn and pure moves. Explain any ceiling
+exception in the PR body, with a review plan for mechanical changes. These are review guidelines,
+not CI limits. Keep urgent fixes, reverts, and independently shippable changes small when needed;
+don’t delay a complete fix indefinitely or add unrelated work to hit a target.
+
+Before the first push and PR, review the complete diff and run the relevant local checks below.
+Open a draft early only when you need feedback, collaboration, or GitHub validation. Drafts still
+run CI even though automatic previews pause. Address in-scope findings on the same PR, then push
+one validated batch per review round rather than one push per finding. Keep the required review
+and protected merge gates unchanged.
 
 ### Before submitting
 

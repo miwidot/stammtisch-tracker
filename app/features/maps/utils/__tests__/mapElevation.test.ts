@@ -1,12 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import maps from '@/data/maps.json';
-import { createElevationIndicator, getMapFloorDelta } from '@/features/maps/utils/mapElevation';
-import { isDrawableMapPosition } from '@/features/maps/utils/mapLocations';
-import type { TarkovMap } from '@/types/tarkov';
+import {
+  createElevationIndicator,
+  getMapFloorDelta,
+  getPositionFloor,
+} from '@/features/maps/utils/mapElevation';
+import { isDrawableMapPosition } from '@/utils/maps/mapLocations';
+import type { MapSvgConfig, TarkovMap } from '@/types/tarkov';
 const groundZero = {
   id: '653e6760052c01c1c805532f',
   name: 'Ground Zero',
-  svg: maps.groundzero.svg,
+  svg: maps.groundzero.svg as unknown as MapSvgConfig,
 } as TarkovMap;
 const at = (x: number, y: number, z: number) => ({ position: { x, y, z } });
 describe('source-map coordinate validation', () => {
@@ -71,6 +75,20 @@ describe('source-map coordinate validation', () => {
   });
 });
 describe('floor-relative elevation', () => {
+  it('follows the position to a configured floor and leaves unknown heights unresolved', () => {
+    expect(getPositionFloor(groundZero, { x: 130, y: 17, z: 65 })).toBe('Garage');
+    expect(getPositionFloor(groundZero, { x: 218.23, y: 17.99, z: -38.51 })).toBe('Ground_Level');
+    expect(getPositionFloor(groundZero, { x: 80, y: 1000, z: 100 })).toBeUndefined();
+  });
+  it('leaves auxiliary elevations unresolved on maps without a selectable layer for them', () => {
+    const reserve = {
+      id: 'reserve',
+      name: 'Reserve',
+      svg: maps.reserve.svg as unknown as MapSvgConfig,
+    } as TarkovMap;
+    expect(getPositionFloor(reserve, { x: -8, y: 23, z: 180 })).toBeUndefined();
+    expect(getPositionFloor(reserve, { x: -260, y: 5, z: -190 })).toBe('Ground_Level');
+  });
   it('counts ordered levels in either direction, including the garage', () => {
     expect(getMapFloorDelta(groundZero, '3rd Floor', at(80, 14, 100))).toBe(-3);
     expect(getMapFloorDelta(groundZero, 'Garage', at(80, 34, 100))).toBe(3);
@@ -96,7 +114,11 @@ describe('floor-relative elevation', () => {
     expect(
       getMapFloorDelta(groundZero, '3rd Floor', { ...at(80, 14, 100), bottom: 20, top: 10 })
     ).toBe(0);
-    const factory = { id: 'factory', name: 'Factory', svg: maps.factory.svg } as TarkovMap;
+    const factory = {
+      id: 'factory',
+      name: 'Factory',
+      svg: maps.factory.svg as unknown as MapSvgConfig,
+    } as TarkovMap;
     expect(getMapFloorDelta(factory, '3rd Floor', at(0, 0, 0))).toBe(-2);
   });
   it('counts four levels on Streets and does not infer unsupported floors', () => {
@@ -146,7 +168,11 @@ describe('floor-relative elevation', () => {
     expect(getMapFloorDelta(icebreaker, 'Infirmary', at(0, 26.47, 0))).toBe(3);
   });
   it('does not invent arrows for Reserve floors absent from its artwork', () => {
-    const reserve = { id: 'reserve', name: 'Reserve', svg: maps.reserve.svg } as TarkovMap;
+    const reserve = {
+      id: 'reserve',
+      name: 'Reserve',
+      svg: maps.reserve.svg as unknown as MapSvgConfig,
+    } as TarkovMap;
     expect(getMapFloorDelta(reserve, 'Bunkers', at(-10, 28, 180))).toBe(0);
     expect(getMapFloorDelta(reserve, 'Ground_Level', at(40, -9, -100))).toBe(-1);
   });

@@ -1,6 +1,14 @@
 import { normalizeBuildCommit } from '@/utils/buildCommit';
-import { isProgressPayloadTooLarge, isProgressSyncInterrupted } from '@/utils/progressPayload';
+import { countRuntimeSignal, sendDiagnostic } from '@/utils/runtimeDiagnostics';
 import type { ModeProgressMap } from '@/stores/tarkov/acknowledgedModes';
+const hasErrorMessage = (error: unknown, message: string): error is { message: string } =>
+  error !== null && typeof error === 'object' && 'message' in error && error.message === message;
+/** Keep the historical message recognizable across old/new database deployments. */
+export const isProgressPayloadTooLarge = (error: unknown): error is { message: string } =>
+  hasErrorMessage(error, 'p_modes exceeds the maximum payload size');
+export const PROGRESS_SYNC_INTERRUPTED = { message: 'Progress sync superseded by newer state' };
+export const isProgressSyncInterrupted = (error: unknown): boolean =>
+  hasErrorMessage(error, PROGRESS_SYNC_INTERRUPTED.message);
 const encoder = new TextEncoder();
 const bytes = (value: unknown): number => encoder.encode(JSON.stringify(value)).length;
 const mapFields = [
@@ -46,7 +54,7 @@ const diagnosticConfig = (error: unknown) => {
   if (!canSendDiagnostic(sink, previousSampleAt(error), sent[sampleKind(error)])) return null;
   return { sink, buildCommit: normalizeBuildCommit(config.buildCommit) };
 };
-const payloadOutcome = (error: unknown): string => {
+const payloadOutcome = (error: unknown) => {
   if (isProgressPayloadTooLarge(error)) return 'payload_too_large';
   if (isProgressSyncInterrupted(error)) return 'superseded';
   return error ? 'failed' : 'accepted';
@@ -78,31 +86,21 @@ const recordSample = (error: unknown): void => {
   if (isProgressPayloadTooLarge(error)) lastRejectedAt = Date.now();
   else lastSentAt = Date.now();
 };
-const sendDiagnostic = (sink: string, body: string): void => {
-  // Diagnostics never affect save acknowledgement, including synchronous transport failures.
-  try {
-    void fetch(sink, {
-      method: 'POST',
-      credentials: 'omit',
-      referrerPolicy: 'no-referrer',
-      body,
-      keepalive: true,
-      headers: { 'Content-Type': 'application/json' },
-    }).catch(() => {});
-  } catch {
-    /* Some browsers reject a keepalive request synchronously. */
-  }
-};
 /** Aggregate numbers only. No profile keys/values, owner, location, or server error contents. */
 export const reportProgressPayload = (
   modes: ModeProgressMap,
   batch: ModeProgressMap,
   error: unknown
 ): void => {
-  const config = diagnosticConfig(error);
-  if (!config) return;
-  if (!isDiagnosticCandidate(bytes(batch), error)) return;
-  const body = diagnosticBody(modes, batch, error, config.buildCommit);
-  recordSample(error);
-  sendDiagnostic(config.sink, body);
+  try {
+    countRuntimeSignal(payloadOutcome(error));
+    const config = diagnosticConfig(error);
+    if (!config) return;
+    if (!isDiagnosticCandidate(bytes(batch), error)) return;
+    const body = diagnosticBody(modes, batch, error, config.buildCommit);
+    recordSample(error);
+    sendDiagnostic(config.sink, body);
+  } catch {
+    // Instrumentation must never change a save result.
+  }
 };

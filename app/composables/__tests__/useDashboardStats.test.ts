@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { nextTick, reactive } from 'vue';
+import { useDashboardStats } from '@/composables/useDashboardStats';
 import type {
   NeededItemHideoutModule,
   NeededItemTaskObjective,
@@ -7,6 +8,16 @@ import type {
   TaskObjective,
   Trader,
 } from '@/types/tarkov';
+const storeMocks = vi.hoisted(() => ({
+  metadata: vi.fn(),
+  preferences: vi.fn(),
+  progress: vi.fn(),
+  tarkov: vi.fn(),
+}));
+vi.mock('@/stores/useMetadata', () => ({ useMetadataStore: storeMocks.metadata }));
+vi.mock('@/stores/usePreferences', () => ({ usePreferencesStore: storeMocks.preferences }));
+vi.mock('@/stores/useProgress', () => ({ useProgressStore: storeMocks.progress }));
+vi.mock('@/stores/useTarkov', () => ({ useTarkovStore: storeMocks.tarkov }));
 const createTasks = (): Task[] => [
   {
     id: 'task-a',
@@ -110,6 +121,7 @@ const createTarkovStore = (
   };
 };
 const createPreferencesStore = () => ({
+  getHiddenTaskIds: [] as string[],
   getHideNonKappaTasks: false,
   getShowLightkeeperTasks: true,
   getShowNonSpecialTasks: true,
@@ -125,7 +137,7 @@ interface SetupOverrides {
   tarkovStore?: ReturnType<typeof createTarkovStore>;
   preferencesStore?: PreferencesStoreMock;
 }
-const setup = async (overrides: SetupOverrides = {}) => {
+const setup = (overrides: SetupOverrides = {}) => {
   const tasks = overrides.tasks ?? createTasks();
   const objectives = overrides.objectives ?? createObjectives();
   const neededItemTaskObjectives =
@@ -158,40 +170,31 @@ const setup = async (overrides: SetupOverrides = {}) => {
   const progressStore = { ...createProgressStore(), ...overrides.progressStore };
   const tarkovStore = overrides.tarkovStore ?? createTarkovStore();
   const preferencesStore = overrides.preferencesStore ?? createPreferencesStore();
-  vi.resetModules();
-  vi.doMock('@/stores/useMetadata', () => ({
-    useMetadataStore: () => metadataStore,
-  }));
-  vi.doMock('@/stores/useProgress', () => ({
-    useProgressStore: () => progressStore,
-  }));
-  vi.doMock('@/stores/useTarkov', () => ({
-    useTarkovStore: () => tarkovStore,
-  }));
-  vi.doMock('@/stores/usePreferences', () => ({
-    usePreferencesStore: () => preferencesStore,
-  }));
-  const { useDashboardStats } = await import('@/composables/useDashboardStats');
+  // Bind each fixture before constructing the composable, which captures these stores.
+  storeMocks.metadata.mockReturnValue(metadataStore);
+  storeMocks.progress.mockReturnValue(progressStore);
+  storeMocks.tarkov.mockReturnValue(tarkovStore);
+  storeMocks.preferences.mockReturnValue(preferencesStore);
   return {
     dashboardStats: useDashboardStats(),
   };
 };
 describe('useDashboardStats', () => {
-  it('calculates task totals and failures correctly', async () => {
-    const { dashboardStats } = await setup();
+  it('calculates task totals and failures correctly', () => {
+    const { dashboardStats } = setup();
     expect(dashboardStats.totalTasks.value).toBe(2);
     expect(dashboardStats.completedTasks.value).toBe(2);
     expect(dashboardStats.failedTasksCount.value).toBe(1);
   });
-  it('calculates kappa and lightkeeper stats', async () => {
-    const { dashboardStats } = await setup();
+  it('calculates kappa and lightkeeper stats', () => {
+    const { dashboardStats } = setup();
     expect(dashboardStats.totalKappaTasks.value).toBe(1);
     expect(dashboardStats.completedKappaTasks.value).toBe(1);
     expect(dashboardStats.totalLightkeeperTasks.value).toBe(0);
     expect(dashboardStats.completedLightkeeperTasks.value).toBe(0);
   });
-  it('builds trader stats excluding invalid and failed tasks', async () => {
-    const { dashboardStats } = await setup();
+  it('builds trader stats excluding invalid and failed tasks', () => {
+    const { dashboardStats } = setup();
     expect(dashboardStats.traderStats.value).toEqual([
       {
         id: 'trader-1',
@@ -211,8 +214,8 @@ describe('useDashboardStats', () => {
       },
     ]);
   });
-  it('returns zero counters when tasks array is empty', async () => {
-    const { dashboardStats } = await setup({
+  it('returns zero counters when tasks array is empty', () => {
+    const { dashboardStats } = setup({
       tasks: [],
       objectives: [],
       traders: [],
@@ -233,7 +236,7 @@ describe('useDashboardStats', () => {
     expect(dashboardStats.totalLightkeeperTasks.value).toBe(0);
     expect(dashboardStats.traderStats.value).toEqual([]);
   });
-  it('handles all tasks invalid or failed correctly', async () => {
+  it('handles all tasks invalid or failed correctly', () => {
     const tasks: Task[] = [
       {
         id: 'task-fail-1',
@@ -250,7 +253,7 @@ describe('useDashboardStats', () => {
         objectives: [{ id: 'obj-fail-2', taskId: 'task-fail-2' }],
       },
     ];
-    const { dashboardStats } = await setup({
+    const { dashboardStats } = setup({
       tasks,
       objectives: [],
       traders: [{ id: 'trader-1', name: 'Trader One' }],
@@ -268,7 +271,7 @@ describe('useDashboardStats', () => {
     expect(dashboardStats.completedTasks.value).toBe(0);
     expect(dashboardStats.failedTasksCount.value).toBe(2);
   });
-  it('handles traders with zero valid tasks safely (no division by zero)', async () => {
+  it('handles traders with zero valid tasks safely (no division by zero)', () => {
     const tasks: Task[] = [
       {
         id: 'task-invalid',
@@ -278,7 +281,7 @@ describe('useDashboardStats', () => {
         objectives: [{ id: 'obj-invalid', taskId: 'task-invalid' }],
       },
     ];
-    const { dashboardStats } = await setup({
+    const { dashboardStats } = setup({
       tasks,
       objectives: [],
       traders: [{ id: 'trader-1', name: 'Trader One' }],
@@ -297,6 +300,28 @@ describe('useDashboardStats', () => {
     expect(traderStat).toBeUndefined();
     // Verify empty traderStats when all tasks are invalid
     expect(dashboardStats.traderStats.value).toEqual([]);
+  });
+  it('keeps trader stats tied to each dashboard progress fixture', async () => {
+    const fixtures = {
+      tasks: [
+        {
+          id: 'shared-task',
+          name: 'Shared Task',
+          factionName: 'Any',
+          trader: { id: 'trader-1', name: 'Trader One' },
+          objectives: [],
+        },
+      ],
+      traders: [{ id: 'trader-1', name: 'Trader One' }],
+    };
+    const [blocked, available] = await Promise.all([
+      setup({ ...fixtures, progressStore: { invalidTasks: { 'shared-task': { self: true } } } }),
+      setup({ ...fixtures, progressStore: { invalidTasks: {} } }),
+    ]);
+    expect(blocked.dashboardStats.traderStats.value).toEqual([]);
+    expect(available.dashboardStats.traderStats.value).toMatchObject([
+      { id: 'trader-1', totalTasks: 1, completedTasks: 0 },
+    ]);
   });
   it('uses needed-item objectives as the dashboard item source and stays reactive', async () => {
     const objectiveCounts = reactive<Record<string, number>>({
@@ -330,7 +355,7 @@ describe('useDashboardStats', () => {
         foundInRaid: false,
       },
     ];
-    const { dashboardStats } = await setup({
+    const { dashboardStats } = setup({
       objectives,
       neededItemTaskObjectives,
       progressStore: {
@@ -378,7 +403,7 @@ describe('useDashboardStats', () => {
         foundInRaid: false,
       },
     ];
-    const { dashboardStats } = await setup({
+    const { dashboardStats } = setup({
       neededItemTaskObjectives,
       progressStore: {
         invalidTasks: {},
@@ -425,7 +450,7 @@ describe('useDashboardStats', () => {
         foundInRaid: false,
       },
     ];
-    const { dashboardStats } = await setup({
+    const { dashboardStats } = setup({
       neededItemTaskObjectives,
       progressStore: {
         invalidTasks: {},
@@ -476,7 +501,7 @@ describe('useDashboardStats', () => {
         foundInRaid: false,
       },
     ];
-    const { dashboardStats } = await setup({
+    const { dashboardStats } = setup({
       neededItemTaskObjectives,
       progressStore: {
         invalidTasks: {},
@@ -529,7 +554,7 @@ describe('useDashboardStats', () => {
         foundInRaid: false,
       },
     ];
-    const { dashboardStats } = await setup({
+    const { dashboardStats } = setup({
       neededItemHideoutModules,
       progressStore: {
         invalidTasks: {},
@@ -551,7 +576,7 @@ describe('useDashboardStats', () => {
     await nextTick();
     expect(dashboardStats.completedHideoutItems.value).toBe(4);
   });
-  it('counts completed module items as fully collected while keeping them in totals', async () => {
+  it('counts completed module items as fully collected while keeping them in totals', () => {
     const neededItemHideoutModules: NeededItemHideoutModule[] = [
       {
         id: 'hideout-req-a',
@@ -598,7 +623,7 @@ describe('useDashboardStats', () => {
         foundInRaid: false,
       },
     ];
-    const { dashboardStats } = await setup({
+    const { dashboardStats } = setup({
       neededItemHideoutModules,
       progressStore: {
         invalidTasks: {},
@@ -618,7 +643,7 @@ describe('useDashboardStats', () => {
     expect(dashboardStats.totalHideoutItems.value).toBe(7);
     expect(dashboardStats.completedHideoutItems.value).toBe(4);
   });
-  it('excludes currency items from hideout item counts', async () => {
+  it('excludes currency items from hideout item counts', () => {
     const neededItemHideoutModules: NeededItemHideoutModule[] = [
       {
         id: 'hideout-req-a',
@@ -665,7 +690,7 @@ describe('useDashboardStats', () => {
         foundInRaid: false,
       },
     ];
-    const { dashboardStats } = await setup({
+    const { dashboardStats } = setup({
       neededItemHideoutModules,
       progressStore: {
         invalidTasks: {},
@@ -681,7 +706,7 @@ describe('useDashboardStats', () => {
     expect(dashboardStats.totalHideoutItems.value).toBe(5);
     expect(dashboardStats.completedHideoutItems.value).toBe(0);
   });
-  it('excludes tasks without assigned traders from traderStats but counts in totals', async () => {
+  it('excludes tasks without assigned traders from traderStats but counts in totals', () => {
     const tasks: Task[] = [
       {
         id: 'task-no-trader',
@@ -698,7 +723,7 @@ describe('useDashboardStats', () => {
         objectives: [{ id: 'obj-with-trader', taskId: 'task-with-trader' }],
       },
     ];
-    const { dashboardStats } = await setup({
+    const { dashboardStats } = setup({
       tasks,
       objectives: [],
       traders: [{ id: 'trader-1', name: 'Trader One' }],
@@ -719,5 +744,188 @@ describe('useDashboardStats', () => {
     const traderStat = dashboardStats.traderStats.value.find((t) => t.id === 'trader-1');
     expect(traderStat?.totalTasks).toBe(1);
     expect(traderStat?.completedTasks).toBe(1);
+  });
+});
+describe('useDashboardStats progress filters', () => {
+  const task = (id: string, objectiveIds: string[] = [], extra: Partial<Task> = {}): Task => ({
+    id,
+    name: id,
+    factionName: 'Any',
+    trader: { id: 'trader-1', name: 'Trader One' },
+    objectives: objectiveIds.map((objectiveId) => ({ id: objectiveId, taskId: id })),
+    ...extra,
+  });
+  const taskNeed = (
+    id: string,
+    taskId: string,
+    itemId: string | undefined,
+    count: number,
+    extra: Partial<NeededItemTaskObjective> = {}
+  ) =>
+    ({
+      id,
+      needType: 'taskObjective',
+      taskId,
+      type: 'giveItem',
+      item: itemId ? { id: itemId, name: itemId } : undefined,
+      count,
+      foundInRaid: false,
+      ...extra,
+    }) as NeededItemTaskObjective;
+  const hideoutNeed = (
+    id: string,
+    moduleId: string | undefined,
+    itemId: string | undefined,
+    count: number
+  ) =>
+    ({
+      id,
+      needType: 'hideoutModule',
+      hideoutModule: moduleId ? { id: moduleId } : undefined,
+      item: itemId ? { id: itemId, name: itemId } : undefined,
+      count,
+      foundInRaid: false,
+    }) as unknown as NeededItemHideoutModule;
+  it('counts tasks the player can start now', () => {
+    const { dashboardStats } = setup({
+      progressStore: {
+        unlockedTasks: {
+          'task-a': { self: true, 'teammate-1': false },
+          'task-b': { self: false, 'teammate-1': true },
+          'task-c': { 'teammate-1': true },
+          'task-d': { self: true },
+        },
+      } as SetupOverrides['progressStore'],
+    });
+    expect(dashboardStats.availableTasksCount.value).toBe(2);
+    expect(setup().dashboardStats.availableTasksCount.value).toBe(0);
+  });
+  it('counts completed objectives only for tasks that count toward progress', () => {
+    const { dashboardStats } = setup({
+      tasks: [
+        task('task-a', ['obj-a', 'obj-a2', '']),
+        task('task-b', ['obj-b']),
+        task('task-c', ['obj-c']),
+        task('task-d', ['obj-d']),
+        task('task-e', ['obj-e']),
+      ],
+      objectives: [],
+      progressStore: { invalidTasks: { 'task-c': { self: true }, 'task-d': { self: true } } },
+      tarkovStore: createTarkovStore({
+        completedTasks: new Set(['task-a', 'task-c']),
+        failedTasks: new Set(['task-b']),
+        completedObjectives: new Set(['obj-a', 'obj-b', 'obj-c', 'obj-d', 'obj-e', '']),
+      }),
+    });
+    expect(dashboardStats.completedObjectives.value).toBe(3);
+    expect(dashboardStats.totalObjectives.value).toBe(5);
+  });
+  it('excludes hidden unfinished needs and reacts to task visibility without losing completions', () => {
+    const preferencesStore = reactive({
+      ...createPreferencesStore(),
+      getHiddenTaskIds: ['open', 'done', 'failed'],
+    });
+    const { dashboardStats } = setup({
+      preferencesStore,
+      tasks: [task('open'), task('done', [], { kappaRequired: true }), task('failed')],
+      neededItemTaskObjectives: [
+        taskNeed('partial', 'open', 'shared', 4),
+        taskNeed('complete', 'done', 'shared', 2),
+        taskNeed('lost', 'failed', 'shared', 8),
+      ],
+      tarkovStore: createTarkovStore({
+        completedTasks: new Set(['done', 'failed']),
+        failedTasks: new Set(['failed']),
+        getObjectiveCount: (id) => (id === 'partial' ? 1 : 0),
+      }),
+    });
+    const counts = () => [
+      dashboardStats.completedTaskItems.value,
+      dashboardStats.totalTaskItems.value,
+    ];
+    expect(counts()).toEqual([2, 2]);
+    preferencesStore.getHiddenTaskIds = [];
+    expect(counts()).toEqual([3, 6]);
+    preferencesStore.getShowNonSpecialTasks = false;
+    expect(counts()).toEqual([2, 2]);
+  });
+  it('counts needed task items only from tasks relevant to the player', () => {
+    const { dashboardStats } = setup({
+      tasks: [
+        task('task-ok'),
+        task('task-bear', [], { factionName: 'BEAR' }),
+        task('task-unassigned', [], { factionName: undefined }),
+        task('task-failed'),
+        task('task-invalid-open'),
+        task('task-invalid-done'),
+        task('task-edition'),
+      ],
+      objectives: [],
+      neededItemTaskObjectives: [
+        taskNeed('need-ok', 'task-ok', 'item-ok', 1),
+        taskNeed('need-bear', 'task-bear', 'item-1', 2),
+        taskNeed('need-unassigned', 'task-unassigned', 'item-1', 4),
+        taskNeed('need-failed', 'task-failed', 'item-1', 8),
+        taskNeed('need-invalid-open', 'task-invalid-open', 'item-1', 16),
+        taskNeed('need-invalid-done', 'task-invalid-done', 'item-1', 32),
+        taskNeed('need-edition', 'task-edition', 'item-1', 64),
+        taskNeed('need-missing-task', 'task-missing', 'item-1', 128),
+        taskNeed('need-currency', 'task-ok', '5449016a4bdc2d6f028b456f', 256),
+        taskNeed('need-marker-currency', 'task-ok', undefined, 512, {
+          markerItem: { id: '5696686a4bdc2da3298b456a', name: 'Dollars' },
+        }),
+        taskNeed('need-marker', 'task-ok', undefined, 1024, {
+          markerItem: { id: 'marker-item', name: 'Marker' },
+        }),
+      ],
+      progressStore: {
+        invalidTasks: { 'task-invalid-open': { self: true }, 'task-invalid-done': { self: true } },
+      },
+      tarkovStore: createTarkovStore({
+        completedTasks: new Set(['task-invalid-done']),
+        failedTasks: new Set(['task-failed']),
+        completedObjectives: new Set(),
+      }),
+    });
+    storeMocks.metadata().editions = [{ value: 1, excludedTaskIds: ['task-edition'] }];
+    expect(dashboardStats.totalTaskItems.value).toBe(1 + 32 + 1024);
+    expect(dashboardStats.completedTaskItems.value).toBe(32);
+  });
+  it('merges repeated task items once per objective id and skips malformed needs', () => {
+    const { dashboardStats } = setup({
+      neededItemTaskObjectives: [
+        taskNeed('obj-1', 'task-c', 'item-1', 2),
+        taskNeed('obj-1', 'task-c', 'item-1', 3),
+        taskNeed('obj-2', 'task-c', 'item-1', 0),
+        taskNeed('', 'task-c', 'item-1', 4),
+        taskNeed('obj-3', '', 'item-1', 8),
+        taskNeed('obj-4', 'task-c', undefined, 16),
+      ],
+      tarkovStore: createTarkovStore({
+        completedTasks: new Set(),
+        failedTasks: new Set(),
+        completedObjectives: new Set(['obj-1']),
+        getObjectiveCount: (objectiveId: string) => (objectiveId === 'obj-2' ? 4 : 1),
+      }),
+    });
+    expect(dashboardStats.totalTaskItems.value).toBe(6);
+    expect(dashboardStats.completedTaskItems.value).toBe(4);
+  });
+  it('skips malformed hideout requirements and merges repeated module items', () => {
+    const { dashboardStats } = setup({
+      neededItemHideoutModules: [
+        hideoutNeed('req-1', 'module-1', 'item-1', 2),
+        hideoutNeed('req-2', 'module-1', 'item-1', 0),
+        hideoutNeed('', 'module-1', 'item-2', 4),
+        hideoutNeed('req-4', undefined, 'item-3', 8),
+        hideoutNeed('req-5', 'module-2', undefined, 16),
+        hideoutNeed('req-6', 'module-2', 'item-1', 32),
+      ],
+      tarkovStore: createTarkovStore({
+        getHideoutPartCount: (partId: string) => (partId === 'req-1' ? 1 : 40),
+      }),
+    });
+    expect(dashboardStats.totalHideoutItems.value).toBe(3 + 32);
+    expect(dashboardStats.completedHideoutItems.value).toBe(1 + 32);
   });
 });

@@ -1,6 +1,7 @@
 export type ContentSecurityPolicyOptions = {
   allowUnsafeInlineScripts?: boolean;
   clientLogSinkUrl?: string;
+  leaderboardBaseUrl?: string;
   progressDiagnosticSinkUrl?: string;
   supabaseUrl?: string;
   turnstileSiteKey?: string;
@@ -72,6 +73,7 @@ export const getConnectSrcSources = (options: ContentSecurityPolicyOptions = {})
     "'self'",
     'https://assets.tarkov.dev',
     getCspOrigin(options.clientLogSinkUrl),
+    getCspOrigin(options.leaderboardBaseUrl),
     getCspOrigin(options.progressDiagnosticSinkUrl),
     getCspOrigin(options.supabaseUrl),
     getWebSocketCspOrigin(options.supabaseUrl),
@@ -102,6 +104,7 @@ export const buildContentSecurityPolicy = (options: ContentSecurityPolicyOptions
     `default-src ${getDefaultSrcSources().join(' ')}`,
     `script-src ${getScriptSrcSources(options).join(' ')}`,
     `worker-src blob: 'self'`,
+    `manifest-src 'self'`,
     `connect-src ${getConnectSrcSources(options).join(' ')}`,
     `img-src ${getImgSrcSources().join(' ')}`,
     `frame-src ${getFrameSrcSources(options).join(' ')}`,

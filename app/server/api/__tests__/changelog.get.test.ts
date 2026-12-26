@@ -6,7 +6,6 @@ const mocks = vi.hoisted(() => ({
   query: vi.fn(),
   headers: vi.fn(),
   fetch: vi.fn(),
-  getCache: vi.fn(),
   match: vi.fn(),
   put: vi.fn(),
   config: {
@@ -26,10 +25,6 @@ vi.mock('h3', async (original) => ({
   setResponseHeaders: mocks.headers,
 }));
 mockNuxtImport('useRuntimeConfig', () => () => mocks.config);
-vi.mock('@/server/utils/sharedEdgeStore', () => ({
-  getSharedCache: mocks.getCache,
-  resolveSharedCacheOrigin: () => ({ host: 'tracker.test', protocol: 'https:' }),
-}));
 // Upstream behaviour only; the fork entries merged on top have their own test file.
 vi.mock('@/server/utils/forkChangelog', async (original) => ({
   ...(await original<typeof import('@/server/utils/forkChangelog')>()),
@@ -49,7 +44,7 @@ const commit = (sha: string, day: string, message = 'fix: map markers') => ({
 const loadHandler = async () => (await import('@/server/api/changelog.get')).default;
 const requests = () => mocks.fetch.mock.calls.map(([url]) => String(url));
 const enableSharedCache = () =>
-  mocks.getCache.mockReturnValue({ match: mocks.match, put: mocks.put });
+  vi.stubGlobal('caches', { default: { match: mocks.match, put: mocks.put } });
 describe('changelog endpoint', () => {
   beforeEach(() => {
     vi.resetModules();
@@ -57,7 +52,7 @@ describe('changelog endpoint', () => {
     vi.setSystemTime(new Date('2026-09-06T12:00:00Z'));
     mocks.query.mockReturnValue({ limit: 2, releases: 2 });
     mocks.config.githubToken = '';
-    mocks.getCache.mockReturnValue(null);
+    vi.stubGlobal('caches', undefined);
     mocks.match.mockReset().mockResolvedValue(undefined);
     mocks.put.mockReset().mockResolvedValue(undefined);
     mocks.fetch.mockReset().mockImplementation(async (url: string) => {
@@ -249,12 +244,20 @@ describe('changelog endpoint', () => {
       items: [{ date: '2026-09-05', bullets: [{ text: 'Fixed maps.' }] }],
       hasMore: false,
     };
-    mocks.match.mockResolvedValue(json({ response, timestamp: Date.now() }));
+    mocks.match.mockResolvedValueOnce(
+      json({
+        payload: { value: response, timestamp: Date.now() - 299999 },
+        expiresAt: Date.now() + 1,
+      })
+    );
     const handler = await loadHandler();
     expect(await handler(event)).toEqual(response);
     expect(await handler(event)).toEqual(response);
     expect(mocks.fetch).not.toHaveBeenCalled();
     expect(mocks.match).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(1);
+    await handler(event);
+    expect(mocks.fetch).toHaveBeenCalled();
   });
   it.each(['expired', 'malformed', 'unreadable'])('rebuilds a %s shared response', async (kind) => {
     enableSharedCache();
@@ -263,8 +266,11 @@ describe('changelog endpoint', () => {
         ? new Response('not JSON')
         : json(
             kind === 'expired'
-              ? { timestamp: Date.now() - 300000, response: { items: [{ date: 'old' }] } }
-              : { response: null }
+              ? {
+                  expiresAt: Date.now(),
+                  payload: { timestamp: Date.now(), value: { items: [{ date: 'old' }] } },
+                }
+              : { expiresAt: Date.now() + 1, payload: { value: null, timestamp: Date.now() } }
           )
     );
     const result = await (await loadHandler())(event);
@@ -276,7 +282,10 @@ describe('changelog endpoint', () => {
     enableSharedCache();
     mocks.match.mockImplementation(async (request: Request) =>
       request.url.includes('/changelog-stats/')
-        ? json({ stats: { additions: 7, deletions: 3 }, timestamp: Date.now() })
+        ? json({
+            expiresAt: Date.now() + 1800000,
+            payload: { value: { additions: 7, deletions: 3 }, timestamp: Date.now() },
+          })
         : undefined
     );
     mocks.fetch.mockImplementation(async (url: string) =>
@@ -287,7 +296,10 @@ describe('changelog endpoint', () => {
     expect(requests()).toHaveLength(2);
     const [, stored] = mocks.put.mock.calls[0]!;
     expect(stored.headers.get('Cache-Control')).toBe('public, max-age=300, s-maxage=300');
-    expect(await stored.json()).toMatchObject({ response, timestamp: Date.now() });
+    expect(await stored.json()).toMatchObject({
+      expiresAt: Date.now() + 300000,
+      payload: { value: response, timestamp: Date.now() },
+    });
   });
   it('keeps serving results when shared-cache reads and writes fail', async () => {
     enableSharedCache();

@@ -4,8 +4,10 @@ import { initializeProgressAuthority } from '@/stores/tarkov/progressAuthority';
 import {
   hasPendingCloudChanges,
   markCloudSyncUnavailable,
+  progressSaveStatus,
 } from '@/stores/tarkov/progressSaveStatus';
 import { useActivityLogStore } from '@/stores/useActivityLogStore';
+import { useEftLogLiveSyncStore } from '@/stores/useEftLogLiveSyncStore';
 import { useMetadataStore } from '@/stores/useMetadata';
 import { usePreferencesStore } from '@/stores/usePreferences';
 import {
@@ -20,7 +22,7 @@ import {
 } from '@/stores/useTarkov';
 import { SUPPORTER_UI_ENABLED } from '@/utils/forkConfig';
 import { logger } from '@/utils/logger';
-import { isProgressPayloadTooLarge } from '@/utils/progressPayload';
+import { isProgressPayloadTooLarge } from '@/utils/progressPayloadDiagnostics';
 interface AccountActivityResponse {
   recorded: boolean;
 }
@@ -43,6 +45,7 @@ export const SYNC_RETRY_MAX_ATTEMPTS = 5;
 export function useAppInitialization() {
   const { $supabase } = useNuxtApp();
   const activityLogStore = useActivityLogStore();
+  const eftLogLiveSyncStore = useEftLogLiveSyncStore();
   const metadataStore = useMetadataStore();
   const preferencesStore = usePreferencesStore();
   const supporter = useSupporter();
@@ -80,6 +83,7 @@ export function useAppInitialization() {
     }
     return $supabase.user.id ?? null;
   };
+  const progressReady = ref(false);
   let syncStarted = false;
   let migrationAttempted = false;
   let syncRetryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -229,10 +233,14 @@ export function useAppInitialization() {
     expectedUserId?: string,
     expectedToken?: number
   ) => {
-    await startSyncIfNeeded(expectedUserId, expectedToken);
+    const startedSync = await startSyncIfNeeded(expectedUserId, expectedToken);
     if (isStaleInitialization(expectedUserId, expectedToken)) return;
     await runMigrationIfNeeded(expectedUserId, expectedToken);
     if (isStaleInitialization(expectedUserId, expectedToken)) return;
+    if (startedSync) {
+      progressReady.value = true;
+      void eftLogLiveSyncStore.rehydrateForSession();
+    }
     // Fork: no supporter UI, so no supporters query and no realtime subscription (FORK.md 3.19).
     if (SUPPORTER_UI_ENABLED) await loadSupporterStatusIfNeeded(expectedUserId, expectedToken);
     if (isStaleInitialization(expectedUserId, expectedToken)) return;
@@ -262,21 +270,24 @@ export function useAppInitialization() {
     supporter.reset();
     if (!loggedIn) activityLogStore.migrateLegacyManualEntries();
   };
-  const isCurrentSupporterRequest = (expectedUserId?: string, expectedToken?: number) =>
+  // True while a step still targets the signed-in user and the latest auth change. Unlike
+  // isStaleInitialization, disposal is ignored and a missing expected user matches anyone.
+  const isCurrentSessionRequest = (expectedUserId?: string, expectedToken?: number) =>
     (!expectedUserId || getAuthenticatedUserId() === expectedUserId) &&
     (expectedToken === undefined || expectedToken === authChangeToken);
+  /** The signed-in user a not-yet-done initialization step may run for, or null. */
+  const userForPendingStep = (done: boolean, expectedUserId?: string, expectedToken?: number) =>
+    !done && isCurrentSessionRequest(expectedUserId, expectedToken)
+      ? getAuthenticatedUserId()
+      : null;
   const loadSupporterStatusIfNeeded = async (expectedUserId?: string, expectedToken?: number) => {
     const authenticatedUserId = getAuthenticatedUserId();
-    if (!isCurrentSupporterRequest(expectedUserId, expectedToken)) return;
+    if (!isCurrentSessionRequest(expectedUserId, expectedToken)) return;
     if (!authenticatedUserId) return;
     if (supporterLoadedForUserId === authenticatedUserId) return;
     try {
-      let loaded = await supporter.subscribe(authenticatedUserId);
-      if (!isCurrentSupporterRequest(expectedUserId, expectedToken)) return;
-      // An unclean channel leave can decline the subscription before any status
-      // request runs. Supporter status remains available over the normal read.
-      if (!loaded) loaded = await supporter.fetchStatus(authenticatedUserId);
-      if (!isCurrentSupporterRequest(expectedUserId, expectedToken)) return;
+      const loaded = await supporter.fetchStatus(authenticatedUserId);
+      if (!isCurrentSessionRequest(expectedUserId, expectedToken)) return;
       if (loaded) supporterLoadedForUserId = authenticatedUserId;
     } catch (error) {
       logger.error('[useAppInitialization] Failed to load supporter status:', error);
@@ -330,10 +341,15 @@ export function useAppInitialization() {
     if (!canRecordActivity(userId, token)) return;
     await tryAccountActivity(userId, token);
   };
+  const reconcileGuestProgress = () => {
+    const ledger = metadataStore.taskIdAliases;
+    if (ledger && !$supabase.user.loggedIn) void useTarkovStore().reconcileGuestTaskAliases(ledger);
+  };
   const recordForegroundActivity = () => {
     if (document.visibilityState !== 'visible') return;
     const userId = getAuthenticatedUserId();
     if (userId) void recordAccountActivityIfNeeded(userId, authChangeToken);
+    else reconcileGuestProgress();
   };
   if (import.meta.client) document.addEventListener('visibilitychange', recordForegroundActivity);
   onScopeDispose(() => {
@@ -341,46 +357,47 @@ export function useAppInitialization() {
     if (import.meta.client)
       document.removeEventListener('visibilitychange', recordForegroundActivity);
   });
+  /** A sync started for the current session clears the failure state of earlier attempts. */
+  const finishSyncStart = (isCurrent: () => boolean) => {
+    // The replacement session owns syncStarted; stale completions must not clear it.
+    if (!isCurrent()) return;
+    activityLogStore.migrateLegacyManualEntries();
+    payloadFailureReported = false;
+    cancelSyncRetry();
+    cancelProgressRecovery();
+    syncRetryAttempts = 0;
+    return true;
+  };
+  const failSyncStart = (error: unknown, expectedUserId?: string, expectedToken?: number) => {
+    // Cancel silently rather than reporting failure or resetting a newer session.
+    if (isStaleInitialization(expectedUserId, expectedToken)) return;
+    syncStarted = false;
+    logger.error('[useAppInitialization] Error initializing Supabase sync:', error);
+    handleSyncFailure(error, expectedUserId, expectedToken);
+  };
   const startSyncIfNeeded = async (expectedUserId?: string, expectedToken?: number) => {
-    const authenticatedUserId = getAuthenticatedUserId();
-    if (expectedUserId && authenticatedUserId !== expectedUserId) return;
-    if (expectedToken !== undefined && expectedToken !== authChangeToken) return;
-    if (!authenticatedUserId || syncStarted) return;
+    const authenticatedUserId = userForPendingStep(syncStarted, expectedUserId, expectedToken);
+    if (!authenticatedUserId) return;
     syncStarted = true;
+    const isCurrent = () => !isStaleInitialization(expectedUserId, expectedToken);
     try {
-      await initializeProgressAuthority(
-        authenticatedUserId,
-        false,
-        () => !isStaleInitialization(expectedUserId, expectedToken)
-      );
-      if (isStaleInitialization(expectedUserId, expectedToken)) return;
+      await initializeProgressAuthority(authenticatedUserId, false, isCurrent);
+      if (!isCurrent()) return;
       await initializeTarkovSync();
-      // The replacement session owns syncStarted; stale completions must not clear it.
-      if (isStaleInitialization(expectedUserId, expectedToken)) return;
-      activityLogStore.migrateLegacyManualEntries();
-      payloadFailureReported = false;
-      cancelSyncRetry();
-      cancelProgressRecovery();
-      syncRetryAttempts = 0;
+      return finishSyncStart(isCurrent);
     } catch (error) {
-      // Cancel silently rather than reporting failure or resetting a newer session.
-      if (isStaleInitialization(expectedUserId, expectedToken)) return;
-      syncStarted = false;
-      logger.error('[useAppInitialization] Error initializing Supabase sync:', error);
-      handleSyncFailure(error, expectedUserId, expectedToken);
+      failSyncStart(error, expectedUserId, expectedToken);
     }
   };
+  /** A migration that finished for a superseded session must not block the next one. */
+  const markMigrationAttempted = (expectedUserId?: string, expectedToken?: number) => {
+    if (isCurrentSessionRequest(expectedUserId, expectedToken)) migrationAttempted = true;
+  };
   const runMigrationIfNeeded = async (expectedUserId?: string, expectedToken?: number) => {
-    const authenticatedUserId = getAuthenticatedUserId();
-    if (expectedUserId && authenticatedUserId !== expectedUserId) return;
-    if (expectedToken !== undefined && expectedToken !== authChangeToken) return;
-    if (!authenticatedUserId || migrationAttempted) return;
+    if (!userForPendingStep(migrationAttempted, expectedUserId, expectedToken)) return;
     try {
-      const store = useTarkovStore();
-      await store.migrateDataIfNeeded?.();
-      if (expectedUserId && getAuthenticatedUserId() !== expectedUserId) return;
-      if (expectedToken !== undefined && expectedToken !== authChangeToken) return;
-      migrationAttempted = true;
+      await useTarkovStore().migrateDataIfNeeded?.();
+      markMigrationAttempted(expectedUserId, expectedToken);
     } catch (error) {
       migrationAttempted = false;
       logger.error('[useAppInitialization] Error running data migration:', error);
@@ -392,7 +409,7 @@ export function useAppInitialization() {
   // complexity findings of anonymous arrows by position, and each helper also
   // stays below the CRAP threshold for uncovered code.
   const resetForPreviousUser = (loggedIn: boolean, prevUserId: string) => {
-    void resetTarkovState(loggedIn ? 'user unavailable' : 'logout', prevUserId);
+    return resetTarkovState(loggedIn ? 'user unavailable' : 'logout', prevUserId);
   };
   const resetForAuthLoss = (
     loggedIn: boolean,
@@ -403,40 +420,72 @@ export function useAppInitialization() {
       resetInitializationState(loggedIn);
       return;
     }
-    if (prevUserId) {
-      resetForPreviousUser(loggedIn, prevUserId);
-    } else if (!loggedIn) {
-      void resetTarkovState('logout');
-    }
+    const pendingReset = prevUserId
+      ? resetForPreviousUser(loggedIn, prevUserId)
+      : !loggedIn
+        ? resetTarkovState('logout')
+        : undefined;
     resetInitializationState(loggedIn);
+    return pendingReset;
   };
   const didSwitchUser = (previousUserId: string | null, currentUserId: string): boolean =>
     Boolean(previousUserId) && previousUserId !== currentUserId;
   const resolvePreviousAuthState = (previous?: readonly [boolean, string | null]) =>
     previous ?? ([false, null] as const);
+  async function handleUnavailableAuthUser(
+    loggedIn: boolean,
+    prevLoggedIn: boolean,
+    prevUserId: string | null,
+    token: number
+  ) {
+    const reset = await resetForAuthLoss(loggedIn, prevLoggedIn, prevUserId);
+    if (token === authChangeToken && reset !== false && !loggedIn) {
+      progressReady.value = true;
+      void eftLogLiveSyncStore.rehydrateForSession();
+    }
+  }
+  async function prepareAuthenticatedProgress(
+    prevUserId: string | null,
+    userId: string,
+    token: number
+  ) {
+    if (didSwitchUser(prevUserId, userId)) {
+      resetInitializationState(true);
+      if (!(await resetTarkovState('user switched', prevUserId))) {
+        if (token === authChangeToken) showLoadFailed();
+        return false;
+      }
+    } else if (hasPendingProgressHandoff()) {
+      await settlePendingProgressHandoffs();
+    }
+    return token === authChangeToken;
+  }
   watch(
     () => [$supabase.user.loggedIn, $supabase.user.id] as const,
     async ([loggedIn, userId], previous) => {
+      progressReady.value = false;
       const token = ++authChangeToken;
+      eftLogLiveSyncStore.suspendForSessionChange();
       const [prevLoggedIn, prevUserId] = resolvePreviousAuthState(previous);
-      if (!loggedIn || !userId) {
-        resetForAuthLoss(loggedIn, prevLoggedIn, prevUserId);
+      if (!userId || !loggedIn) {
+        await handleUnavailableAuthUser(loggedIn, prevLoggedIn, prevUserId, token);
         return;
       }
-      if (didSwitchUser(prevUserId, userId)) {
-        resetInitializationState(loggedIn);
-        if (!(await resetTarkovState('user switched', prevUserId))) {
-          if (token === authChangeToken) showLoadFailed();
-          return;
-        }
-        if (token !== authChangeToken) return;
-      } else if (hasPendingProgressHandoff()) {
-        await settlePendingProgressHandoffs();
-        if (token !== authChangeToken) return;
-      }
+      if (!(await prepareAuthenticatedProgress(prevUserId, userId, token))) return;
       await runAuthenticatedInitialization(userId, token);
     },
     { immediate: true }
+  );
+  watch(
+    () =>
+      [
+        metadataStore.taskIdAliases,
+        $supabase.user.loggedIn,
+        progressSaveStatus.local,
+        progressSaveStatus.localSavedAt,
+      ] as const,
+    reconcileGuestProgress,
+    { immediate: true, flush: 'post' }
   );
   watch(
     () => preferencesStore.localeOverride,
@@ -445,4 +494,5 @@ export function useAppInitialization() {
     },
     { immediate: true }
   );
+  return progressReady;
 }

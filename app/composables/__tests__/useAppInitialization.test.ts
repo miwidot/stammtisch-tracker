@@ -60,6 +60,14 @@ const mockProgressState = reactive({
 });
 const mockActivityLogResetForSession = vi.fn();
 const mockActivityLogMigrateLegacyManualEntries = vi.fn();
+const mockLiveSyncRehydrateForSession = vi.fn(async () => {});
+const mockLiveSyncSuspendForSessionChange = vi.fn();
+vi.mock('@/stores/useEftLogLiveSyncStore', () => ({
+  useEftLogLiveSyncStore: () => ({
+    suspendForSessionChange: mockLiveSyncSuspendForSessionChange,
+    rehydrateForSession: mockLiveSyncRehydrateForSession,
+  }),
+}));
 vi.mock('vue-i18n', async (importOriginal) => ({
   ...(await importOriginal<typeof import('vue-i18n')>()),
   useI18n: () => ({
@@ -113,8 +121,8 @@ mockNuxtImport('useNuxtApp', () => () => ({
 const mountWithComposable = async () => {
   const Component = defineComponent({
     setup() {
-      useAppInitialization();
-      return () => h('div');
+      const ready = useAppInitialization();
+      return () => h('div', String(ready?.value));
     },
   });
   return mount(Component);
@@ -123,7 +131,7 @@ describe('useAppInitialization locale setup', () => {
   afterEach(() => vi.unstubAllGlobals());
   beforeEach(async () => {
     mockSupabase.client.auth.getSession.mockReset().mockResolvedValue({ data: { session: null } });
-    mockSupporter.fetchStatus.mockReset().mockResolvedValue(undefined);
+    mockSupporter.fetchStatus.mockReset().mockResolvedValue(true);
     mockSupporter.subscribe.mockReset().mockResolvedValue(true);
     mockSupporter.reset.mockReset();
     localeRef.value = 'en';
@@ -154,6 +162,8 @@ describe('useAppInitialization locale setup', () => {
     mockMigrateDataIfNeeded.mockClear();
     mockMigrateDataIfNeeded.mockResolvedValue(undefined);
     mockActivityLogResetForSession.mockClear();
+    mockLiveSyncRehydrateForSession.mockClear();
+    mockLiveSyncSuspendForSessionChange.mockClear();
     mockActivityLogMigrateLegacyManualEntries.mockClear();
     mockShowLoadFailed.mockClear();
     const { logger } = await import('@/utils/logger');
@@ -161,9 +171,30 @@ describe('useAppInitialization locale setup', () => {
     mockSupabaseUser.loggedIn = false;
     mockSupabaseUser.id = null;
   });
+  it('keeps progress reconciliation paused until the active account finishes loading', async () => {
+    const wrapper = await mountWithComposable();
+    await flushPromises();
+    let finish!: () => void;
+    mockInitializeTarkovSync.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        })
+    );
+    mockSupabaseUser.loggedIn = true;
+    mockSupabaseUser.id = 'owner';
+    await flushPromises();
+    expect(wrapper.text()).toBe('false');
+    finish();
+    await flushPromises();
+    expect(wrapper.text()).toBe('true');
+    wrapper.unmount();
+  });
   it('activates the signed-in owner before starting cloud sync after guest login', async () => {
     const wrapper = await mountWithComposable();
     await flushPromises();
+    expect(mockLiveSyncRehydrateForSession).toHaveBeenCalledTimes(1);
+    expect(mockLiveSyncSuspendForSessionChange).toHaveBeenCalledTimes(1);
     let finish!: () => void;
     mockInitializeProgressAuthority.mockImplementationOnce(
       () =>
@@ -180,9 +211,12 @@ describe('useAppInitialization locale setup', () => {
       expect.any(Function)
     );
     expect(mockInitializeTarkovSync).not.toHaveBeenCalled();
+    expect(mockLiveSyncSuspendForSessionChange).toHaveBeenCalledTimes(2);
+    expect(mockLiveSyncRehydrateForSession).toHaveBeenCalledTimes(1);
     finish();
     await flushPromises();
     expect(mockInitializeTarkovSync).toHaveBeenCalledOnce();
+    expect(mockLiveSyncRehydrateForSession).toHaveBeenCalledTimes(2);
     wrapper.unmount();
   });
   it('fences a delayed owner activation when the identity changes', async () => {
@@ -369,7 +403,7 @@ describe('useAppInitialization locale setup', () => {
       const failure = new Error('IndexedDB activation unavailable');
       mockInitializeTarkovSync.mockClear();
       mockMigrateDataIfNeeded.mockClear();
-      mockSupporter.subscribe.mockClear();
+      mockSupporter.fetchStatus.mockClear();
       mockResetTarkovStoreForSessionTransition.mockRejectedValueOnce(failure);
       if (transition === 'logout') {
         mockSupabaseUser.loggedIn = false;
@@ -382,6 +416,7 @@ describe('useAppInitialization locale setup', () => {
       );
       expect(mockInitializeTarkovSync).not.toHaveBeenCalled();
       expect(mockMigrateDataIfNeeded).not.toHaveBeenCalled();
+      expect(mockSupporter.fetchStatus).not.toHaveBeenCalled();
       expect(mockSupporter.subscribe).not.toHaveBeenCalled();
       wrapper.unmount();
     }
@@ -402,7 +437,7 @@ describe('useAppInitialization locale setup', () => {
     pending.reject(new Error('former activation failed'));
     await flushPromises();
     expect(mockInitializeTarkovSync).toHaveBeenCalledOnce();
-    expect(mockSupporter.subscribe).toHaveBeenLastCalledWith('user-3');
+    expect(mockSupporter.fetchStatus).toHaveBeenLastCalledWith('user-3');
     wrapper.unmount();
   });
   it('settles a pending logout handoff before starting the next login', async () => {
@@ -472,12 +507,30 @@ describe('useAppInitialization locale setup', () => {
     await flushPromises();
     expect(mockActivityLogMigrateLegacyManualEntries).toHaveBeenCalledTimes(1);
     expect(mockMigrateDataIfNeeded).toHaveBeenCalledTimes(1);
-    expect(mockSupporter.subscribe).toHaveBeenCalledExactlyOnceWith('user-2');
-    expect(mockSupporter.fetchStatus).not.toHaveBeenCalled();
+    expect(mockSupporter.fetchStatus).toHaveBeenCalledExactlyOnceWith('user-2');
+    expect(mockSupporter.subscribe).not.toHaveBeenCalled();
   });
-  it('does not resubscribe to a former account when its subscription finishes late', async () => {
+  it('retries a superseded migration for the account that replaced it', async () => {
+    const staleMigration = Promise.withResolvers<undefined>();
+    const nextSync = Promise.withResolvers<undefined>();
+    mockMigrateDataIfNeeded.mockReturnValueOnce(staleMigration.promise);
+    mockSupabaseUser.loggedIn = true;
+    mockSupabaseUser.id = 'user-1';
+    await mountWithComposable();
+    await flushPromises();
+    expect(mockMigrateDataIfNeeded).toHaveBeenCalledTimes(1);
+    mockInitializeTarkovSync.mockReturnValueOnce(nextSync.promise);
+    mockSupabaseUser.id = 'user-2';
+    await flushPromises();
+    staleMigration.resolve(undefined);
+    await flushPromises();
+    nextSync.resolve(undefined);
+    await flushPromises();
+    expect(mockMigrateDataIfNeeded).toHaveBeenCalledTimes(2);
+  });
+  it('does not retry a former account when its read finishes late', async () => {
     const pending = Promise.withResolvers<boolean>();
-    mockSupporter.subscribe.mockReturnValueOnce(pending.promise);
+    mockSupporter.fetchStatus.mockReturnValueOnce(pending.promise);
     mockSupabaseUser.loggedIn = true;
     mockSupabaseUser.id = 'user-1';
     await mountWithComposable();
@@ -486,29 +539,21 @@ describe('useAppInitialization locale setup', () => {
     await flushPromises();
     pending.resolve(false);
     await flushPromises();
-    expect(mockSupporter.subscribe.mock.calls.map(([userId]) => userId)).toEqual([
-      'user-1',
-      'user-2',
-    ]);
-    expect(mockSupporter.fetchStatus).not.toHaveBeenCalled();
+    expect(mockSupporter.fetchStatus.mock.calls).toEqual([['user-1'], ['user-2']]);
+    expect(mockSupporter.subscribe).not.toHaveBeenCalled();
   });
-  it('loads supporter status when a same-user relogin cannot recreate its channel', async () => {
-    mockSupporter.subscribe.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
-    mockSupporter.fetchStatus.mockResolvedValue(true);
+  it('reads once per sign-in without opening a session-wide supporter channel', async () => {
     mockSupabaseUser.loggedIn = true;
     mockSupabaseUser.id = 'user-1';
     const wrapper = await mountWithComposable();
     await flushPromises();
-    expect(mockSupporter.fetchStatus).not.toHaveBeenCalled();
+    expect(mockSupporter.fetchStatus).toHaveBeenCalledExactlyOnceWith('user-1');
     mockSupabaseUser.loggedIn = false;
     await flushPromises();
     mockSupabaseUser.loggedIn = true;
     await flushPromises();
-    expect(mockSupporter.subscribe.mock.calls.map(([userId]) => userId)).toEqual([
-      'user-1',
-      'user-1',
-    ]);
-    expect(mockSupporter.fetchStatus).toHaveBeenCalledExactlyOnceWith('user-1');
+    expect(mockSupporter.fetchStatus.mock.calls).toEqual([['user-1'], ['user-1']]);
+    expect(mockSupporter.subscribe).not.toHaveBeenCalled();
     expect(mockShowLoadFailed).not.toHaveBeenCalled();
     wrapper.unmount();
   });
@@ -616,8 +661,8 @@ describe('useAppInitialization locale setup', () => {
     'keeps sync usable when optional supporter status fails: %s',
     async (outcome) => {
       if (outcome === 'throw')
-        mockSupporter.subscribe.mockRejectedValue(new Error('supporter offline'));
-      else mockSupporter.subscribe.mockResolvedValue(false);
+        mockSupporter.fetchStatus.mockRejectedValue(new Error('supporter offline'));
+      else mockSupporter.fetchStatus.mockResolvedValue(false);
       mockSupabase.client.auth.getSession.mockRejectedValue(new Error('session unavailable'));
       mockSupabaseUser.loggedIn = true;
       mockSupabaseUser.id = 'user-1';
@@ -795,6 +840,7 @@ describe('useAppInitialization locale setup', () => {
       const wrapper = await mountWithComposable();
       await vi.advanceTimersByTimeAsync(0);
       expect(mockInitializeTarkovSync).toHaveBeenCalledTimes(1);
+      expect(mockLiveSyncRehydrateForSession).not.toHaveBeenCalled();
       expect(mockResetTarkovSync).toHaveBeenCalledWith('initial sync failed', {
         preserveStorageBaselineForUserId: 'user-1',
       });
@@ -802,6 +848,7 @@ describe('useAppInitialization locale setup', () => {
       expect(mockShowLoadFailed).toHaveBeenCalledTimes(1);
       await vi.advanceTimersByTimeAsync(SYNC_RETRY_DELAY_MS);
       expect(mockInitializeTarkovSync).toHaveBeenCalledTimes(2);
+      expect(mockLiveSyncRehydrateForSession).toHaveBeenCalledTimes(1);
       expect(mockPreserveUnsavedSessionProgress).toHaveBeenCalledWith('user-1');
       expect(mockActivityLogMigrateLegacyManualEntries).toHaveBeenCalledTimes(1);
       expect(mockShowLoadFailed).toHaveBeenCalledTimes(1);
@@ -897,6 +944,30 @@ describe('useAppInitialization locale setup', () => {
       expect(mockInitializeTarkovSync).toHaveBeenCalledTimes(2);
       expect(mockActivityLogMigrateLegacyManualEntries).toHaveBeenCalledTimes(1);
       expect(mockResetTarkovSync).not.toHaveBeenCalled();
+      wrapper.unmount();
+    });
+    it('ignores a former account cloud retry after switching users', async () => {
+      vi.useFakeTimers();
+      const { resetCloudSaveStatus, retryCloudSave } =
+        await import('@/stores/tarkov/progressSaveStatus');
+      resetCloudSaveStatus();
+      mockInitializeTarkovSync.mockRejectedValueOnce(new Error('offline'));
+      mockSupabaseUser.loggedIn = true;
+      mockSupabaseUser.id = 'user-1';
+      const wrapper = await mountWithComposable();
+      await vi.advanceTimersByTimeAsync(0);
+      mockSupabaseUser.id = 'user-2';
+      await vi.advanceTimersByTimeAsync(0);
+      expect(mockInitializeTarkovSync).toHaveBeenCalledTimes(2);
+      await retryCloudSave();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(mockInitializeTarkovSync).toHaveBeenCalledTimes(2);
+      expect(mockInitializeProgressAuthority.mock.calls.map(([userId]) => userId)).toEqual([
+        'user-1',
+        'user-2',
+      ]);
+      expect(mockPreserveUnsavedSessionProgress).not.toHaveBeenCalled();
+      expect(mockMigrateDataIfNeeded).toHaveBeenCalledTimes(2);
       wrapper.unmount();
     });
     it('treats a late superseded initialization failure as cancellation', async () => {

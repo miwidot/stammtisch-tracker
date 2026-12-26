@@ -23,9 +23,10 @@ documentation:
           - 'docs/**/*'
 ui:
   - changed-files:
-      - any-glob-to-any-file:
-          - 'app/components/**/*'
-          - 'app/features/**/*'
+      - all-globs-to-any-file:
+          - 'app/{components,features}/**/*'
+          - '!**/__tests__/**'
+          - '!**/*.{test,spec}.{js,jsx,ts,tsx,cjs,cts,mjs,mts}'
 tests:
   - changed-files:
       - any-glob-to-any-file:
@@ -42,9 +43,8 @@ config:
   - changed-files:
       - any-glob-to-any-file:
           - 'nuxt.config.ts'
-          - 'app.config.ts'
+          - 'app/app.config.ts'
           - 'vitest.config.ts'
-          - 'tailwind.config.ts'
           - 'tsconfig.json'
           - '.releaserc.json'
           - 'commitlint.config.js'

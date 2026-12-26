@@ -30,7 +30,7 @@ fallback), invalid bodies and delivery failures quietly return 204. IP is used o
 the existing limiter key; it is never included in collector payloads or application logs.
 The IP limiter does not replace an edge/WAF rule: it runs after the pre-Nitro body bound.
 
-Only these reconstructed fields reach the collector's custom structured log:
+The original payload diagnostic reconstructs only these fields:
 
 - Constant `event = progress_sync_payload`; build commit (40 lowercase hexadecimal
   characters, or empty when the build did not provide a commit).
@@ -59,27 +59,48 @@ Cloudflare still manages platform metadata (for example event time, Worker/versi
 request correlation). Verify the stored event envelope as well as the custom fields
 before enabling browser traffic; do not claim the platform stores no metadata.
 
+## Optional runtime counters
+
+The payload rollout does **not** authorize runtime collection. Both the browser and Pages
+require `NUXT_PUBLIC_RUNTIME_DIAGNOSTICS=true` and the exact existing sink `/api/logs/progress`.
+Leave the switch unset by default. Never enable the general client logger for this purpose.
+
+`runtime_counts` contains only `event`, the same `buildCommit` and `counts`. All seven
+counters are required integers from 0 to 1,000: `vue`, `window`, `unhandled_rejection`,
+`accepted`, `failed`, `superseded`, `payload_too_large`. A pending batch flushes after 30 seconds
+or on `pagehide`, up to 30 batches per plugin installation. Delivery is best effort, shares
+the endpoint limiter and omits credentials and referrer. Sync counters include small reported
+batches and retries, not just sampled payloads. They are not final acknowledgements or unique
+users. Browser error sources may overlap. Never add the large-payload samples to these totals.
+
+Before activation, check the retention and cost gates below against expected additional volume.
+Deploy the private Worker first, then Pages with the switch off. Verify both schemas with
+`pnpm run test:progress-diagnostics`. Check that a synthetic runtime envelope is silently
+dropped while disabled. After approval, enable only in production at build and runtime and
+verify hosted field extraction using `args: ['runtime_counts', { buildCommit, counts }]`
+with synthetic numbers and a distinct synthetic commit. Check the stored envelope, not just
+HTTP 204. Confirm the original payload stream still arrives and verify the
+[alert rules](runbook.md#production-signals). To stop runtime collection, unset the switch
+and redeploy Pages; its gate also rejects late batches from old tabs. Keep the payload sink intact.
+
 ## Retention and query destination
 
-Use the existing account's Workers Logs destination, with no new external service,
-Logpush destination, queue or database. As verified on 2026-11-14, Cloudflare documents
-**3 days on Workers Free and 7 days on Workers Paid**. These are platform retention
-periods, not a configurable retention promise. The same page announces a pricing change
-on 2026-12-01; recheck retention, quotas and account usage immediately before rollout.
-Do not upgrade the plan or enable paid add-ons as part of this preparation.
+The collector uses the existing Workers Logs destination. Before reactivation, verify the
+account plan, current retention, quotas, usage and pricing with the owner. Throughout verification and
+reactivation, do not upgrade the plan, enable paid add-ons or add an external service,
+Logpush destination, queue or database.
 
 Sources: [Workers Logs retention, limits and pricing](https://developers.cloudflare.com/workers/observability/logs/workers-logs/#pricing),
 [invocation logs](https://developers.cloudflare.com/workers/observability/logs/workers-logs/#invocation-logs),
 [Pages environment configuration](https://developers.cloudflare.com/pages/functions/wrangler-configuration/#non-inheritable-keys),
 [Pages service bindings](https://developers.cloudflare.com/pages/functions/bindings/#service-bindings).
-The collector pins compatibility date `2026-10-26`, the newest supported by the
-installed workerd binary. A `2026-11-14` pin fails runtime startup; revisit this
-pin when updating the existing Wrangler dependency. `pnpm run test:progress-diagnostics`
+The collector pins compatibility date `2026-10-26`, which must remain compatible with
+the installed workerd binary. Recheck the pin when upgrading Wrangler. `pnpm run test:progress-diagnostics`
 checks the Worker in workerd and fails on startup or privacy regressions.
 The installed Wrangler schema also defines `observability.logs.persist`,
 `observability.logs.invocation_logs`, and `observability.traces.enabled/persist`.
 
-## Deployment and verification order — requires a later rollout
+## Reactivation and verification
 
 1. Agree the exact destination/account, quota budget and retention with the rollout owner.
    Verify a blocking edge/WAF rate-limit rule protects the canonical hostname and
@@ -92,7 +113,7 @@ The installed Wrangler schema also defines `observability.logs.persist`,
    `pnpm run test:progress-diagnostics`, and the targeted tests under `workers/progress-diagnostics/src`,
    `app/server/api/logs/__tests__/progress.post.test.ts`, and
    `app/server/utils/__tests__/clientLogBody.test.ts`.
-3. After rollout approval, deploy the private collector first:
+3. After reactivation approval, deploy the private collector first:
    `pnpm exec wrangler deploy --config workers/progress-diagnostics/wrangler.jsonc`.
    Verify the deployed settings: no routes, workers.dev or preview URL; persisted custom
    logs enabled, invocation logs and traces disabled. Do not enable tail/Logpush exports.
@@ -136,3 +157,28 @@ To stop collection, clear the progress sink setting and rebuild/redeploy Pages; 
 the production service binding if immediate server-side suspension is needed. Never
 enable the general client logger as a fallback. Retained events expire on the platform's
 plan-specific schedule; disabling the sink does not delete existing logs.
+
+## Retire collection after verification
+
+[#960 closed on 2026-12-03](https://github.com/tarkovtracker-org/TarkovTracker/issues/960#issuecomment-7379528575).
+The final 24-hour window showed 138 aggregate events (134 accepted, four superseded) and zero
+exact size errors among 2,374 PostgreSQL log entries. Closure did not disable collection.
+
+- [ ] Check `NUXT_PUBLIC_RUNTIME_DIAGNOSTICS` at build and runtime. Clearing the shared sink also
+      stops runtime counters. Defer retirement if their owners still depend on them.
+- [ ] Confirm no current investigation or alert still needs the sink. Record the current build,
+      aggregate event volume and exact size errors for a comparable 24-hour UTC window. Get
+      explicit owner approval for a production configuration PR; do not reopen the issue just
+      to repeat the completed rollout.
+- [ ] Clear only `NUXT_PUBLIC_PROGRESS_DIAGNOSTIC_SINK_URL` in `wrangler.toml` production vars
+      and any corresponding build override. In that same PR, change the production expectation in
+      `workers/progress-diagnostics/src/configuration.test.ts` to the empty string and run the
+      test. Keep the preview assertion unchanged and preview, local and general client logging off.
+      Leave the database guards, recovery UI, collector, shared rate limits and binding in place.
+- [ ] After approved Pages rebuild and deploy, check the served commit and both empty public
+      settings. Exercise a supported large save in an isolated fixture: no diagnostic POST,
+      progress still acknowledged. Check collector aggregates by build after 24 hours, separating
+      old tabs from the new build. Track exact size errors independently of collector silence.
+- [ ] Record results and owner decision. Retire an unused binding or collector only in a separate
+      approved change after old clients drain. To resume, recheck the protection and privacy gates
+      above before restoring the dedicated URL and rebuilding. Never enable general client logs.

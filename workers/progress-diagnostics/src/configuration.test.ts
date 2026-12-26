@@ -11,16 +11,20 @@ describe('Pages collector isolation', () => {
     const preview = read('preview');
     expect(production.services).toEqual([
       { binding: 'PROGRESS_DIAGNOSTICS', service: 'tarkovtracker-progress-diagnostics' },
+      { binding: 'PAGES_ABUSE', service: 'tarkovtracker-pages-abuse' },
     ]);
     expect(production.durable_objects).toEqual(root.durable_objects);
     expect(production.kv_namespaces).toEqual(root.kv_namespaces);
-    expect(production.vars).toEqual({
-      ...root.vars,
+    expect(root.vars).toEqual({});
+    expect(production.vars).toMatchObject({
+      NODE_ENV: 'production',
+      APP_URL: 'https://tarkovtracker.org',
       NUXT_PUBLIC_PROGRESS_DIAGNOSTIC_SINK_URL: '/api/logs/progress',
+      NUXT_TARKOV_DEV_ACCOUNT_NAMES_RATE_LIMIT_PER_MINUTE: '120',
     });
+    expect(preview.vars.NUXT_TARKOV_DEV_ACCOUNT_NAMES_RATE_LIMIT_PER_MINUTE).toBeUndefined();
     expect(production.durable_objects.bindings[0]?.name).toBe('API_GATEWAY_LIMITER');
     expect(production.kv_namespaces[0]?.binding).toBe('TARKOV_DATA');
-    expect(root.vars.NUXT_PUBLIC_PROGRESS_DIAGNOSTIC_SINK_URL).toBe('');
     expect(production.vars.NUXT_PUBLIC_CLIENT_LOG_SINK_URL).toBe('');
     expect(preview.vars.NUXT_PUBLIC_CLIENT_LOG_SINK_URL).toBe('');
     expect(root.services).toEqual([]);

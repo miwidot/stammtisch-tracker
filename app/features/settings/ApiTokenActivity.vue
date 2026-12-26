@@ -1,5 +1,5 @@
 <template>
-  <section class="bg-surface-950 @container space-y-4 rounded-lg border border-white/10 p-3 sm:p-4">
+  <section class="bg-surface-950 border-line @container space-y-4 rounded-lg border p-3 sm:p-4">
     <header class="flex flex-wrap items-center justify-between gap-3">
       <div class="min-w-0">
         <p class="text-primary-300 text-xs uppercase">{{ text('title') }}</p>
@@ -37,7 +37,7 @@
       </p>
     </div>
     <template v-if="activity">
-      <div class="grid gap-2 border-y border-white/10 py-3 @min-[15rem]:grid-cols-3">
+      <div class="border-line grid gap-2 border-y py-3 @min-[15rem]:grid-cols-3">
         <div v-for="metric in metrics" :key="metric">
           <strong class="block text-lg tabular-nums">
             {{ number(activity.summary[metric]) }}
@@ -73,6 +73,7 @@
   </section>
 </template>
 <script setup lang="ts">
+  import { writeToClipboard } from '@/composables/useCopyToClipboard';
   import ApiTokenActivityChart from '@/features/settings/ApiTokenActivityChart.vue';
   import ApiTokenActivityRanking from '@/features/settings/ApiTokenActivityRanking.vue';
   import ApiTokenQuota from '@/features/settings/ApiTokenQuota.vue';
@@ -189,8 +190,9 @@
   }
   async function copyEvidence() {
     if (resultsStale.value) return;
+    let copied = false;
     try {
-      await navigator.clipboard.writeText(
+      copied = await writeToClipboard(
         JSON.stringify(
           {
             range: range.value,
@@ -206,11 +208,12 @@
           },
           null,
           2
-        )
+        ),
+        { fallback: false }
       );
-      toast.add({ title: text('copied') });
     } catch {
-      toast.add({ title: text('copy_error'), color: 'error' });
+      // Evidence serialization can fail before the clipboard write.
     }
+    toast.add(copied ? { title: text('copied') } : { title: text('copy_error'), color: 'error' });
   }
 </script>

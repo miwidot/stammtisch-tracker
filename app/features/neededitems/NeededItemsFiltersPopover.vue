@@ -14,7 +14,7 @@
       <div
         role="group"
         :aria-label="t('page.needed_items.filters.found_in_raid.title')"
-        class="bg-surface-900/60 flex items-center gap-1 rounded-lg border border-white/10 p-1"
+        class="bg-surface-900/60 border-line flex items-center gap-1 rounded-lg border p-1"
       >
         <button
           v-for="option in firOptions"
@@ -73,7 +73,7 @@
   import FilterSection from '@/components/ui/FilterSection.vue';
   import FiltersPopover from '@/components/ui/FiltersPopover.vue';
   import PreferenceSwitch from '@/components/ui/PreferenceSwitch.vue';
-  import type { NeededItemsFirFilter } from '@/features/neededitems/neededitems-constants';
+  import type { NeededItemsFirFilter } from '@/utils/neededItems/neededitems-constants';
   defineProps<{
     activeCount: number;
     /** True while any saved filter is set, including Kappa idle on the Hideout tab. */

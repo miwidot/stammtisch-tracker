@@ -7,6 +7,7 @@ import {
   planSetupQuests,
 } from '@/features/setup/setupProgress';
 import { defaultState } from '@/stores/progressState';
+import type { TaskObjectiveProgress } from '@/types/progress';
 import type { HideoutLevel, HideoutStation, Task } from '@/types/tarkov';
 import type { RawTaskCompletion } from '@/utils/taskStatus';
 const need = (id: string, ...status: string[]) => ({ task: { id }, status });
@@ -45,6 +46,15 @@ describe('setup quest review', () => {
       suggested: ['previous', 'earliest'],
     });
   });
+  it('records an explicit setup choice for a legacy task whose acceptance is unknown', () => {
+    const tasks = catalog(task('legacy'));
+    const legacy = { complete: false, failed: false };
+    expect(planSetupQuests(tasks, new Map([['legacy', 'active']]), () => legacy)).toEqual({
+      active: ['legacy'],
+      completed: [],
+      suggested: [],
+    });
+  });
   it('preserves saved states and does not infer the route into a story-unlocked quest', () => {
     const story = {
       ...task('story', [need('unneeded', 'complete')]),
@@ -60,7 +70,7 @@ describe('setup quest review', () => {
     );
     const existing = new Map<string, RawTaskCompletion>([
       ['failed', { complete: true, failed: true }],
-      ['active', { complete: false, failed: false }],
+      ['active', { complete: false, failed: false, active: true }],
       ['complete', true],
     ]);
     const plan = planSetupQuests(
@@ -159,5 +169,17 @@ describe('substantial progress detection', () => {
     const withStory = structuredClone(defaultState);
     withStory.pvp.storyChapters = { 'chap-1': { complete: true } };
     expect(hasAnySubstantialProgress(withStory)).toBe(true);
+  });
+  it.each<[name: string, objective: TaskObjectiveProgress | undefined, expected: boolean]>([
+    ['a completed objective', { complete: true }, true],
+    ['an objective with a recorded count', { count: 2 }, true],
+    ['an untouched objective', { complete: false, count: 0 }, false],
+    ['a negative count', { count: -1 }, false],
+    ['an empty objective entry', {}, false],
+    ['a missing objective entry', undefined, false],
+  ])('detects objective progress from %s', (_name, objective, expected) => {
+    const state = structuredClone(defaultState);
+    state.pve.taskObjectives = { 'objective-1': objective as TaskObjectiveProgress };
+    expect(hasAnySubstantialProgress(state)).toBe(expected);
   });
 });

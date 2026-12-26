@@ -147,7 +147,12 @@
   }));
   const accountLinks = computed(() => [
     { to: '/profile', icon: 'i-lucide-user-round', label: t('navigation_drawer.profile') },
-    { to: '/settings', icon: 'i-lucide-settings', label: t('common.settings') },
+    {
+      to: '/settings',
+      prefetchOn: 'interaction' as const,
+      icon: 'i-lucide-settings',
+      label: t('common.settings'),
+    },
   ]);
   // Fork: sign-in goes through the main site (FORK.md 3.1), not through /login.
   function signIn() {

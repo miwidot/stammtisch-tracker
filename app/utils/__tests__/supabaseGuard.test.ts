@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { ensureSupabaseReadyForRoute } from '@/utils/supabaseGuard';
-import { SupabaseCallbackPendingError } from '@/utils/supabaseReadiness';
+import { ensureSupabaseReadyForRoute, SupabaseCallbackPendingError } from '@/utils/supabaseAuth';
 const { loggerMock } = vi.hoisted(() => ({ loggerMock: { error: vi.fn() } }));
 vi.mock('@/utils/logger', () => ({ logger: loggerMock }));
 describe('ensureSupabaseReadyForRoute', () => {

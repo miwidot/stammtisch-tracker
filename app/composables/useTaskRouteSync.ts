@@ -5,8 +5,8 @@ import { isValidSecondaryView } from '@/types/taskFilter';
 import { isValidSortDirection, isValidSortMode } from '@/types/taskSort';
 import { logger } from '@/utils/logger';
 import { getQueryString } from '@/utils/routeHelpers';
-import { getTaskSecondaryViewForPrimaryView } from '@/utils/taskFilterNormalization';
 import { resolveTaskRouteView, type TaskRouteView } from '@/utils/taskRouteView';
+import { getTaskSecondaryViewForPrimaryView } from '@/utils/taskTypeFilters';
 import type { Ref } from '#imports';
 import type { FilterParamConfigs } from '@/composables/useRouteFilters';
 import type { TarkovMap, Trader } from '@/types/tarkov';
@@ -136,16 +136,40 @@ export function useTaskRouteSync({
     getTaskSortDirection,
   } = storeToRefs(preferencesStore);
   const routeView = computed(() => resolveTaskRouteView(route.path));
-  watch(routeView, (view) => alignPrimaryViewWithRoute(preferencesStore, view), {
-    immediate: true,
-  });
+  const routeMap = computed(() => getQueryString(route.query.map));
+  watch(
+    // A late preference restore must not override the view selected by the URL.
+    [routeView, getTaskPrimaryView, routeMap],
+    ([view, , mapParam]) => {
+      // A screenshot can change the map while a filter write is already queued.
+      // Apply the explicit map even if the generic route sync is waiting on that write.
+      if (view === 'maps' && mapParam) {
+        syncMapFromRoute(preferencesStore, maps.value, 'maps', mapParam);
+      }
+      if (view === 'traders' && !getQueryString(route.query.trader)) {
+        syncTraderFromRoute(preferencesStore, traders.value, view, getTaskTraderView.value);
+      }
+      alignPrimaryViewWithRoute(preferencesStore, view);
+    },
+    { immediate: true }
+  );
   return useRouteFilters<TaskRouteParams>({
     configs: TASK_ROUTE_CONFIGS,
+    // Existing task pages are reused across their view routes. When the URL picks a
+    // map, apply all incoming filters before the map picker can choose its default.
+    applyRouteImmediately: () =>
+      (routeView.value === 'maps' && Boolean(getQueryString(route.query.map))) ||
+      routeView.value === 'traders',
+    extraRouteSources: [routeView],
     onRouteToStore: (values) => {
       const primaryView = resolvePrimaryViewFromRoute(routeView.value);
       syncViewsFromRoute(preferencesStore, primaryView, values.status);
       syncMapFromRoute(preferencesStore, maps.value, primaryView, values.map);
-      syncTraderFromRoute(preferencesStore, traders.value, primaryView, values.trader);
+      const trader =
+        primaryView === 'traders' && !getQueryString(route.query.trader)
+          ? getTaskTraderView.value
+          : values.trader;
+      syncTraderFromRoute(preferencesStore, traders.value, primaryView, trader);
       syncSortFromRoute(preferencesStore, values);
     },
     onStoreToRoute: () => {

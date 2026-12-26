@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import aliasFixture from '@tarkovtracker/progress-contracts/fixtures/task-id-aliases.json';
+import { emptyTaskIdAliases } from '@tarkovtracker/progress-contracts/taskIdAliases';
 import { describe, expect, it, vi } from 'vitest';
 import bossSpawnPositions from '@/data/bossSpawnPositions.json';
 import { testOverlayEditions } from '@/server/utils/__tests__/overlayFixtures';
@@ -33,6 +35,112 @@ const upstream = (responses: Record<string, unknown>): TarkovJsonOptions => ({
   },
 });
 describe('neutral catalogs', () => {
+  it('publishes a mode-specific achievement catalogue with safe images and localized text', async () => {
+    const id = '6512ea46f7a078264a4376e4';
+    const secondId = '6512eb3ddfb0ae1ee75a0376';
+    const raw = {
+      id,
+      name: 'achievement-name-key',
+      description: 'achievement-description-key',
+      imageLink: `https://assets.tarkov.dev/achievement-${id}-icon.webp`,
+      hidden: true,
+      normalizedRarity: 'rare',
+      playersCompletedPercent: 2.13,
+      adjustedPlayersCompletedPercent: 4.32,
+    };
+    const options = upstream({
+      'https://json.tarkov.dev/pve/tasks': {
+        data: {
+          achievements: {
+            [id]: raw,
+            [secondId]: {
+              ...raw,
+              id: secondId,
+              adjustedPlayersCompletedPercent: 101,
+              imageLink: 'https://example.com/unsafe.webp',
+            },
+            invalid: raw,
+          },
+        },
+        translations: ['$.data.achievements.*.name', '$.data.achievements.*.description'],
+      },
+      'https://json.tarkov.dev/pve/tasks_de': {
+        data: { 'achievement-name-key': 'Localized title' },
+      },
+      'https://json.tarkov.dev/pve/tasks_en': {
+        data: {
+          'achievement-name-key': 'English title',
+          'achievement-description-key': 'English description',
+        },
+      },
+    });
+    const neutral = await buildNeutralCatalog('achievements', 'pve', {
+      snapshot,
+      upstream: options,
+    });
+    const strings = await buildCatalogStrings('de', collectGameDataStrings(neutral), {
+      snapshot,
+      upstream: options,
+    });
+    const { data } = localizeGameData(neutral, strings.data.strings);
+    expect(data.achievements).toEqual([
+      {
+        id,
+        name: 'Localized title',
+        description: 'English description',
+        adjustedPlayersCompletedPercent: 4.32,
+        imageLink: raw.imageLink,
+        rarity: 'rare',
+      },
+      {
+        id: secondId,
+        name: 'Localized title',
+        description: 'English description',
+        rarity: 'rare',
+      },
+    ]);
+  });
+  it.each([undefined, emptyTaskIdAliases(), aliasFixture])(
+    'carries the exact overlay alias ledger alongside task IDs',
+    async (taskIdAliases) => {
+      const taskId = taskIdAliases?.modes.regular.tasks.placeholder_honest_review ?? 'task';
+      const options = upstream({
+        'https://json.tarkov.dev/regular/tasks': {
+          data: { tasks: [{ id: taskId, name: 'Task' }] },
+        },
+        'https://json.tarkov.dev/regular/traders': { data: [{ id: 'trader', name: 'Trader' }] },
+        'https://json.tarkov.dev/regular/maps': {
+          data: { maps: { map: { id: 'map', name: 'Map' } } },
+        },
+      });
+      const core = await buildNeutralCatalog('tasks-core', 'regular', {
+        snapshot: { ...snapshot, overlay: { ...snapshot.overlay, taskIdAliases } },
+        upstream: options,
+      });
+      expect(core.dataOverlay?.sha256).toBe(snapshot.meta.sha256);
+      expect(core.data.tasks).toEqual([expect.objectContaining({ id: taskId })]);
+      expect(Object.hasOwn(core.data, 'taskIdAliases')).toBe(taskIdAliases !== undefined);
+      expect(core.data.taskIdAliases).toEqual(taskIdAliases);
+    }
+  );
+  it('rejects a populated task-core ledger when both task IDs still appear', async () => {
+    const task = '0123456789abcdef01234567';
+    const ledger = emptyTaskIdAliases();
+    ledger.modes.regular.tasks.placeholder_task = task;
+    const options = upstream({
+      'https://json.tarkov.dev/regular/tasks': {
+        data: { tasks: [{ id: task }, { id: 'placeholder_task' }] },
+      },
+      'https://json.tarkov.dev/regular/traders': { data: [{ id: 'trader' }] },
+      'https://json.tarkov.dev/regular/maps': { data: { maps: { map: { id: 'map' } } } },
+    });
+    await expect(
+      buildNeutralCatalog('tasks-core', 'regular', {
+        snapshot: { ...snapshot, overlay: { ...snapshot.overlay, taskIdAliases: ledger } },
+        upstream: options,
+      })
+    ).rejects.toThrow('Invalid task aliases for regular');
+  });
   it('publishes localized boss entries without adding ordinary NPC waves or fabricated positions', async () => {
     const position = { x: 1, y: 2, z: 3 };
     const options = upstream({
@@ -487,29 +595,262 @@ describe('neutral catalogs', () => {
       expect.not.objectContaining({ wikiLink: expect.anything() }),
     ]);
   });
-  it('applies hideout corrections before publication and keeps the source identity', async () => {
-    const options = upstream({
-      'https://json.tarkov.dev/pve/hideout': {
-        data: [{ id: 'station', name: 'station-name', levels: [] }],
-        translations: ['$.data[*].name'],
-      },
-      'https://json.tarkov.dev/pve/traders': { data: [] },
+  it.each(['regular', 'pve', 'pvp-season'] as const)(
+    'publishes upstream and fallback crafts at their station and level in %s',
+    async (mode) => {
+      const source = { id: 'source', station: 'station', level: 2, duration: 123 };
+      const options = upstream({
+        [`https://json.tarkov.dev/${mode}/hideout`]: {
+          data: [
+            {
+              id: 'station',
+              name: 'station-name',
+              levels: [{ level: 1 }, { level: 2, crafts: [{ id: 'source', duration: 1 }] }],
+            },
+          ],
+          translations: ['$.data[*].name'],
+        },
+        [`https://json.tarkov.dev/${mode}/traders`]: { data: [] },
+        [`https://json.tarkov.dev/${mode}/tasks`]: { data: { questItems: {} } },
+        [`https://json.tarkov.dev/${mode}/crafts`]: {
+          data: [
+            {
+              ...source,
+              requiredItems: [{ item: 'tool', count: 1, attributes: { tool: true } }],
+              requiredQuestItems: [{ item: 'consumed', count: 2, consumed: true }, { item: 'key' }],
+              productItem: { item: 'result', count: 3 },
+              taskUnlock:
+                mode === 'pve' ? { id: 'task-id', name: 'Named prerequisite' } : 'task-id',
+            },
+          ],
+        },
+      });
+      const result = await buildNeutralCatalog('hideout', mode, {
+        snapshot: {
+          ...snapshot,
+          overlay: {
+            ...snapshot.overlay,
+            hideout: { station: { name: '@tt:overlay:/hideout/station/name' } },
+            craftsAdd: {
+              source: {
+                ...source,
+                duration: 999,
+                requiredItems: [],
+                productItem: { item: 'other', count: 1 },
+              },
+              fallback: {
+                ...source,
+                id: 'fallback',
+                requiredItems: [],
+                productItem: { item: 'fallback-result', count: 1 },
+              },
+            },
+          },
+        },
+        upstream: options,
+      });
+      expect(result.data.hideoutStations).toEqual([
+        expect.objectContaining({
+          id: 'station',
+          name: '@tt:overlay:/hideout/station/name',
+          levels: [
+            expect.objectContaining({ crafts: [] }),
+            expect.objectContaining({
+              crafts: [
+                expect.objectContaining({
+                  id: 'source',
+                  duration: 123,
+                  requiredItems: [
+                    expect.objectContaining({
+                      item: { id: 'tool' },
+                      attributes: [{ type: 'tool', name: 'tool', value: 'true' }],
+                    }),
+                  ],
+                  requiredQuestItems: [
+                    expect.objectContaining({ item: { id: 'consumed' }, count: 2, consumed: true }),
+                    expect.objectContaining({ item: { id: 'key' }, count: 1, consumed: false }),
+                  ],
+                  rewardItems: [expect.objectContaining({ item: { id: 'result' }, count: 3 })],
+                  taskUnlock:
+                    mode === 'pve'
+                      ? { id: 'task-id', name: 'Named prerequisite' }
+                      : { id: 'task-id' },
+                  unlockState: 'task',
+                }),
+                expect.objectContaining({
+                  id: 'fallback',
+                  rewardItems: [
+                    expect.objectContaining({ item: { id: 'fallback-result' }, count: 1 }),
+                  ],
+                }),
+              ],
+            }),
+          ],
+        }),
+      ]);
+      expect(result.dataOverlay?.sha256).toBe('source');
+    }
+  );
+  it('localizes quest items in the Moreman and Sliderkey overlay recipes', async () => {
+    const mode = 'pvp-season';
+    const base = `https://json.tarkov.dev/${mode}`;
+    const phone = '68d271fc17de6a40270d5657';
+    const drive = '67ee77389fcc485cf10615f3';
+    const decrypted = '68e7d1be6656898e78015bd9';
+    const iconLink = 'https://assets.tarkov.dev/quest-item-icon.webp';
+    const recipe = (tool: string, product: string) => ({
+      station: 'station',
+      level: 1,
+      duration: 100,
+      requiredItems: [{ item: tool, count: 1, attributes: { tool: true } }],
+      productItem: { item: product, count: 1 },
     });
-    const corrected = {
+    const options = upstream({
+      [`${base}/hideout`]: { data: [{ id: 'station', levels: [{ level: 1 }] }] },
+      [`${base}/traders`]: { data: [] },
+      [`${base}/crafts`]: {
+        data: [
+          {
+            ...recipe(phone, 'ordinary-item'),
+            id: 'upstream',
+            requiredQuestItems: [{ item: drive, count: 2, consumed: true }],
+          },
+        ],
+      },
+      [`${base}/tasks`]: {
+        data: {
+          questItems: Object.fromEntries(
+            [phone, drive, decrypted].map((id) => [id, { id, name: `${id} Name`, iconLink }])
+          ),
+        },
+        translations: ['$.data.questItems.*.name'],
+      },
+      [`${base}/tasks_en`]: {
+        data: {
+          [`${phone} Name`]: "Moreman's phone",
+          [`${drive} Name`]: 'Marked Sliderkey flash drive',
+          [`${decrypted} Name`]: 'Decrypted Sliderkey flash drive',
+        },
+      },
+      [`${base}/tasks_de`]: { data: { [`${phone} Name`]: 'Moremans Handy' } },
+    });
+    const local = {
       ...snapshot,
       overlay: {
         ...snapshot.overlay,
-        hideout: { station: { name: '@tt:overlay:/hideout/station/name' } },
+        craftsAdd: {
+          '68dbdd31cbbef1fa710f5311': recipe(phone, 'tape-one'),
+          '68dbddc362392833810125f7': recipe(phone, 'tape-two'),
+          '690a8dac7c24a3e1eb052b5d': recipe(drive, decrypted),
+        },
       },
     };
-    const result = await buildNeutralCatalog('hideout', 'pve', {
-      snapshot: corrected,
+    const neutral = await buildNeutralCatalog('hideout', mode, {
+      snapshot: local,
       upstream: options,
     });
-    expect(result.data.hideoutStations).toEqual([
-      expect.objectContaining({ id: 'station', name: '@tt:overlay:/hideout/station/name' }),
-    ]);
-    expect(result.dataOverlay?.sha256).toBe('source');
+    const strings = await buildCatalogStrings('de', collectGameDataStrings(neutral.data), {
+      snapshot: local,
+      upstream: options,
+    });
+    const result = localizeGameData(neutral, strings.data.strings);
+    const withTool = (id: string, itemId: string, name: string) =>
+      expect.objectContaining({
+        id,
+        requiredItems: [
+          expect.objectContaining({
+            item: expect.objectContaining({ id: itemId, name, iconLink }),
+            attributes: [{ type: 'tool', name: 'tool', value: 'true' }],
+            count: 1,
+          }),
+        ],
+      });
+    expect(result.data).toMatchObject({
+      hideoutStations: [
+        {
+          levels: [
+            {
+              crafts: [
+                withTool('upstream', phone, 'Moremans Handy'),
+                withTool('68dbdd31cbbef1fa710f5311', phone, 'Moremans Handy'),
+                withTool('68dbddc362392833810125f7', phone, 'Moremans Handy'),
+                withTool('690a8dac7c24a3e1eb052b5d', drive, 'Marked Sliderkey flash drive'),
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    expect(result.data).toMatchObject({
+      hideoutStations: [
+        {
+          levels: [
+            {
+              crafts: [
+                {
+                  requiredQuestItems: [
+                    {
+                      item: { id: drive, name: 'Marked Sliderkey flash drive', iconLink },
+                      count: 2,
+                      consumed: true,
+                    },
+                  ],
+                  rewardItems: [{ item: { id: 'ordinary-item' } }],
+                },
+                { rewardItems: [{ item: { id: 'tape-one' } }] },
+                { rewardItems: [{ item: { id: 'tape-two' } }] },
+                {
+                  rewardItems: [
+                    { item: { id: decrypted, name: 'Decrypted Sliderkey flash drive', iconLink } },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+  });
+  it('keeps hideout recipes available when the optional quest-item lookup fails', async () => {
+    const root = 'https://json.tarkov.dev/pve';
+    const options = upstream({
+      [`${root}/hideout`]: { data: [{ id: 'station', levels: [{ level: 1 }] }] },
+      [`${root}/traders`]: { data: [] },
+      [`${root}/crafts`]: {
+        data: [
+          { id: 'recipe', station: 'station', level: 1, productItem: { item: 'result', count: 1 } },
+        ],
+      },
+    });
+    const result = await buildNeutralCatalog('hideout', 'pve', { snapshot, upstream: options });
+    expect(options.deps?.fetcher).toHaveBeenCalledWith(`${root}/tasks`, expect.anything());
+    expect(result.data).toMatchObject({
+      hideoutStations: [
+        {
+          id: 'station',
+          levels: [{ crafts: [{ id: 'recipe', rewardItems: [{ item: { id: 'result' } }] }] }],
+        },
+      ],
+    });
+  });
+  it.each([
+    { rows: [], message: 'Missing upstream hideout recipes' },
+    {
+      rows: [
+        { id: 'new', station: 'station', level: 9, productItem: { item: 'result', count: 1 } },
+      ],
+      message: 'Unknown station or level for hideout recipe new',
+    },
+  ])('rejects incomplete craft joins before publication: $message', async ({ rows, message }) => {
+    const options = upstream({
+      'https://json.tarkov.dev/pve/hideout': { data: [{ id: 'station', levels: [{ level: 1 }] }] },
+      'https://json.tarkov.dev/pve/traders': { data: [] },
+      'https://json.tarkov.dev/pve/crafts': { data: rows },
+      'https://json.tarkov.dev/pve/tasks': { data: { questItems: {} } },
+    });
+    await expect(
+      buildNeutralCatalog('hideout', 'pve', { snapshot, upstream: options })
+    ).rejects.toThrow(message);
   });
   it('rejects empty task sources before overlay additions can make them look complete', async () => {
     const options = upstream({
@@ -548,34 +889,115 @@ describe('neutral catalogs', () => {
       })
     ).rejects.toThrow('Invalid prestige source');
   });
-  it('rejects seasonal perk corrections that reference an absent upstream perk', async () => {
-    const options = upstream({
-      'https://json.tarkov.dev/pvp-season/season': {
-        data: {
-          perks: {
-            common: [
-              {
-                id: 'present',
-                name: 'name',
-                description: 'description',
-                points: null,
-                exclusiveToPerks: [],
-              },
-            ],
-          },
+  it('enforces season-bound seasonal perk corrections for Season 1, new live seasons, and invalid envelopes', async () => {
+    const seasonOneId = '69e232a764dfe95549003f0f';
+    const syntheticNewSeasonId = '6a0000000000000000000002';
+    const seasonPayload = (id: unknown, perkId = 'present') => ({
+      data: {
+        id,
+        perks: {
+          common: [
+            {
+              id: perkId,
+              name: `${perkId} name`,
+              description: `${perkId} description`,
+              points: null,
+              exclusiveToPerks: [],
+            },
+          ],
         },
-        translations: ['$.data.perks.*[*].name', '$.data.perks.*[*].description'],
       },
+      translations: ['$.data.perks.*[*].name', '$.data.perks.*[*].description'],
     });
+    const seasonOneOverlay = {
+      ...snapshot,
+      overlay: {
+        ...snapshot.overlay,
+        storyChapters: { c1: { id: 'c1', name: 'Chapter 1', order: 1, objectives: [] } },
+        seasonalPerks: { present: { id: 'present', effects: [{ effectId: 's1_effect' }] } },
+      },
+    };
+    const seasonOneResult = await buildNeutralCatalog('editions', 'pvp-season', {
+      snapshot: seasonOneOverlay,
+      upstream: upstream({
+        'https://json.tarkov.dev/pvp-season/season': seasonPayload(seasonOneId),
+      }),
+    });
+    expect(seasonOneResult.data.seasonalPerks).toEqual([
+      expect.objectContaining({ id: 'present', effects: [{ effectId: 's1_effect' }] }),
+    ]);
     await expect(
       buildNeutralCatalog('editions', 'pvp-season', {
         snapshot: {
-          ...snapshot,
-          overlay: { ...snapshot.overlay, seasonalPerks: { absent: { effects: [] } } },
+          ...seasonOneOverlay,
+          overlay: { ...seasonOneOverlay.overlay, seasonalPerks: { absent: { effects: [] } } },
         },
-        upstream: options,
+        upstream: upstream({
+          'https://json.tarkov.dev/pvp-season/season': seasonPayload(seasonOneId),
+        }),
       })
     ).rejects.toThrow('Seasonal perk corrections incompatible');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const nextSeasonUpstream = upstream({
+        'https://json.tarkov.dev/pvp-season/season': seasonPayload(
+          syntheticNewSeasonId,
+          'new_season_perk'
+        ),
+        'https://json.tarkov.dev/pvp-season/season_en': {
+          data: {
+            'new_season_perk name': 'New Season Perk',
+            'new_season_perk description': 'New Season Description',
+          },
+        },
+      });
+      const nextSeasonResult = await buildNeutralCatalog('editions', 'pvp-season', {
+        snapshot: seasonOneOverlay,
+        upstream: nextSeasonUpstream,
+      });
+      expect(nextSeasonResult.data.seasonalPerks).toEqual([
+        expect.objectContaining({
+          id: 'new_season_perk',
+          name: '@tt:pvp-season:season:new_season_perk name',
+          description: '@tt:pvp-season:season:new_season_perk description',
+          effects: [],
+        }),
+      ]);
+      expect(warn).toHaveBeenCalledOnce();
+      const strings = await buildCatalogStrings(
+        'en',
+        new Set([
+          '@tt:pvp-season:season:new_season_perk name',
+          '@tt:pvp-season:season:new_season_perk description',
+        ]),
+        { snapshot: seasonOneOverlay, upstream: nextSeasonUpstream }
+      );
+      expect(strings.data.strings).toEqual({
+        '@tt:pvp-season:season:new_season_perk name': 'New Season Perk',
+        '@tt:pvp-season:season:new_season_perk description': 'New Season Description',
+      });
+    } finally {
+      warn.mockRestore();
+    }
+    for (const invalidId of [undefined, 'preview:untar-control', 'unknown']) {
+      await expect(
+        buildNeutralCatalog('editions', 'pvp-season', {
+          snapshot: seasonOneOverlay,
+          upstream: upstream({
+            'https://json.tarkov.dev/pvp-season/season': seasonPayload(invalidId),
+          }),
+        })
+      ).rejects.toThrow('Invalid upstream seasonal perk catalog');
+    }
+    for (const mode of ['regular', 'pve'] as const) {
+      const modeUpstream = upstream({});
+      const result = await buildNeutralCatalog('editions', mode, {
+        snapshot: seasonOneOverlay,
+        upstream: modeUpstream,
+      });
+      expect(result.data.seasonalPerks).toEqual([]);
+      expect(modeUpstream.deps?.fetcher).not.toHaveBeenCalled();
+    }
   });
   it('sanitizes translated links after resolving their table values', async () => {
     const options = upstream({

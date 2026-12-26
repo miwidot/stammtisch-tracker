@@ -3,7 +3,6 @@ import { useToastI18n, type LocalIgnoredReason } from '@/composables/useToastI18
 import {
   actions,
   defaultState,
-  patchProgressState,
   getters,
   migrateToGameModeStructure,
   type UserActions,
@@ -33,6 +32,7 @@ import {
 import {
   enforceHideoutPrereqs,
   notifyHideoutPrereqEnforcement,
+  previewTraderLevel,
 } from '@/stores/tarkov/hideoutPrereqs';
 import {
   clearActiveProgressStorage,
@@ -56,7 +56,11 @@ import {
   buildPrestigeResetData,
   buildPrestigeRunSummary,
   clampPrestigeLevel,
+  isFuturePrestigeStart,
   parsePrestigeRunRows,
+  prestigeArchiveStartError,
+  readPrestigeStartedAt,
+  resolveNextPrestige,
   type PrestigeRunRecord,
   type UserPrestigeRunRow,
 } from '@/stores/tarkov/prestige';
@@ -64,7 +68,7 @@ import {
   initializeProgressAuthority,
   isProgressAuthorityReady,
 } from '@/stores/tarkov/progressAuthority';
-import { getNextProgressEpoch, hasProgress } from '@/stores/tarkov/progressMerge';
+import { getNextProgressEpoch, hasProgress, toProgressEpoch } from '@/stores/tarkov/progressMerge';
 import {
   countStoryIdChanges,
   migrateTaskCompletionSchemas,
@@ -85,13 +89,19 @@ import {
 } from '@/stores/tarkov/progressSaveStatus';
 import {
   progressStorePersist,
+  rekeyHydratedGuestProgress,
   resetProgressStoreMemory,
 } from '@/stores/tarkov/progressStorePersist';
 import {
   registerSyncControllerGetter,
   setupRealtimeListener,
 } from '@/stores/tarkov/realtimeListener';
-import { executeWithSyncPause, performReset } from '@/stores/tarkov/resetEngine';
+import {
+  applyResetToStore,
+  executeWithSyncPause,
+  performReset,
+  retainPausedSeasonalBeforeReset,
+} from '@/stores/tarkov/resetEngine';
 import { loadInitialProgress } from '@/stores/tarkov/startupLoad';
 import {
   beginStartupOwnership,
@@ -101,15 +111,20 @@ import {
 import { ProgressSyncSession } from '@/stores/tarkov/syncSession';
 import { recordLocalSyncTime } from '@/stores/tarkov/syncTimeline';
 import { useMetadataStore } from '@/stores/useMetadata';
-import { GAME_MODES, GAME_MODE_VALUES, type GameMode } from '@/utils/constants';
+import {
+  GAME_MODES,
+  GAME_MODE_VALUES,
+  TRACKING_GAME_MODES,
+  type GameMode,
+} from '@/utils/constants';
 import { logger } from '@/utils/logger';
-import { sanitizeOwnedUserState } from '@/utils/progressSanitizers';
+import { sanitizeOwnedUserState, sanitizePrestigeStartedAt } from '@/utils/progressSanitizers';
 import {
   effectiveStoryProgress,
   isAutomaticStoryObjective,
   isEffectiveStoryObjectiveComplete,
   storyCatalogForMode,
-} from '@/utils/storylineCompletion';
+} from '@/utils/storyline/objectives';
 import {
   checkpointLegacyTraderStanding,
   effectiveTraderStanding,
@@ -138,9 +153,13 @@ const throwSyncError = (error: { message: string } | null, message: string) => {
 };
 const buildOnlineResetState = (store: TarkovStoreInstance): UserState => {
   const freshState = structuredClone(defaultState);
-  freshState.pvp.progressEpoch = getNextProgressEpoch(store.pvp);
-  freshState.pve.progressEpoch = getNextProgressEpoch(store.pve);
-  freshState.seasonal.progressEpoch = getNextProgressEpoch(store.seasonal);
+  for (const mode of GAME_MODE_VALUES) {
+    if (TRACKING_GAME_MODES.includes(mode)) {
+      freshState[mode].progressEpoch = getNextProgressEpoch(store[mode]);
+    } else {
+      freshState[mode] = cloneStateSnapshot(store[mode]);
+    }
+  }
   return freshState;
 };
 const persistOnlineReset = async (
@@ -151,29 +170,39 @@ const persistOnlineReset = async (
   const revision = sessionTransitionRevision;
   const isCurrent = () =>
     revision === sessionTransitionRevision && getCurrentSupabaseUserId() === userId;
+  retainPausedSeasonalBeforeReset(userId, store.$state);
   const freshState = buildOnlineResetState(store);
   const { error } = await syncProgressState(client, userId, freshState);
   if (!isCurrent()) return;
   throwSyncError(error, 'Failed to reset online profile');
   const cleared = await clearActiveProgressStorage(userId, true);
   if (!isCurrent()) return;
-  patchProgressState(store, freshState);
+  applyResetToStore(store, true, TRACKING_GAME_MODES, freshState);
   if (!cleared)
     throw new Error('Online profile reset saved, but local progress could not be cleared');
 };
-const persistPrestigeLevel = async (
+const persistModeData = async (
   store: TarkovStoreInstance,
   mode: GameMode,
-  nextModeData: UserProgressData
+  nextModeData: UserProgressData,
+  failureMessage: string
 ) => {
   const { $supabase } = useNuxtApp();
   if (!$supabase.user.loggedIn || !$supabase.user.id) return;
   const nextState = cloneStateSnapshot(store.$state);
   nextState[mode] = nextModeData;
   const { error } = await syncProgressState($supabase.client, $supabase.user.id, nextState);
-  if (error) throw new Error(`Failed to sync prestige level: ${error.message}`);
+  if (error) throw new Error(`${failureMessage}: ${error.message}`);
   recordLocalSyncTime();
 };
+/** Rejects a start time that is not a past moment (a small allowance covers clock skew). */
+const assertValidPrestigeStart = (startedAt: number) => {
+  if (isFuturePrestigeStart(startedAt, Date.now()))
+    throw new Error('Prestige start time cannot be in the future.');
+};
+/** Identifies one prestige run: an archive bumps the reset epoch, Set Current changes the level. */
+const prestigeRunKey = (modeData: UserProgressData) =>
+  `${clampPrestigeLevel(modeData.prestigeLevel || 0)}:${toProgressEpoch(modeData)}`;
 /** Resolves true once the cloud holds the state, or immediately for local-only sessions. */
 const syncProgressIfLoggedIn = async (
   store: TarkovStoreInstance,
@@ -192,13 +221,39 @@ const syncProgressIfLoggedIn = async (
     return false;
   }
 };
-const archivePrestigeRun = async (store: TarkovStoreInstance, mode: GameMode) => {
+const ARCHIVE_START_ERRORS = {
+  future: 'Prestige start time cannot be in the future.',
+  before_run: 'Prestige start time cannot be before the archived run started.',
+} as const;
+/**
+ * When the archived run ended and the next one started: the in-game prestige time when the player
+ * gives one, otherwise now. A player who prestiged in game before archiving here sets it earlier,
+ * so log imports and live sync keep the new run's quests from that gap.
+ */
+const resolveArchiveStart = (archivedRun: UserProgressData, startedAt?: number): number => {
+  const now = Date.now();
+  const runStart = readPrestigeStartedAt(archivedRun, now);
+  // Within the clock-skew allowance the archived run may start just after now; never end it first.
+  if (startedAt === undefined) return Math.max(now, runStart ?? 0);
+  const time = sanitizePrestigeStartedAt(startedAt);
+  if (time <= 0) throw new Error('A prestige start time is required.');
+  const error = prestigeArchiveStartError(time, runStart, now);
+  if (error) throw new Error(ARCHIVE_START_ERRORS[error]);
+  return time;
+};
+const archivePrestigeRun = async (
+  store: TarkovStoreInstance,
+  mode: GameMode,
+  targetPrestige?: number,
+  startedAt?: number
+) => {
   const { $supabase, userId } = requirePrestigeSession();
   const currentPrestige = clampPrestigeLevel(store[mode].prestigeLevel ?? 0);
-  if (currentPrestige >= 6) throw new Error('Maximum prestige level reached.');
-  const nextPrestige = currentPrestige + 1;
+  const nextPrestige = resolveNextPrestige(currentPrestige, targetPrestige);
   const archivedProgress = cloneStateSnapshot(store[mode]);
-  const resetModeData = buildPrestigeResetData(archivedProgress, nextPrestige);
+  // One instant feeds both the history row and the new run's start time so they always match.
+  const archivedAt = resolveArchiveStart(archivedProgress, startedAt);
+  const resetModeData = buildPrestigeResetData(archivedProgress, nextPrestige, archivedAt);
   const nextState = cloneStateSnapshot(store.$state);
   nextState[mode] = resetModeData;
   const currentGameMode = store.$state.currentGameMode;
@@ -206,7 +261,7 @@ const archivePrestigeRun = async (store: TarkovStoreInstance, mode: GameMode) =>
   const tarkovUid = store.$state.tarkovUid;
   const args = {
     p_archived_progress: archivedProgress,
-    p_created_at: new Date().toISOString(),
+    p_created_at: new Date(archivedAt).toISOString(),
     p_current_game_mode: currentGameMode,
     p_game_edition: gameEdition,
     p_mode: mode,
@@ -278,6 +333,16 @@ const automaticStoryObjective = (
 ): boolean => {
   return isAutomaticStoryObjective(catalogStoryObjective(state, chapterId, objectiveId));
 };
+/** Non-blank string ids, trimmed. */
+const usableIds = (ids: string[]): string[] =>
+  ids
+    .filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+    .map((id) => id.trim());
+/** The save failure message for a migration that changed progress; null when nothing changed. */
+const migrationSaveError = (restructured: boolean, schemaChanges: number): string | null => {
+  if (restructured) return 'Error saving migrated data to Supabase:';
+  return schemaChanges === 0 ? null : 'Error saving task completion migration to Supabase:';
+};
 const tarkovActions = {
   ...(actions as UserActions),
   setStoryObjectiveComplete(this: TarkovStoreInstance, chapterId: string, objectiveId: string) {
@@ -302,8 +367,16 @@ const tarkovActions = {
     const removedModules = enforceHideoutPrereqs(this);
     notifyHideoutPrereqEnforcement(removedModules.length);
   },
-  setTraderLevel(this: TarkovStoreInstance, traderId: string, level: number) {
-    actions.setTraderLevel.call(this, traderId, level);
+  previewTraderLevel(this: TarkovStoreInstance, traderId: string, level: number) {
+    return previewTraderLevel(this, traderId, level);
+  },
+  setTraderLevel(
+    this: TarkovStoreInstance,
+    traderId: string,
+    level: number,
+    resumeOnEligibility = false
+  ) {
+    actions.setTraderLevel.call(this, traderId, level, resumeOnEligibility);
     const removedModules = enforceHideoutPrereqs(this);
     notifyHideoutPrereqEnforcement(removedModules.length);
   },
@@ -312,13 +385,8 @@ const tarkovActions = {
     taskIds: string[],
     objectiveIds: string[]
   ) {
-    const validTaskIds = taskIds
-      .filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
-      .map((id) => id.trim());
-    const validObjectiveIds = objectiveIds
-      .filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
-      .map((id) => id.trim());
-    if (!validTaskIds.length && !validObjectiveIds.length) return;
+    const validTaskIds = usableIds(taskIds);
+    const validObjectiveIds = usableIds(objectiveIds);
     for (const taskId of validTaskIds) {
       actions.setTaskUncompleted.call(this, taskId);
     }
@@ -332,6 +400,7 @@ const tarkovActions = {
     return removedModules.length;
   },
   async switchGameMode(this: TarkovStoreInstance, mode: GameMode) {
+    if (!TRACKING_GAME_MODES.includes(mode)) return;
     actions.switchGameMode.call(this, mode);
     await syncProgressIfLoggedIn(this, 'Error syncing gamemode to backend:');
   },
@@ -347,13 +416,8 @@ const tarkovActions = {
       this.$patch(migrateToGameModeStructure(cloneStateSnapshot(this.$state)));
       this.migrateTaskCompletionSchema();
     }
-    if (!needsMigration && schemaChanges === 0) return;
-    await syncProgressIfLoggedIn(
-      this,
-      needsMigration
-        ? 'Error saving migrated data to Supabase:'
-        : 'Error saving task completion migration to Supabase:'
-    );
+    const saveError = migrationSaveError(needsMigration, schemaChanges);
+    if (saveError) await syncProgressIfLoggedIn(this, saveError);
   },
   /** Reconcile story objective marks with the chapter catalog; runs on every catalog load. */
   migrateStoryObjectiveIds(this: TarkovStoreInstance, mode?: GameMode) {
@@ -411,9 +475,9 @@ const tarkovActions = {
     logger.debug('[TarkovStore] Seasonal data reset complete');
   },
   async resetAllData(this: TarkovStoreInstance) {
-    logger.debug('[TarkovStore] Resetting all data (PvP, PvE, and Seasonal)...');
+    logger.debug('[TarkovStore] Resetting progress for available tracking modes...');
     await executeWithSyncPause(() => performReset('all', this));
-    logger.debug('[TarkovStore] All data reset complete');
+    logger.debug('[TarkovStore] Progress reset complete');
   },
   async syncPvpPrestigeLevel(this: TarkovStoreInstance, level: number) {
     await tarkovActions.syncPrestigeLevel.call(this, GAME_MODES.PVP, level);
@@ -425,22 +489,55 @@ const tarkovActions = {
     if (nextPrestigeLevel === currentPrestigeLevel) return;
     const nextModeData = cloneStateSnapshot(this[mode]);
     nextModeData.prestigeLevel = nextPrestigeLevel;
+    // A start time belongs to one run. Changing the level without archiving means the stored time
+    // no longer describes the current run, so the user is asked to set it again.
+    nextModeData.prestigeStartedAt = 0;
     // ponytail: do NOT bump progressEpoch here. The epoch contract is "a full
     // reset/prestige wipe happened and wins over older progress"; bumping it for
     // a prestige-level-only edit makes mergeProgressData's epoch early-return
     // silently drop the other device's storyChapters (storyline progress loss).
-    await persistPrestigeLevel(this, mode, nextModeData);
+    await persistModeData(this, mode, nextModeData, 'Failed to sync prestige level');
     this.$patch((state) => {
       state[mode] = nextModeData;
+    });
+  },
+  /** Sets when the current prestige run started, for log-import cutoffs. */
+  async setPrestigeStartedAt(this: TarkovStoreInstance, mode: GameMode, startedAt: number) {
+    assertPrestigeMode(mode);
+    const nextStartedAt = sanitizePrestigeStartedAt(startedAt);
+    if (nextStartedAt <= 0) throw new Error('A prestige start time is required.');
+    if (clampPrestigeLevel(this[mode].prestigeLevel || 0) === 0)
+      throw new Error('Prestige 0 has no run start time.');
+    assertValidPrestigeStart(nextStartedAt);
+    if (sanitizePrestigeStartedAt(this[mode].prestigeStartedAt) === nextStartedAt) return;
+    const nextModeData = cloneStateSnapshot(this[mode]);
+    nextModeData.prestigeStartedAt = nextStartedAt;
+    const run = prestigeRunKey(this[mode]);
+    await persistModeData(this, mode, nextModeData, 'Failed to sync prestige start time');
+    // Another device may have archived or changed the level while this save was in flight.
+    if (prestigeRunKey(this[mode]) !== run)
+      throw new Error('The prestige run changed while its start time was saving.');
+    // Patch only this field: other progress may have changed while the save was in flight.
+    this.$patch((state) => {
+      state[mode].prestigeStartedAt = nextStartedAt;
     });
   },
   async prestigePvP(this: TarkovStoreInstance) {
     await tarkovActions.prestigeMode.call(this, GAME_MODES.PVP);
   },
-  async prestigeMode(this: TarkovStoreInstance, mode: GameMode) {
+  /**
+   * Archives the run and starts the next level, or `targetPrestige` when the game is further ahead.
+   * `startedAt` is when the player prestiged in game; it defaults to now.
+   */
+  async prestigeMode(
+    this: TarkovStoreInstance,
+    mode: GameMode,
+    targetPrestige?: number,
+    startedAt?: number
+  ) {
     assertPrestigeMode(mode);
     requirePrestigeSession();
-    await executeWithSyncPause(() => archivePrestigeRun(this, mode));
+    await executeWithSyncPause(() => archivePrestigeRun(this, mode, targetPrestige, startedAt));
   },
   async fetchPrestigeRuns(
     this: TarkovStoreInstance,
@@ -451,14 +548,20 @@ const tarkovActions = {
     if (!$supabase.user.loggedIn || !$supabase.user.id) {
       return [];
     }
+    const userId = $supabase.user.id;
     const safeLimit = Math.max(1, Math.min(100, Math.trunc(limit)));
-    const { data, error } = await $supabase.client
-      .from('user_prestige_runs')
-      .select('id, mode, prestige_from, prestige_to, summary, created_at')
-      .eq('user_id', $supabase.user.id)
-      .eq('mode', mode)
-      .order('created_at', { ascending: false })
-      .limit(safeLimit);
+    const readHistory = (relation: 'prestige_run_history' | 'user_prestige_runs') =>
+      $supabase.client
+        .from(relation)
+        .select('id, mode, prestige_from, prestige_to, summary, created_at')
+        .eq('user_id', userId)
+        .eq('mode', mode)
+        .order('created_at', { ascending: false })
+        .limit(safeLimit);
+    const projected = await readHistory('prestige_run_history');
+    // Pages and database deploy independently. Fall back only until PostgREST sees the view.
+    const { data, error } =
+      projected.error?.code === 'PGRST205' ? await readHistory('user_prestige_runs') : projected;
     if (error) {
       throw new Error(`Failed to load prestige history: ${error.message}`);
     }
@@ -511,11 +614,13 @@ const tarkovActions = {
   resetAllData(): Promise<void>;
   syncPvpPrestigeLevel(level: number): Promise<void>;
   syncPrestigeLevel(mode: GameMode, level: number): Promise<void>;
+  setPrestigeStartedAt(mode: GameMode, startedAt: number): Promise<void>;
   prestigePvP(): Promise<void>;
-  prestigeMode(mode: GameMode): Promise<void>;
+  prestigeMode(mode: GameMode, targetPrestige?: number, startedAt?: number): Promise<void>;
   fetchPrestigeRuns(mode?: GameMode, limit?: number): Promise<PrestigeRunRecord[]>;
   deletePrestigeRun(runId: string, mode?: GameMode): Promise<void>;
   setTasksAndObjectivesUncompleted(taskIds: string[], objectiveIds: string[]): void;
+  previewTraderLevel(traderId: string, level: number): number;
   enforceHideoutPrereqsNow(): number;
 };
 export const useTarkovStore = defineStore('swapTarkov', {
@@ -523,6 +628,9 @@ export const useTarkovStore = defineStore('swapTarkov', {
   getters: tarkovGetters,
   actions: {
     ...tarkovActions,
+    reconcileGuestTaskAliases(ledger: Parameters<typeof rekeyHydratedGuestProgress>[1]) {
+      return rekeyHydratedGuestProgress(this.$state, ledger);
+    },
     $reset() {
       resetProgressStoreMemory(this);
     },
@@ -897,23 +1005,23 @@ const failBlockedRetention = (toastI18n: ReturnType<typeof useToastI18n>): never
   throw new Error('Account recovery retention is blocked');
 };
 /**
- * Retain another account's active copy, then pick the freshest of this user's recovery copy,
- * persisted copy, and handed-off snapshot. Throws while retention is blocked.
+ * Retain another account's active copy, then read this user's recovery copy, persisted copy,
+ * and handed-off snapshot. Throws while retention is blocked.
  */
-const selectStartupSnapshot = (userId: string, toastI18n: ReturnType<typeof useToastI18n>) => {
+const readStartupSnapshots = (userId: string, toastI18n: ReturnType<typeof useToastI18n>) => {
   // A new sign-in ends any device-data removal requested for the previous session.
   clearDeviceDataRemoval();
   clearIncompleteDeviceDataRemoval(userId);
   if (!retryBlockedAccountRecoveryRetention(userId) || !preserveForeignActiveCopy(userId)) {
     failBlockedRetention(toastI18n);
   }
-  const snapshot = selectFreshestOwnerProgressSnapshot(
+  const snapshots = [
     readAccountRecoveryCopy(userId),
     readPersistedProgressState(userId),
-    progressSync.preservedSnapshotFor(userId)
-  );
+    progressSync.preservedSnapshotFor(userId),
+  ] as const;
   if (isAccountRecoveryRetentionBlocked()) failBlockedRetention(toastI18n);
-  return snapshot;
+  return snapshots;
 };
 type StartupCloudState = {
   /** A recovery copy holds changes the cloud has not acknowledged yet. */
@@ -1001,7 +1109,8 @@ export async function initializeTarkovSync() {
   const isStartupCurrent = beginOwnedStartup(userId);
   watchTarkovUidConflicts(tarkovStore, userId, toastI18n, isStartupCurrent);
   logger.debug('[TarkovStore] Setting up Supabase sync and listener');
-  const preservedSnapshot = selectStartupSnapshot(userId, toastI18n);
+  const metadata = useMetadataStore();
+  const preservedSnapshots = readStartupSnapshots(userId, toastI18n);
   // Load completes BEFORE sync starts, so empty local state never overwrites server data.
   const loadResult = await loadInitialProgress({
     store: tarkovStore,
@@ -1009,9 +1118,19 @@ export async function initializeTarkovSync() {
     userId,
     account: $supabase.user,
     isCurrent: isStartupCurrent,
-    preservedSnapshot,
+    preservedSnapshots,
+    selectPreservedSnapshot: (ledger) => {
+      const snapshot = selectFreshestOwnerProgressSnapshot(...preservedSnapshots, ledger);
+      if (isAccountRecoveryRetentionBlocked()) failBlockedRetention(toastI18n);
+      return snapshot;
+    },
     notifyLocalIgnored: createLocalIgnoreNotifier(toastI18n),
+    notifyRemoteResetRecovery: toastI18n.showRemoteResetRecovery,
     showLoadFailed: () => toastI18n.showLoadFailed(),
+    readTaskIdAliases: (needsAliases) =>
+      metadata.taskIdAliases === undefined && needsAliases()
+        ? metadata.loadTaskIdAliases()
+        : metadata.taskIdAliases,
   });
   if (!isStartupCurrent()) return;
   if (!loadResult.ok) {
@@ -1024,7 +1143,7 @@ export async function initializeTarkovSync() {
     loadResult.hadRemoteData || loadResult.migratedLocalState
   );
   syncMetadataAfterStartup(tarkovStore, isStartupCurrent);
-  if (preservedSnapshot) progressSync.consumePreservedSnapshot();
+  if (preservedSnapshots.some(Boolean)) progressSync.consumePreservedSnapshot();
   const repaired = applyPostLoadRepairs(tarkovStore);
   const checkpoints = GAME_MODE_VALUES.reduce(
     (count, mode) => count + checkpointLegacyTraderStanding(tarkovStore[mode]),

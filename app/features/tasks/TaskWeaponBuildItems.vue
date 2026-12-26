@@ -3,14 +3,14 @@
     <div
       v-for="need in needs"
       :key="need.id"
-      class="flex w-full min-w-0 items-center gap-2 rounded-md border border-white/10 bg-white/5 px-1.5 py-1"
+      class="border-line flex w-full min-w-0 items-center gap-2 rounded-md border bg-white/5 px-1.5 py-1"
     >
       <ObjectiveItemDisplay :primary-item="need.item" :fallback-name="need.item?.name ?? ''" />
       <div class="ml-auto shrink-0">
         <input
           v-if="neededCountOf(need) === 1"
           type="checkbox"
-          class="accent-primary-500 focus-visible:ring-primary-500 h-4 w-4 cursor-pointer rounded focus-visible:ring-2 disabled:cursor-not-allowed disabled:opacity-60"
+          class="accent-primary-500 focus-visible:ring-primary-400 h-4 w-4 cursor-pointer rounded focus-visible:ring-2 disabled:cursor-not-allowed disabled:opacity-60"
           :aria-label="`${t('needed_items.mark_collected')}: ${need.item?.name}`"
           :checked="progress.storedCountOf(need) >= 1"
           :disabled="isParentTaskLocked"

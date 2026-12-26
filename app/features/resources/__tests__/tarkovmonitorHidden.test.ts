@@ -1,9 +1,9 @@
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime';
 import { describe, expect, it, vi } from 'vitest';
 import { useNuxtApp } from '#imports';
-import { RESOURCES, getResourceBySlug } from '@/features/resources/resourceData';
 import ResourceGuidePage from '@/pages/resources/[slug].vue';
 import ResourcesIndexPage from '@/pages/resources/index.vue';
+import { RESOURCES, getResourceBySlug } from '@/utils/resources/resourceData';
 import { CLIENT_DOCUMENT_ROUTES, PUBLIC_SEO_ROUTES } from '@/utils/routeSeo';
 const routeState = vi.hoisted(() => ({ slug: '' }));
 // The page reads its slug from the matched route; mounting the component directly has no match.

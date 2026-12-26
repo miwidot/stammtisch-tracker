@@ -1,4 +1,4 @@
-import { ensureSupabaseReadyForRoute, handleSupabaseReadinessFailure } from '@/utils/supabaseGuard';
+import { ensureSupabaseReadyForRoute, handleSupabaseReadinessFailure } from '@/utils/supabaseAuth';
 // Fork: every route needs a Stammtisch login except these. /auth/callback must stay open or a
 // pending OAuth callback would redirect-loop; /herkunft, /credits and /about carry the licence
 // attribution and must be readable before signing in.

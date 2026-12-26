@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto';
 import { readFile, realpath } from 'node:fs/promises';
 import { basename } from 'node:path';
+import { DEFAULT_OVERLAY_URL } from '@/server/overlay/source';
 import { kvFilePath } from '@/server/utils/localDirKv';
 import { createLogger } from '@/server/utils/logger';
 import { DEFAULT_URL as DEFAULT_NEUTRAL_OVERLAY_URL } from '@/server/utils/neutralOverlay';
-import { DEFAULT_OVERLAY_URL } from '@/server/utils/overlay';
 import { overlayAuthHeaders } from '@/server/utils/overlayAuth';
 import {
   fetchOverlaySource,

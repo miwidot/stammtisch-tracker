@@ -7,6 +7,7 @@ import { usePreferencesStore } from '@/stores/usePreferences';
 import { clearHiddenStreamerMode } from '@/utils/hiddenPreferences';
 import { rewriteWikiUrl } from '@/utils/wikiLink';
 vi.mock('@/utils/forkConfig', () => ({
+  LEADERBOARDS_ENABLED: false,
   LIGHT_THEME_ENABLED: false,
   OVERFLOW_MENU_ENABLED: false,
   STREAMER_MODE_PREFERENCE_ENABLED: false,

@@ -4,7 +4,7 @@ import type {
   StorylineObjectiveProgress,
 } from '@/composables/useStorylineChapters';
 import type { EvaluationLookup } from '@/features/dashboard/upNext';
-import type { TaskBlocker } from '@/stores/taskAvailability';
+import type { TaskBlocker } from '@/utils/tasks/availability';
 export interface StorylineTarget {
   chapter: string;
   objective: string;
@@ -34,7 +34,7 @@ export const storylineBlockerTarget = (
   if (!chapter || !blocker.objective) return undefined;
   return { chapter: chapter.id, objective: blocker.objective.id };
 };
-const isStartedChapter = (chapter: StorylineNormalizedChapterView): boolean =>
+export const isStartedChapter = (chapter: StorylineNormalizedChapterView): boolean =>
   chapter.autoStart || chapter.objectives.some((objective) => objective.complete);
 const questRoutes = (
   chapter: StorylineNormalizedChapterView,

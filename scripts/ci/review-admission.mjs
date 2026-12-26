@@ -14,7 +14,11 @@ import {
   trustedActors,
 } from './review-admission-api.mjs';
 import { readAdmissionArchive } from './review-admission-binding.mjs';
-import { codeRabbitCommentEvent, readCodeRabbitComments } from './review-admission-coderabbit.mjs';
+import {
+  codeRabbitCommentEvent,
+  codexCommentEvent,
+  readCodeRabbitComments,
+} from './review-admission-coderabbit.mjs';
 import { crowdinEligibility } from './review-admission-crowdin.mjs';
 import { dependencyEligibility } from './review-admission-dependencies.mjs';
 import { requireQueueIssuer, requireReceiptIssuer } from './review-admission-issuer.mjs';
@@ -42,21 +46,18 @@ async function evidence(github, repo, pr) {
     new Set(files.map((file) => file.filename)).size === files.length,
     'Changed files contain duplicate records.'
   );
-  const reviews = await allPages(github, github.rest.pulls.listReviews, {
-    ...repo,
-    pull_number: pr.number,
-  });
-  const listedComments = await allPages(github, github.rest.issues.listComments, {
-    ...repo,
-    issue_number: pr.number,
-  });
+  // Read independent live evidence together on every pass, including after receipt upload.
+  const [reviews, listedComments, checks, threads] = await Promise.all([
+    allPages(github, github.rest.pulls.listReviews, { ...repo, pull_number: pr.number }),
+    allPages(github, github.rest.issues.listComments, { ...repo, issue_number: pr.number }),
+    allPages(github, github.rest.checks.listForRef, {
+      ...repo,
+      ref: pr.head.sha,
+      filter: 'latest',
+    }),
+    reviewThreads(github, repo, pr.number),
+  ]);
   const comments = await readCodeRabbitComments(github, listedComments);
-  const checks = await allPages(github, github.rest.checks.listForRef, {
-    ...repo,
-    ref: pr.head.sha,
-    filter: 'latest',
-  });
-  const threads = await reviewThreads(github, repo, pr.number);
   const trusted = await trustedActors(github, repo, reviews, comments, pr);
   const crowdinSafe = await crowdinEligibility(github, pr, files);
   const dependencySafe = await dependencyEligibility(github, pr, files);
@@ -222,6 +223,7 @@ function requireSameDecision(result, decision) {
   );
 }
 const EXEMPTION_SUMMARIES = {
+  'ordinary-policy': 'No sensitive area changed; required CI checks gate this change.',
   'crowdin-policy': 'Verified Crowdin translation policy exemption; low risk admission approved.',
   'release-policy': 'Verified generated release assets exemption; low risk admission approved.',
 };
@@ -426,14 +428,38 @@ async function requireSignal(github, context) {
 async function scopeStatuses(github, context, shas, state, description) {
   for (const sha of shas) await status(github, context, sha, state, description);
 }
+// A queue ref can outlive its merge. Re-read the PR after discovery, before writing
+// pending or failure to what may now be the production commit.
+function completedMerge(current, refs, target) {
+  const sha = current.merge_commit_sha;
+  return [
+    current.number === target.number,
+    current.state === 'closed',
+    current.merged === true,
+    typeof current.merged_at === 'string',
+    Number.isFinite(Date.parse(current.merged_at)),
+    SHA.test(sha),
+    refs.every((ref) => ref.object.sha === sha),
+    !target.group || target.group.head_sha === sha,
+  ].every(Boolean);
+}
+async function mergedDuringDiscovery(github, repo, pr, refs, target) {
+  if (!refs.length) return false;
+  const { data: current } = await github.rest.pulls.get({ ...repo, pull_number: target.number });
+  requirePrIdentity(current, repo);
+  requireEvidence(current.head.sha === pr.head.sha, 'PR head changed during queue discovery.');
+  return completedMerge(current, refs, target);
+}
 async function reviewScope(github, context, target) {
   const { data: pr } = await github.rest.pulls.get({ ...context.repo, pull_number: target.number });
   requirePrIdentity(pr, context.repo);
   const refs = await queuedRefs(github, context.repo, pr.number);
   const shas = [...new Set([pr.head.sha, ...refs.map((ref) => ref.object.sha)])];
+  if (completedMerge(pr, refs, target)) return null;
   let group;
   try {
     group = await activeQueueGroup(github, context.repo, pr, refs);
+    if (await mergedDuringDiscovery(github, context.repo, pr, refs, target)) return null;
   } catch (error) {
     await scopeStatuses(github, context, shas, 'failure', error.message);
     throw error;
@@ -459,6 +485,8 @@ function requireEventGroup(eventGroup, current) {
 }
 async function evaluateScope(github, context, core, target, source) {
   const scope = await reviewScope(github, context, target);
+  if (!scope)
+    return core.notice(`Admission for merged PR #${target.number} is obsolete; no status changed.`);
   try {
     const head = await evaluateAdmission({ github, context, number: scope.number, source });
     core.setOutput('admission_sha', head.statusSha);
@@ -482,22 +510,29 @@ function approvalComment(payload) {
   return [payload.comment?.body, payload.changes?.body?.from].some(approvalCommandPrefix);
 }
 export function relevantComment(payload) {
-  return [approvalComment(payload), codeRabbitCommentEvent(payload)].some(Boolean);
+  return [
+    approvalComment(payload),
+    codeRabbitCommentEvent(payload),
+    codexCommentEvent(payload),
+  ].some(Boolean);
 }
 function relevantPrComment(payload) {
   return Boolean(payload.issue?.pull_request) && relevantComment(payload);
 }
-async function successfulSignal(github, context) {
-  if (context.payload.workflow_run.conclusion !== 'success') return false;
+async function signalPreflight(github, context) {
+  if (context.payload.workflow_run.conclusion !== 'success') return { relevant: false };
   const signal = await requireSignal(github, context);
-  // Authenticate the target before joining the global publication queue. This only discards
-  // signals already proven obsolete by the publisher; ambiguity and API errors still throw.
-  return !obsoleteSignalNotice(await targets(github, context, signal));
+  const selected = await targets(github, context, signal);
+  if (obsoleteSignalNotice(selected)) return { relevant: false };
+  return { relevant: true, number: selected[0].number };
 }
-export async function filterAdmission({ github, context }) {
-  if (context.eventName === 'issue_comment') return relevantPrComment(context.payload);
-  if (context.eventName === 'workflow_run') return successfulSignal(github, context);
-  return true;
+export async function admissionPreflight({ github, context }) {
+  if (context.eventName === 'workflow_run') return signalPreflight(github, context);
+  const relevant = context.eventName !== 'issue_comment' || relevantPrComment(context.payload);
+  return { relevant, number: relevant ? directNumber(context.payload) : undefined };
+}
+export async function filterAdmission(input) {
+  return (await admissionPreflight(input)).relevant;
 }
 function obsoleteSignalNotice(selected) {
   if (selected === null) {

@@ -1,11 +1,8 @@
 import { currentExtractRuleData } from '@/features/maps/composables/useExtractRuleData';
-import { isDrawableMapPosition } from '@/features/maps/utils/mapLocations';
 import { extractRulesForMode } from '@/utils/extractRuleData';
-import type {
-  SavedMapLayerKey,
-  SavedMapLayerVisibility,
-} from '@/features/maps/utils/mapLayerVisibility';
+import { isDrawableMapPosition } from '@/utils/maps/mapLocations';
 import type { MapExtract, MapPosition, MapSpawn, MapTransit, TarkovMap } from '@/types/tarkov';
+import type { SavedMapLayerKey, SavedMapLayerVisibility } from '@/utils/maps/mapLayerVisibility';
 import type { MapMarkerColorKey } from '@/utils/theme-colors';
 type RefLike<T> = { value: T };
 type UseLeafletMapControlsOptions = {
@@ -39,7 +36,7 @@ export const ZONE_OPACITY_MAX = 0.5;
 export const MAP_BUTTON_ACTIVE_CLASS =
   'border border-primary-400/60 bg-primary-500/15 text-primary-100 light:text-primary-900';
 export const MAP_BUTTON_INACTIVE_CLASS =
-  'border border-transparent text-surface-300/60 hover:bg-white/5 hover:text-surface-100';
+  'border border-transparent text-surface-300/60 hover:bg-state-hover hover:text-surface-100';
 /**
  * A shared exit that needs a PMC and a Scav in `mode`, from the current extract rule data, using
  * the same rule list the requirement details show; the name fallback covers missing data, including
@@ -158,9 +155,6 @@ export function useLeafletMapControls({
       preferencesStore.setMapZoneOpacity(clamped);
     },
   });
-  const zoomSpeedLabel = computed(() => `${mapZoomSpeed.value.toFixed(1)}x`);
-  const panSpeedLabel = computed(() => `${mapPanSpeed.value.toFixed(1)}x`);
-  const zoneOpacityLabel = computed(() => `${Math.round(mapZoneOpacity.value * 100)}%`);
   const mapTooltipDensity = computed({
     get: () => preferencesStore.getMapTooltipDensity,
     set: (value: 'default' | 'compact') => {
@@ -185,13 +179,10 @@ export function useLeafletMapControls({
     mapTooltipDensity,
     mapZoneOpacity,
     mapZoomSpeed,
-    panSpeedLabel,
     showPmcExtracts,
     showPmcSpawns,
     showScavExtracts,
     showSharedExtracts,
     showCoopExtracts,
-    zoomSpeedLabel,
-    zoneOpacityLabel,
   };
 }

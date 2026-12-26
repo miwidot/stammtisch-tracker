@@ -3,9 +3,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { nextTick, shallowRef } from 'vue';
 import maps from '@/data/maps.json';
 import { resetExtractRuleData } from '@/features/maps/composables/useExtractRuleData';
+import { storyMarks } from '@/features/maps/storyLayer';
 import { MAP_MARKER_GLYPH_PATHS } from '@/features/maps/utils/markerGlyphs';
 import extractRuleFixture from '@/utils/__tests__/fixtures/extractRuleData.json';
-import type { TarkovMap } from '@/types/tarkov';
+import { MAP_MARKER_COLORS } from '@/utils/theme-colors';
+import type { MapSvgConfig, TarkovMap } from '@/types/tarkov';
 // Saved Layers rows, shared by every map the test mounts and reactive like the real store. The
 // preferences mock reads it lazily, after module evaluation.
 const savedLayers = shallowRef<Record<string, boolean>>({});
@@ -52,6 +54,8 @@ const { mapState, mockMapInstance, resetMapMarkerColorsSpy } = vi.hoisted(() => 
     resetMapMarkerColorsSpy: vi.fn(),
     mapState: {
       hasMultipleFloors: false,
+      satelliteSupported: false,
+      satelliteAvailable: false,
       isLoading: false,
       leaflet: null as unknown,
       fitZoom: null as number | null,
@@ -60,12 +64,20 @@ const { mapState, mockMapInstance, resetMapMarkerColorsSpy } = vi.hoisted(() => 
       spawnLayer: null as unknown,
       transitLayer: null as unknown,
       bossLayer: null as unknown,
+      artworkAttribution: undefined as { name: string; url: string } | undefined,
     },
   };
 });
 const { mockTarkovApiFetch } = vi.hoisted(() => ({ mockTarkovApiFetch: vi.fn() }));
+const viewSpies = vi.hoisted(() => ({
+  setMapZoomSpeed: vi.fn(),
+  setMapPanSpeed: vi.fn(),
+  setMapZoneOpacity: vi.fn(),
+  setMapTooltipDensity: vi.fn(),
+}));
 vi.mock('@/utils/tarkovApiFetch', () => ({ tarkovApiFetch: mockTarkovApiFetch }));
 const refreshViewSpy = vi.fn();
+const setSatellitePreferredSpy = vi.fn();
 const setFloorSpy = vi.fn();
 const useLeafletMapOptionsSpy = vi.fn();
 vi.mock('@/composables/useLeafletMap', () => ({
@@ -95,6 +107,12 @@ vi.mock('@/composables/useLeafletMap', () => ({
       spawnLayer: shallowRef(mapState.spawnLayer),
       transitLayer: shallowRef(mapState.transitLayer),
       bossLayer: shallowRef(mapState.bossLayer),
+      satelliteSupported: ref(mapState.satelliteSupported),
+      satelliteAvailable: ref(mapState.satelliteAvailable),
+      satelliteToggleDisabled: ref(false),
+      satelliteLoadFailed: ref(false),
+      artworkAttribution: ref(mapState.artworkAttribution),
+      setSatellitePreferred: setSatellitePreferredSpy,
       setFloor: (floor: string) => {
         setFloorSpy(floor);
         selectedFloor.value = floor;
@@ -121,7 +139,7 @@ vi.mock('@/stores/usePreferences', () => ({
       TRANSIT: '#cf5959',
       BOSS_SPAWN: '#b23434',
     },
-    getMapTooltipDensity: 'comfortable',
+    getMapTooltipDensity: 'default',
     getMapObjectiveColorMode: 'category',
     getMapObjectivePalette: 'okabe_ito',
     setMapObjectiveColorMode: vi.fn(),
@@ -136,10 +154,7 @@ vi.mock('@/stores/usePreferences', () => ({
     setMapShowPinnedObjectives: vi.fn(),
     setMapShowSelfObjectives: vi.fn(),
     setMapShowTeamObjectives: vi.fn(),
-    setMapPanSpeed: vi.fn(),
-    setMapTooltipDensity: vi.fn(),
-    setMapZoneOpacity: vi.fn(),
-    setMapZoomSpeed: vi.fn(),
+    ...viewSpies,
     get getMapLayerVisibility() {
       return savedLayers.value;
     },
@@ -179,7 +194,9 @@ const mapData = {
 const mapStubs = {
   AppTooltip: { template: '<div><slot /></div>' },
   UPopover: {
-    template: '<div><slot /><slot name="content" /></div>',
+    emits: ['update:open'],
+    template:
+      '<div><div @click="$emit(\'update:open\', true)"><slot /></div><slot name="content" /></div>',
   },
   UButton: {
     inheritAttrs: false,
@@ -187,6 +204,17 @@ const mapStubs = {
     template: '<button v-bind="$attrs" @click="$emit(\'click\')"><slot /></button>',
   },
   UIcon: { template: '<span />' },
+};
+const createLayerGroup = () => {
+  const group = {
+    clearLayers: vi.fn(),
+    addLayer: vi.fn(),
+    addTo(parent: { addLayer: (layer: unknown) => void }) {
+      parent.addLayer(group);
+      return group;
+    },
+  };
+  return group;
 };
 const mountMap = async (props: Record<string, unknown> = {}) => {
   const LeafletMap = (await import('@/features/maps/LeafletMap.vue')).default;
@@ -199,6 +227,15 @@ const mountMap = async (props: Record<string, unknown> = {}) => {
 describe('LeafletMap controls', () => {
   beforeEach(() => {
     mapState.hasMultipleFloors = false;
+    mapState.satelliteSupported = false;
+    mapState.satelliteAvailable = false;
+    setSatellitePreferredSpy.mockReset();
+    // Like the composable, the mocked setter writes the shared ref LeafletMap passed in.
+    setSatellitePreferredSpy.mockImplementation((preferred: boolean) => {
+      const options = useLeafletMapOptionsSpy.mock.calls.at(-1)?.[0] as
+        { prefersSatellite: { value: boolean } } | undefined;
+      if (options) options.prefersSatellite.value = preferred;
+    });
     mapState.leaflet = null;
     mapState.objectiveLayer = null;
     mapState.extractLayer = null;
@@ -206,6 +243,7 @@ describe('LeafletMap controls', () => {
     mapState.transitLayer = null;
     mapState.bossLayer = null;
     mapState.fitZoom = null;
+    mapState.artworkAttribution = undefined;
     localStorage.clear();
     savedLayers.value = {};
     resetExtractRuleData();
@@ -235,7 +273,15 @@ describe('LeafletMap controls', () => {
     await wrapper.get('[data-testid="map-layers-toggle"]').trigger('click');
     return (key: string) => wrapper.find(`[data-testid="map-layers-panel"] [data-layer="${key}"]`);
   };
-  it('shows and remembers the boss layer even when its raid chance has no pinned area', async () => {
+  /** Reka tabs activate on a primary-button mousedown. */
+  const openPanelTab = async (wrapper: Awaited<ReturnType<typeof mountMap>>, label: string) => {
+    const tab = wrapper
+      .findAll('[data-testid="map-layers-panel"] [role="tab"]')
+      .find((candidate) => candidate.text() === label);
+    await tab!.trigger('mousedown', { button: 0 });
+    await nextTick();
+  };
+  it('shows and remembers the boss layer, with raid chances one tap away from its row', async () => {
     const map = {
       ...mapData,
       bossSpawns: [{ name: 'Partisan', chance: 0.25, locations: [] }],
@@ -243,17 +289,18 @@ describe('LeafletMap controls', () => {
     const first = await mountMap({ map });
     const firstRow = await openLayersPanel(first);
     const selector = '[data-testid="map-boss-spawn-details"]';
-    expect(firstRow('bosses').attributes('aria-pressed')).toBe('false');
-    expect(first.find(selector).exists()).toBe(false);
-    await firstRow('bosses').trigger('click');
+    expect(firstRow('bosses').attributes('aria-checked')).toBe('false');
+    // Chances stay readable while the layer is hidden; the info button opens them.
+    expect(first.find('[data-testid="map-boss-spawn-info"]').attributes('aria-label')).toBe(
+      'Show boss spawn chances'
+    );
     expect(first.get(selector).text()).toContain('25%');
     expect(first.get(selector).text()).toContain('Partisan');
+    await firstRow('bosses').trigger('click');
     expect(savedLayers.value).toEqual({ bosses: true });
     first.unmount();
     const second = await mountMap({ map });
-    expect(second.get('[data-layer="bosses"]').attributes('aria-pressed')).toBe('true');
-    await second.get('[data-layer="bosses"]').trigger('click');
-    expect(second.find(selector).exists()).toBe(false);
+    expect(second.get('[data-layer="bosses"]').attributes('aria-checked')).toBe('true');
     second.unmount();
   });
   it('refits an open boss popup when the map viewport shrinks', async () => {
@@ -290,7 +337,7 @@ describe('LeafletMap controls', () => {
     });
     const row = await openLayersPanel(wrapper);
     const pressed = () =>
-      ['pmc', 'scav', 'shared'].map((key) => row(key).attributes('aria-pressed'));
+      ['pmc', 'scav', 'shared'].map((key) => row(key).attributes('aria-checked'));
     expect(pressed()).toEqual(['false', 'false', 'false']);
     // The preference can arrive from account sync after the map mounted.
     await wrapper.setProps({ showExtracts: true });
@@ -306,7 +353,7 @@ describe('LeafletMap controls', () => {
     const map = {
       id: '653e6760052c01c1c805532f',
       name: 'Ground Zero',
-      svg: maps.groundzero.svg,
+      svg: maps.groundzero.svg as unknown as MapSvgConfig,
       extracts: [
         {
           id: 'a',
@@ -336,7 +383,7 @@ describe('LeafletMap controls', () => {
     // A new map instance stands in for the reload: it starts from the saved rows.
     const second = await mountMap({ map });
     const row = await openLayersPanel(second);
-    expect(['pmc', 'scav', 'transit'].map((key) => row(key).attributes('aria-pressed'))).toEqual([
+    expect(['pmc', 'scav', 'transit'].map((key) => row(key).attributes('aria-checked'))).toEqual([
       'true',
       'false',
       'false',
@@ -344,7 +391,7 @@ describe('LeafletMap controls', () => {
     // A saved row is the user's choice, so a later default change leaves it alone.
     await second.setProps({ showExtracts: false });
     await second.setProps({ showExtracts: true });
-    expect(row('scav').attributes('aria-pressed')).toBe('false');
+    expect(row('scav').attributes('aria-checked')).toBe('false');
     // Show all layers is an explicit choice for every listed row, and is remembered.
     await second.get('[data-testid="map-layers-show-all"]').trigger('click');
     expect(savedLayers.value).toEqual({ pmc: true, scav: true, transit: true });
@@ -360,7 +407,7 @@ describe('LeafletMap controls', () => {
       showPmcExtracts: true,
     });
     const row = await openLayersPanel(wrapper);
-    expect(row('pmc').attributes('aria-pressed')).toBe('false');
+    expect(row('pmc').attributes('aria-checked')).toBe('false');
     wrapper.unmount();
   });
   it('follows a row saved by another map on the page, such as the full-screen map', async () => {
@@ -371,13 +418,13 @@ describe('LeafletMap controls', () => {
       },
     });
     const row = await openLayersPanel(wrapper);
-    expect(row('pmc').attributes('aria-pressed')).toBe('true');
+    expect(row('pmc').attributes('aria-checked')).toBe('true');
     savedLayers.value = { pmc: false };
     await nextTick();
-    expect(row('pmc').attributes('aria-pressed')).toBe('false');
+    expect(row('pmc').attributes('aria-checked')).toBe('false');
     wrapper.unmount();
   });
-  it('combines the legend and layer toggles in one panel that remembers being opened', async () => {
+  it('puts layer checkboxes, the legend and view settings in one panel that remembers being opened', async () => {
     const wrapper = await mountMap({
       map: {
         ...mapData,
@@ -397,19 +444,42 @@ describe('LeafletMap controls', () => {
     expect(wrapper.find('[data-testid="map-layers-panel"]').exists()).toBe(false);
     const row = await openLayersPanel(wrapper);
     expect(toggle.attributes('aria-expanded')).toBe('true');
-    expect(toggle.classes()).toContain('light:text-primary-900');
+    // Map options is its own card: the toggle is its header and the panel opens under it,
+    // apart from the In-raid position and Help toolbar.
+    const options = wrapper.get('[data-testid="map-options"]');
+    expect(options.element.firstElementChild).toBe(toggle.element);
+    expect(options.find('[data-testid="map-layers-panel"]').exists()).toBe(true);
+    expect(
+      wrapper.get('[data-testid="map-toolbar"]').find('[data-testid="map-layers-toggle"]').exists()
+    ).toBe(false);
     expect(localStorage.getItem('map_layers_panel_open')).toBe('true');
     const panel = wrapper.get('[data-testid="map-layers-panel"]');
     expect(panel.attributes('id')).toBe(toggle.attributes('aria-controls'));
-    expect(panel.findAll('[role="group"]').map((group) => group.find('p').text())).toEqual([
+    expect(panel.findAll('[role="tab"]').map((tab) => tab.text())).toEqual([
+      'Layers',
+      'Legend',
+      'View',
+    ]);
+    // The tab's content is its labelled tabpanel, so assistive tech links the two.
+    const tabpanel = panel.get('[role="tabpanel"]');
+    const selected = panel.get('[role="tab"][aria-selected="true"]');
+    expect(tabpanel.attributes('aria-labelledby')).toBe(selected.attributes('id'));
+    expect(tabpanel.find('[data-layer="pmc"]').exists()).toBe(true);
+    const groups = panel.findAll('[role="group"][data-layer-group]');
+    expect(groups.map((group) => group.get('[role="checkbox"]').text())).toEqual([
       'Tasks',
       'Extracts',
     ]);
+    // Pinned and Team start hidden, so the Tasks checkbox is mixed and reads 1/3.
+    const tasksGroup = groups[0]!.get('[role="checkbox"]');
+    expect(tasksGroup.attributes('aria-checked')).toBe('mixed');
+    expect(groups[0]!.text()).toContain('1/3');
+    expect(groups[1]!.get('[role="checkbox"]').attributes('aria-checked')).toBe('true');
     for (const key of ['self', 'pinned', 'team', 'pmc', 'scav', 'shared', 'coop']) {
       expect(row(key).exists()).toBe(true);
     }
     expect(row('transit').exists()).toBe(false);
-    expect(row('pmc').attributes('aria-pressed')).toBe('true');
+    expect(row('pmc').attributes('aria-checked')).toBe('true');
     expect(row('pmc').text()).toContain('PMC');
     expect(row('shared').text()).toContain('Shared');
     expect(row('shared').text()).toContain('Either faction');
@@ -422,18 +492,159 @@ describe('LeafletMap controls', () => {
     expect(row('coop').text()).toContain('PMC and Scav together');
     await row('pmc').trigger('click');
     await row('shared').trigger('click');
-    expect(row('pmc').attributes('aria-pressed')).toBe('false');
-    expect(row('shared').attributes('aria-pressed')).toBe('false');
-    expect(row('scav').attributes('aria-pressed')).toBe('true');
+    expect(row('pmc').attributes('aria-checked')).toBe('false');
+    expect(row('shared').attributes('aria-checked')).toBe('false');
+    expect(row('scav').attributes('aria-checked')).toBe('true');
     // Pinned and Team start hidden in the mocked preferences.
     expect(wrapper.get('[data-testid="map-layers-hidden-count"]').text()).toBe('4 hidden');
     await wrapper.get('[data-testid="map-layers-show-all"]').trigger('click');
-    expect(row('pmc').attributes('aria-pressed')).toBe('true');
-    expect(row('shared').attributes('aria-pressed')).toBe('true');
+    expect(row('pmc').attributes('aria-checked')).toBe('true');
+    expect(row('shared').attributes('aria-checked')).toBe('true');
+    // Once every row shows, the group checkbox hides the whole group.
+    const extractsGroup = () =>
+      wrapper.get('[data-layer-group="extracts"] [role="checkbox"]:not([data-layer])');
+    expect(extractsGroup().attributes('aria-checked')).toBe('true');
+    await extractsGroup().trigger('click');
+    expect(
+      ['pmc', 'scav', 'shared', 'coop'].map((key) => row(key).attributes('aria-checked'))
+    ).toEqual(['false', 'false', 'false', 'false']);
+    expect(savedLayers.value).toMatchObject({
+      pmc: false,
+      scav: false,
+      shared: false,
+      coop: false,
+    });
+    await row('scav').trigger('click');
+    expect(extractsGroup().attributes('aria-checked')).toBe('mixed');
+    // From mixed, the group checkbox shows the rows that are still hidden.
+    await extractsGroup().trigger('click');
+    expect(extractsGroup().attributes('aria-checked')).toBe('true');
+    // The Legend tab explains colors and icons without any toggles.
+    await openPanelTab(wrapper, 'Legend');
+    const legend = wrapper.get('[data-testid="map-legend"]');
+    expect(legend.find('[role="checkbox"]').exists()).toBe(false);
+    expect(legend.get('[data-testid="map-legend-color-mode"]').text()).toContain('category colors');
+    expect(legend.text()).toContain('Regular');
+    expect(legend.get('[data-testid="map-objective-icon-legend"]').text()).toContain('Visit');
+    expect(legend.get('[data-testid="map-extract-icon-legend"]').text()).toContain('Money');
+    expect(wrapper.find('[data-testid="map-layers-show-all"]').exists()).toBe(false);
+    // Its Change link jumps to the View tab, where the color controls live.
+    await legend.get('[data-testid="map-legend-change-colors"]').trigger('click');
+    expect(wrapper.find('[data-testid="map-view-settings"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="map-objective-color-controls"]').exists()).toBe(true);
+    expect(localStorage.getItem('map_panel_tab')).toBe('view');
+    await openPanelTab(wrapper, 'Layers');
     await toggle.trigger('click');
     expect(wrapper.find('[data-testid="map-layers-panel"]').exists()).toBe(false);
     expect(localStorage.getItem('map_layers_panel_open')).toBe('false');
     wrapper.unmount();
+  });
+  it('saves and resets input preferences from the View tab', async () => {
+    const wrapper = await mountMap();
+    await openLayersPanel(wrapper);
+    await openPanelTab(wrapper, 'View');
+    const zoom = () => wrapper.get('[data-testid="map-input-wheel_zoom"]');
+    const floor = () => wrapper.get('[data-testid="map-input-wheel_floor"]');
+    expect(zoom().get('option[value="ctrl"]').attributes('disabled')).toBeDefined();
+    await zoom().setValue('scroll');
+    await floor().setValue('off');
+    await wrapper.get('[data-testid="map-input-double-click"]').setValue(false);
+    await wrapper.get('[data-testid="map-input-scroll-hint"]').setValue('off');
+    expect(JSON.parse(localStorage.getItem('map_input_preferences')!)).toEqual({
+      wheelZoom: 'scroll',
+      wheelFloor: 'off',
+      doubleClickZoom: false,
+      scrollHint: 'off',
+    });
+    await wrapper.get('[data-testid="map-input-reset"]').trigger('click');
+    expect(JSON.parse(localStorage.getItem('map_input_preferences')!)).toEqual({
+      wheelZoom: 'shift',
+      wheelFloor: 'ctrl',
+      doubleClickZoom: true,
+      scrollHint: 'once',
+    });
+    wrapper.unmount();
+  });
+  it('changes zoom, pan, zone opacity and tooltip density from the View tab, clamped', async () => {
+    Object.values(viewSpies).forEach((spy) => spy.mockClear());
+    resetMapMarkerColorsSpy.mockClear();
+    const wrapper = await mountMap();
+    await openLayersPanel(wrapper);
+    await openPanelTab(wrapper, 'View');
+    const view = wrapper.get('[data-testid="map-view-settings"]');
+    const slider = (label: string) => {
+      const id = view
+        .findAll('label')
+        .find((candidate) => candidate.text() === label)!
+        .attributes('for');
+      return view.get(`input#${CSS.escape(id!)}`);
+    };
+    expect(view.text()).toContain('1.0x');
+    expect(view.text()).toContain('30%');
+    // Screen readers announce the same value the label shows.
+    expect(slider('Zoom speed').attributes('aria-valuetext')).toBe('1.0x');
+    expect(slider('Zone opacity').attributes('aria-valuetext')).toBe('30%');
+    await slider('Zoom speed').setValue('2.5');
+    expect(viewSpies.setMapZoomSpeed).toHaveBeenLastCalledWith(2.5);
+    await slider('Pan speed').setValue('9');
+    expect(viewSpies.setMapPanSpeed).toHaveBeenLastCalledWith(3);
+    await slider('Zone opacity').setValue('0.2');
+    expect(viewSpies.setMapZoneOpacity).toHaveBeenLastCalledWith(0.2);
+    const compact = view.get('[data-testid="map-tooltip-density-compact"]');
+    expect(compact.attributes('aria-pressed')).toBe('false');
+    expect(view.get('[data-testid="map-tooltip-density-default"]').attributes('aria-pressed')).toBe(
+      'true'
+    );
+    await compact.trigger('click');
+    expect(viewSpies.setMapTooltipDensity).toHaveBeenLastCalledWith('compact');
+    const reset = view
+      .get('[data-testid="map-custom-colors"]')
+      .findAll('button')
+      .find((button) => button.text() === 'Reset');
+    await reset!.trigger('click');
+    expect(resetMapMarkerColorsSpy).toHaveBeenCalledOnce();
+    // The toolbar no longer carries separate color and settings popovers.
+    const toolbarLabels = wrapper
+      .get('[data-testid="map-toolbar"]')
+      .findAll('button')
+      .map((button) => button.attributes('aria-label') ?? button.text());
+    expect(toolbarLabels).not.toContain('Map Colors');
+    expect(toolbarLabels).not.toContain('Map settings');
+    wrapper.unmount();
+  });
+  it('offers the map style in the Layers tab and remembers it for every map', async () => {
+    const plain = await mountMap();
+    await openLayersPanel(plain);
+    // Maps without imagery have no style choice, and the toolbar has no Satellite button.
+    expect(plain.find('[data-testid="map-basemap-control"]').exists()).toBe(false);
+    expect(plain.get('[data-testid="map-toolbar"]').text()).not.toContain('Satellite');
+    plain.unmount();
+    mapState.satelliteSupported = true;
+    mapState.satelliteAvailable = true;
+    localStorage.removeItem('map_layers_panel_open');
+    const wrapper = await mountMap();
+    await openLayersPanel(wrapper);
+    const option = (style: string) => wrapper.get(`[data-testid="map-basemap-${style}"]`);
+    expect(option('drawn').attributes('aria-pressed')).toBe('true');
+    expect(option('satellite').attributes('aria-pressed')).toBe('false');
+    await option('satellite').trigger('click');
+    expect(setSatellitePreferredSpy).toHaveBeenLastCalledWith(true);
+    // The click's choice is written through the shared ref and stored for later visits.
+    await nextTick();
+    expect(localStorage.getItem('map_basemap_style')).toBe('satellite');
+    expect(option('satellite').attributes('aria-pressed')).toBe('true');
+    wrapper.unmount();
+    mapState.satelliteAvailable = false;
+    localStorage.removeItem('map_layers_panel_open');
+    const upperFloor = await mountMap();
+    await openLayersPanel(upperFloor);
+    const satellite = upperFloor.get('[data-testid="map-basemap-satellite"]');
+    expect(satellite.attributes('aria-pressed')).toBe('true');
+    expect(satellite.attributes('disabled')).toBeDefined();
+    expect(upperFloor.get('[data-testid="map-basemap-notice"]').text()).toBe(
+      'This floor has no satellite imagery.'
+    );
+    upperFloor.unmount();
   });
   it('labels the shared row honestly when an extract has no known faction', async () => {
     const wrapper = await mountMap({
@@ -449,7 +660,7 @@ describe('LeafletMap controls', () => {
     expect(row('shared').text()).toContain('Either faction, or faction not supplied');
     expect(row('shared').findAll('svg path')).toHaveLength(1);
     await row('shared').trigger('click');
-    expect(row('shared').attributes('aria-pressed')).toBe('false');
+    expect(row('shared').attributes('aria-checked')).toBe('false');
     wrapper.unmount();
   });
   it('attaches visible vehicle requirements and keyboard details that fit after resizing', async () => {
@@ -462,7 +673,7 @@ describe('LeafletMap controls', () => {
     const marker = vi.fn((_position: unknown, _options: unknown) => markerInstance);
     const divIcon = vi.fn((options) => options);
     const layer = () => ({ clearLayers: vi.fn(), addLayer: vi.fn() });
-    mapState.leaflet = { marker, divIcon };
+    mapState.leaflet = { marker, divIcon, layerGroup: createLayerGroup };
     mapState.objectiveLayer = layer();
     mapState.spawnLayer = layer();
     mapState.extractLayer = {
@@ -472,7 +683,7 @@ describe('LeafletMap controls', () => {
     const extractMap = {
       ...mapData,
       id: '653e6760052c01c1c805532f',
-      svg: maps.groundzero.svg,
+      svg: maps.groundzero.svg as unknown as MapSvgConfig,
       extracts: [
         {
           id: 'e858220a780a95ffbb923225d7649aa134df8836',
@@ -501,7 +712,9 @@ describe('LeafletMap controls', () => {
     const pin = divIcon.mock.calls.at(-1)![0].html as HTMLElement;
     const strip = pin.querySelector<HTMLElement>('.map-pin-side > .map-extract-requirements');
     expect(strip?.dataset.tags).toBe('money conditional');
-    expect(strip?.nextElementSibling?.classList).toContain('map-pin-label');
+    // The name sits under the tip, apart from the icons beside the head.
+    expect(pin.querySelector('.map-pin-side .map-pin-label')).toBeNull();
+    expect(pin.querySelector(':scope > .map-pin-label')?.classList).toContain('-translate-x-1/2');
     expect(pin.getAttribute('aria-label')).toContain('Money, Conditional');
     expect(marker.mock.calls.at(-1)?.[1]).toMatchObject({ keyboard: true });
     const details = markerInstance.bindPopup.mock.calls.at(-1)![0] as HTMLElement;
@@ -541,7 +754,7 @@ describe('LeafletMap controls', () => {
       }),
     }));
     const divIcon = vi.fn((options) => options);
-    mapState.leaflet = { marker, divIcon };
+    mapState.leaflet = { marker, divIcon, layerGroup: createLayerGroup };
     mapState.objectiveLayer = layer();
     mapState.extractLayer = layer();
     mapState.spawnLayer = layer();
@@ -605,10 +818,13 @@ describe('LeafletMap controls', () => {
     await nextTick();
     expect(viewport.classes()).not.toContain('map-names-visible');
     const row = await openLayersPanel(wrapper);
-    expect(row('pmc').attributes('aria-pressed')).toBe('true');
+    expect(row('pmc').attributes('aria-checked')).toBe('true');
+    await openPanelTab(wrapper, 'View');
     const names = wrapper.get('[data-testid="map-layers-always-names"]');
     expect(names.attributes('aria-checked')).toBe('false');
+    expect(names.find('.bg-switch-off').exists()).toBe(true);
     await names.trigger('click');
+    expect(names.find('.bg-switch-on').exists()).toBe(true);
     expect(names.attributes('aria-checked')).toBe('true');
     expect(viewport.classes()).toContain('map-names-visible');
     expect(localStorage.getItem('map_always_show_names')).toBe('true');
@@ -623,7 +839,7 @@ describe('LeafletMap controls', () => {
     const map = {
       id: '653e6760052c01c1c805532f',
       name: 'Ground Zero',
-      svg: maps.groundzero.svg,
+      svg: maps.groundzero.svg as unknown as MapSvgConfig,
       extracts: [
         {
           id: 'native',
@@ -682,7 +898,7 @@ describe('LeafletMap controls', () => {
     const marker = vi.fn(() => ({ on: vi.fn(), bindPopup: vi.fn().mockReturnThis() }));
     const divIcon = vi.fn((options) => options);
     mapState.transitLayer = transitLayer;
-    mapState.leaflet = { marker, divIcon };
+    mapState.leaflet = { marker, divIcon, layerGroup: createLayerGroup };
     const transit = {
       id: '9',
       description: 'Transit to <Reserve>',
@@ -714,7 +930,7 @@ describe('LeafletMap controls', () => {
     await wrapper.setProps({ map: { ...transitMap } });
     const row = await openLayersPanel(wrapper);
     const toggle = row('transit');
-    expect(toggle.attributes('aria-pressed')).toBe('true');
+    expect(toggle.attributes('aria-checked')).toBe('true');
     expect(marker).toHaveBeenLastCalledWith([124.94, 650.64], expect.any(Object));
     const badge = divIcon.mock.calls.at(-1)?.[0].html as HTMLElement;
     expect(badge.textContent).toContain('Transit to <Reserve>');
@@ -723,12 +939,12 @@ describe('LeafletMap controls', () => {
     const added = transitLayer.addLayer.mock.calls.length;
     transitLayer.clearLayers.mockClear();
     await toggle.trigger('click');
-    expect(toggle.attributes('aria-pressed')).toBe('false');
+    expect(toggle.attributes('aria-checked')).toBe('false');
     expect(transitLayer.clearLayers).toHaveBeenCalledOnce();
     expect(transitLayer.addLayer).toHaveBeenCalledTimes(added);
     // This map has no extracts, so only the spawn row sits beside Transit outside the task rows.
     expect(row('pmc').exists()).toBe(false);
-    expect(row('spawns').attributes('aria-pressed')).toBe('true');
+    expect(row('spawns').attributes('aria-checked')).toBe('true');
     await toggle.trigger('click');
     expect(transitLayer.addLayer.mock.calls.length).toBeGreaterThan(added);
     transitLayer.addLayer.mockClear();
@@ -759,7 +975,7 @@ describe('LeafletMap controls', () => {
   });
   it('uses the same theme-aware active foreground for the opened help control', async () => {
     const wrapper = await mountMap();
-    await wrapper.find('[data-testid="map-hint-all-controls"]').trigger('click');
+    await wrapper.get('[data-testid="map-help-toggle"]').trigger('click');
     expect(wrapper.get('[data-testid="map-help-toggle"]').classes()).toContain(
       'light:text-primary-900'
     );
@@ -809,15 +1025,12 @@ describe('LeafletMap controls', () => {
     expect(setFloorSpy).toHaveBeenCalledWith('garage');
     wrapper.unmount();
   });
-  it('clears the help notification dot when help is opened from the first-use hint', async () => {
+  it('clears the help notification dot once help is opened', async () => {
     const wrapper = await mountMap();
-    const hint = wrapper.find('[data-testid="map-first-use-hint"]');
-    expect(hint.exists()).toBe(true);
-    const helpTrigger = wrapper.find('[data-testid="map-help-toggle"]');
+    const helpTrigger = wrapper.get('[data-testid="map-help-toggle"]');
     expect(helpTrigger.find('[data-testid="map-help-unseen-dot"]').exists()).toBe(true);
-    await hint.find('[data-testid="map-hint-all-controls"]').trigger('click');
+    await helpTrigger.trigger('click');
     await nextTick();
-    expect(wrapper.find('[data-testid="map-first-use-hint"]').exists()).toBe(false);
     expect(
       wrapper
         .find('[data-testid="map-help-toggle"]')
@@ -826,44 +1039,112 @@ describe('LeafletMap controls', () => {
     ).toBe(false);
     wrapper.unmount();
   });
-  it('renders localized help rows with their keyboard shortcuts in message slots', async () => {
+  it('shows the hint once across visits without consuming normal scrolling', async () => {
+    vi.useFakeTimers();
+    try {
+      const wrapper = await mountMap();
+      const canvas = wrapper.get('[data-testid="map-canvas"]');
+      const hint = () => wrapper.find('[data-testid="map-scroll-hint"]');
+      expect(hint().exists()).toBe(false);
+      await canvas.trigger('wheel', { deltaX: 100 });
+      expect(hint().exists()).toBe(false);
+      const wheel = new WheelEvent('wheel', { deltaY: 100, cancelable: true, bubbles: true });
+      canvas.element.dispatchEvent(wheel);
+      await nextTick();
+      expect(wheel.defaultPrevented).toBe(false);
+      expect(hint().text()).toBe('Hold Shift and scroll to zoom the map');
+      await canvas.trigger('wheel', { deltaY: 100, shiftKey: true });
+      expect(hint().exists()).toBe(false);
+      await canvas.trigger('wheel', { deltaY: 100 });
+      expect(hint().exists()).toBe(false);
+      wrapper.unmount();
+      const reopened = await mountMap();
+      await reopened.get('[data-testid="map-canvas"]').trigger('wheel', { deltaY: 100 });
+      expect(reopened.find('[data-testid="map-scroll-hint"]').exists()).toBe(false);
+      reopened.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it('lists every shortcut as one row per action, with floors only on multi-floor maps', async () => {
     mapState.hasMultipleFloors = true;
     const wrapper = await mountMap();
-    expect(wrapper.findAll('kbd')).toHaveLength(10);
-    expect(wrapper.text()).toMatch(/WASD\s*\/\s*←↑↓→\s+or drag to pan/);
-    expect(wrapper.text()).toMatch(/Shift\s*Scroll\s*\/\s*Q\/E\s+to zoom/);
-    expect(wrapper.text()).toMatch(/R\s+to reset view/);
-    expect(wrapper.text()).toMatch(/Ctrl\s*Scroll\s+to cycle floors/);
-    expect(wrapper.text()).toMatch(/F\s+to click at cursor/);
-    expect(wrapper.text()).toMatch(/C\s+to copy the coordinates under the cursor/);
-    const hint = wrapper.find('[data-testid="map-first-use-hint"]');
-    expect(hint.exists()).toBe(true);
-    expect(hint.text()).toMatch(/Ctrl \+ Scroll to change floors/);
+    const help = wrapper.get('[data-testid="map-help"]');
+    const keys = (row: string) =>
+      help
+        .get(`[data-help-row="${row}"]`)
+        .findAll('kbd')
+        .map((kbd) => kbd.text());
+    expect(help.findAll('dt').map((term) => term.text())).toEqual([
+      'Pan',
+      'Zoom',
+      'Change floor',
+      'Reset view',
+      'Click at cursor',
+      'Copy coordinates',
+    ]);
+    expect(keys('pan')).toEqual(['WASD', '←↑↓→']);
+    expect(help.get('[data-help-row="pan"]').text()).toContain('or drag');
+    expect(keys('zoom')).toEqual(['Shift', 'Scroll', 'Double-click', 'Q/E']);
+    expect(keys('floor')).toEqual(['Ctrl', 'Scroll']);
+    expect(keys('reset')).toEqual(['R']);
+    expect(keys('click_at_cursor')).toEqual(['F']);
+    expect(keys('copy_coordinates')).toEqual(['C']);
+    expect(help.text()).toContain('Drag the bottom edge of the map to resize.');
     wrapper.unmount();
   });
-  it('hides floor help and the floor shortcut from the hint on single-floor maps', async () => {
-    const wrapper = await mountMap();
-    expect(wrapper.findAll('kbd')).toHaveLength(8);
-    expect(wrapper.text()).not.toContain('to cycle floors');
-    expect(wrapper.text()).not.toContain('Or use the floor panel.');
-    const hint = wrapper.find('[data-testid="map-first-use-hint"]');
-    expect(hint.exists()).toBe(true);
-    expect(hint.text()).toContain('Drag to pan · Shift + Scroll to zoom');
-    expect(hint.text()).not.toContain('Ctrl');
+  it('leaves the floor shortcut and resize tip out where they do not apply', async () => {
+    const wrapper = await mountMap({ fill: true });
+    const help = wrapper.get('[data-testid="map-help"]');
+    expect(help.find('[data-help-row="floor"]').exists()).toBe(false);
+    expect(help.text()).not.toContain('Drag the bottom edge');
     wrapper.unmount();
   });
-  it('dismisses the first-use hint and remembers it', async () => {
+  it('applies saved input on mount, including disabled floor and double-click shortcuts', async () => {
+    localStorage.setItem(
+      'map_input_preferences',
+      JSON.stringify({ wheelZoom: 'scroll', wheelFloor: 'off', doubleClickZoom: false })
+    );
+    mapState.hasMultipleFloors = true;
     const wrapper = await mountMap();
-    await wrapper.find('[data-testid="map-hint-dismiss"]').trigger('click');
-    await nextTick();
-    expect(wrapper.find('[data-testid="map-first-use-hint"]').exists()).toBe(false);
-    expect(localStorage.getItem('mapControlsHintSeen')).toBe('true');
+    const help = wrapper.get('[data-testid="map-help"]');
+    expect(
+      help
+        .get('[data-help-row="zoom"]')
+        .findAll('kbd')
+        .map((key) => key.text())
+    ).toEqual(['Scroll', 'Q/E']);
+    expect(help.find('[data-help-row="floor"]').exists()).toBe(false);
+    const canvas = wrapper.get('[data-testid="map-canvas"]');
+    await canvas.trigger('wheel', { deltaY: 100 });
+    expect(wrapper.find('[data-testid="map-scroll-hint"]').exists()).toBe(false);
+    expect(useLeafletMapOptionsSpy.mock.lastCall?.[0].inputPreferences.value).toMatchObject({
+      wheelZoom: 'scroll',
+      wheelFloor: 'off',
+      doubleClickZoom: false,
+    });
+    wrapper.unmount();
+  });
+  it('explains the remapped zoom shortcut rather than the default', async () => {
+    localStorage.setItem('map_input_preferences', JSON.stringify({ wheelZoom: 'alt' }));
+    const wrapper = await mountMap();
+    await wrapper.get('[data-testid="map-canvas"]').trigger('wheel', { deltaY: 100 });
+    const hint = wrapper.get('[data-testid="map-scroll-hint"]');
+    expect(hint.text()).toContain('Alt + Scroll');
+    expect(hint.text()).not.toContain('Shift');
+    wrapper.unmount();
+  });
+  it('hides hints when requested even with modifier zoom enabled', async () => {
+    localStorage.setItem('map_input_preferences', JSON.stringify({ scrollHint: 'off' }));
+    const wrapper = await mountMap();
+    await wrapper.get('[data-testid="map-canvas"]').trigger('wheel', { deltaY: 100 });
+    expect(wrapper.find('[data-testid="map-scroll-hint"]').exists()).toBe(false);
     wrapper.unmount();
   });
   it('persists the help seen flag so the dot stays hidden after remount', async () => {
     const wrapper = await mountMap();
     expect(wrapper.find('[data-testid="map-help-unseen-dot"]').exists()).toBe(true);
-    await wrapper.find('[data-testid="map-hint-all-controls"]').trigger('click');
+    await wrapper.get('[data-testid="map-help-toggle"]').trigger('click');
     await nextTick();
     expect(wrapper.find('[data-testid="map-help-unseen-dot"]').exists()).toBe(false);
     expect(localStorage.getItem('mapHelpSeen')).toBe('true');
@@ -877,7 +1158,7 @@ describe('LeafletMap controls', () => {
     const fullscreenMap = await mountMap();
     expect(inlineMap.find('[data-testid="map-help-unseen-dot"]').exists()).toBe(true);
     expect(fullscreenMap.find('[data-testid="map-help-unseen-dot"]').exists()).toBe(true);
-    await fullscreenMap.find('[data-testid="map-hint-all-controls"]').trigger('click');
+    await fullscreenMap.get('[data-testid="map-help-toggle"]').trigger('click');
     await nextTick();
     expect(fullscreenMap.find('[data-testid="map-help-unseen-dot"]').exists()).toBe(false);
     expect(inlineMap.find('[data-testid="map-help-unseen-dot"]').exists()).toBe(false);
@@ -910,7 +1191,7 @@ describe('LeafletMap controls', () => {
     expect(mockMapInstance.panTo).toHaveBeenCalledWith([3.5, 4.5], { animate: false });
     wrapper.unmount();
   });
-  it('stacks overlapping objectives, focuses after attach, and restores map focus on close', async () => {
+  it('keeps stacked hover popups stationary and pans and focuses when pinned', async () => {
     type FakeEvent = { containerPoint?: { x: number; y: number } };
     type FakeHandler = (event?: FakeEvent) => void;
     const createdLayers: Array<{
@@ -927,6 +1208,7 @@ describe('LeafletMap controls', () => {
         options,
         setStyle: vi.fn(),
         getLatLng: () => ({ lat: 0, lng: 0 }),
+        getTooltip: () => undefined,
         getRadius: () => 8,
         getBounds: () => ({ getCenter: () => ({ lat: 0, lng: 0 }) }),
         on(name: string, handler: FakeHandler) {
@@ -937,7 +1219,6 @@ describe('LeafletMap controls', () => {
       createdLayers.push(layer);
       return layer;
     };
-    const createLayerGroup = () => ({ clearLayers: vi.fn(), addLayer: vi.fn() });
     const mapPane = document.createElement('div');
     mapPane.innerHTML = '<svg width="100" height="100"></svg>';
     mockMapInstance.getPane.mockReturnValue(mapPane);
@@ -955,7 +1236,7 @@ describe('LeafletMap controls', () => {
       on: (name: string, handler: FakeHandler) => void;
       once: (name: string, handler: FakeHandler) => void;
     }> = [];
-    const createPopup = () => {
+    const createPopup = (options: Record<string, unknown>) => {
       const element = document.createElement('div');
       const handlers = new Map<string, FakeHandler[]>();
       const onceHandlers = new Map<string, FakeHandler[]>();
@@ -967,7 +1248,7 @@ describe('LeafletMap controls', () => {
       const popup = {
         element,
         isOpen: false,
-        options: {} as Record<string, unknown>,
+        options: { autoPan: true, ...options },
         update: vi.fn(),
         setContent(content: HTMLElement) {
           element.replaceChildren(content);
@@ -1002,11 +1283,12 @@ describe('LeafletMap controls', () => {
     const marker = vi.fn((_position: unknown, options: Record<string, unknown>) => ({ options }));
     mapState.leaflet = {
       circleMarker,
+      layerGroup: createLayerGroup,
       divIcon,
       marker,
       polygon: (_positions: unknown, options: Record<string, unknown>) => createLayer(options),
       popup: createPopup,
-      DomEvent: { stop: vi.fn() },
+      DomEvent: { stop: vi.fn(), disableClickPropagation: vi.fn() },
     };
     mapState.objectiveLayer = objectiveLayer;
     mapState.extractLayer = createLayerGroup();
@@ -1060,10 +1342,16 @@ describe('LeafletMap controls', () => {
     expect(objectiveLayer.clearLayers).toHaveBeenCalled();
     expect(circleMarker).toHaveBeenCalled();
     // Each dot carries a pass-through glyph for its objective's action.
-    const glyphs = divIcon.mock.calls.map(([options]) => options.html);
+    const icons = divIcon.mock.calls.map(([options]) => options.html);
+    const glyphs = icons.filter((icon) => icon.dataset.kind);
+    const stackButton = icons.find((icon) => icon.matches('.map-objective-stack-button'));
+    expect(stackButton?.textContent).toBe('2');
+    expect(glyphs.every((glyph) => glyph.classList.contains('hidden!'))).toBe(true);
     expect(glyphs.map((glyph) => glyph.dataset.kind)).toEqual(['plant', 'find']);
     expect(glyphs.every((glyph) => glyph.getAttribute('aria-hidden') === 'true')).toBe(true);
-    expect(marker.mock.calls.map(([, options]) => options.interactive)).toEqual([false, false]);
+    expect(
+      marker.mock.calls.slice(0, glyphs.length).map(([, options]) => options.interactive)
+    ).toEqual([false, false]);
     expect(objectiveLayer.addLayer).toHaveBeenCalledWith(marker.mock.results[0]?.value);
     // The chip is the visible marker in the category color; the dot under it only takes input.
     expect(glyphs.map((glyph) => glyph.style.getPropertyValue('--chip-color'))).toEqual([
@@ -1093,9 +1381,13 @@ describe('LeafletMap controls', () => {
     try {
       const firstMarker = createdLayers[0];
       expect(firstMarker).toBeDefined();
-      firstMarker?.handlers.get('click')?.[0]?.({ containerPoint: { x: 59, y: 50 } });
       const popup = popups[0];
       expect(popup).toBeDefined();
+      firstMarker?.handlers.get('mouseover')?.[0]?.({ containerPoint: { x: 59, y: 50 } });
+      expect(popup?.isOpen).toBe(true);
+      expect(popup?.options.autoPan).toBe(false);
+      firstMarker?.handlers.get('click')?.[0]?.({ containerPoint: { x: 59, y: 50 } });
+      expect(popup?.options.autoPan).toBe(true);
       const objectiveButtons = popup?.element.querySelectorAll('ul button');
       expect(objectiveButtons).toHaveLength(2);
       expect(document.activeElement).toBe(objectiveButtons?.[0]);
@@ -1105,14 +1397,50 @@ describe('LeafletMap controls', () => {
       closeButton?.focus();
       closeButton?.click();
       expect(document.activeElement).toBe(mapSurface);
+      stackButton?.click();
+      expect(popup?.isOpen).toBe(true);
+      expect(popup?.element.querySelectorAll('ul button')).toHaveLength(2);
+      popup?.element.querySelector<HTMLButtonElement>('button')?.click();
       firstMarker?.handlers.get('mouseover')?.[0]?.({ containerPoint: { x: 50, y: 50 } });
+      expect(popup?.options.autoPan).toBe(false);
       firstMarker?.handlers.get('mouseout')?.[0]?.();
       await new Promise((resolve) => setTimeout(resolve, 120));
       const mapVm = wrapper.vm as unknown as {
         activateObjectivePopup: (objectiveId: string) => boolean;
       };
       expect(mapVm.activateObjectivePopup('objective-a')).toBe(true);
+      expect(popups[1]?.options.autoPan).toBe(true);
       expect(popups[1]?.element.textContent).toContain('Task A');
+      const storyStatuses = ['available', 'locked', 'uncertain', 'completed'] as const;
+      const rows = storyStatuses.map((status, index) => ({
+        chapter: { id: 'tour', name: 'Tour' },
+        objective: {
+          id: status,
+          description: status,
+          complete: status === 'completed',
+          possibleLocations: [
+            { map: { id: 'customs' }, positions: [{ x: 10 + index, y: 0, z: 10 }] },
+          ],
+        },
+        status,
+      }));
+      await wrapper.setProps({
+        marks: storyMarks(rows as unknown as Parameters<typeof storyMarks>[0], 'customs', ''),
+      });
+      const storyChips = divIcon.mock.calls
+        .map(([options]) => options.html)
+        .filter((icon) => icon.dataset.story)
+        .slice(-4);
+      expect(storyChips.map((chip) => chip.dataset.story)).toEqual(storyStatuses);
+      // The chip class owns ink so the selected state can switch it.
+      expect(storyChips.map((chip) => chip.style.color)).toEqual(['', '', '', '']);
+      expect(storyChips.every((chip) => chip.classList.contains('font-extrabold'))).toBe(true);
+      expect(storyChips.map((chip) => chip.style.getPropertyValue('--chip-color'))).toEqual([
+        '#111111',
+        MAP_MARKER_COLORS.PINNED_OBJECTIVE,
+        MAP_MARKER_COLORS.PINNED_OBJECTIVE,
+        MAP_MARKER_COLORS.PMC_EXTRACT,
+      ]);
     } finally {
       wrapper.unmount();
       popups.forEach((popup) => popup.element.remove());
@@ -1128,6 +1456,7 @@ describe('LeafletMap controls', () => {
         options: {},
         setStyle: vi.fn(),
         getLatLng: () => ({ lat: 0, lng: 0 }),
+        getTooltip: () => undefined,
         getRadius: () => 13,
         on(name: string, handler: FakeHandler) {
           handlers.set(name, [...(handlers.get(name) ?? []), handler]);
@@ -1158,17 +1487,17 @@ describe('LeafletMap controls', () => {
       return popup;
     };
     const divIcon = vi.fn((options: { html: HTMLElement }) => options);
-    const createLayerGroup = () => ({ clearLayers: vi.fn(), addLayer: vi.fn() });
     const mapPane = document.createElement('div');
     mapPane.innerHTML = '<svg width="100" height="100"></svg>';
     mockMapInstance.getPane.mockReturnValue(mapPane);
     mockMapInstance.getContainer.mockReturnValue(mapPane);
     mapState.leaflet = {
       circleMarker: createLayer,
+      layerGroup: createLayerGroup,
       divIcon,
       marker: (_position: unknown, options: Record<string, unknown>) => ({ options }),
       popup: createPopup,
-      DomEvent: { stop: vi.fn() },
+      DomEvent: { stop: vi.fn(), disableClickPropagation: vi.fn() },
     };
     mapState.objectiveLayer = createLayerGroup();
     mapState.extractLayer = createLayerGroup();
@@ -1212,7 +1541,10 @@ describe('LeafletMap controls', () => {
     try {
       await wrapper.setProps({ marks: [...marks] });
       await nextTick();
-      const chips = divIcon.mock.calls.map(([options]) => options.html).slice(-3);
+      const chips = divIcon.mock.calls
+        .map(([options]) => options.html)
+        .filter((icon) => icon.dataset.kind)
+        .slice(-3);
       // The mark's quest color replaces the category color; the light yellow gets a dark glyph.
       expect(chips.map((chip) => chip.style.getPropertyValue('--chip-color'))).toEqual([
         '#f0e442',
@@ -1281,5 +1613,132 @@ describe('LeafletMap controls', () => {
     await press('r', 'KeyR');
     expect(readout().props('keyboardActivity')).toBe(3);
     wrapper.unmount();
+  });
+  it('leaves arrow and letter keys to the map controls while one of them has focus', async () => {
+    const wrapper = await mountMap();
+    const MapCursorCoordinates = (await import('@/features/maps/MapCursorCoordinates.vue')).default;
+    const activity = () => wrapper.findComponent(MapCursorCoordinates).props('keyboardActivity');
+    await openLayersPanel(wrapper);
+    const row = wrapper.get<HTMLElement>('[data-layer="self"]').element;
+    row.focus();
+    for (const [key, code] of [
+      ['ArrowRight', 'ArrowRight'],
+      ['w', 'KeyW'],
+      ['r', 'KeyR'],
+    ]) {
+      row.dispatchEvent(new KeyboardEvent('keydown', { key, code, bubbles: true }));
+      row.dispatchEvent(new KeyboardEvent('keyup', { key, code, bubbles: true }));
+    }
+    await nextTick();
+    expect(activity()).toBe(0);
+    expect(refreshViewSpy).not.toHaveBeenCalled();
+    // The same key on the map surface still pans.
+    (wrapper.element as HTMLElement).focus();
+    wrapper.element.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'w', code: 'KeyW', bubbles: true })
+    );
+    wrapper.element.dispatchEvent(
+      new KeyboardEvent('keyup', { key: 'w', code: 'KeyW', bubbles: true })
+    );
+    await nextTick();
+    expect(activity()).toBe(1);
+    wrapper.unmount();
+  });
+  it('names the unavailable map, or a placeholder, at the map height', async () => {
+    const named = await mountMap({ map: { ...mapData, unavailable: true } });
+    expect(named.text()).toContain('The interactive map for Customs is not yet available.');
+    expect(named.get('.bg-surface-900').classes()).toEqual(
+      expect.arrayContaining(['h-100', 'sm:h-125', 'lg:h-150'])
+    );
+    named.unmount();
+    const unnamed = await mountMap({
+      map: { ...mapData, name: '', unavailable: true },
+      fill: true,
+    });
+    expect(unnamed.text()).toContain('The interactive map for this location is not yet available.');
+    expect(unnamed.get('.bg-surface-900').classes()).toEqual(
+      expect.arrayContaining(['min-h-0', 'flex-1'])
+    );
+    unnamed.unmount();
+  });
+  it('credits the basemap artist only through a web link', async () => {
+    const credit = (wrapper: Awaited<ReturnType<typeof mountMap>>) =>
+      wrapper.findAll('a').find((link) => link.text() === 'By: Artist');
+    mapState.artworkAttribution = { name: 'Artist', url: 'https://example.com/art' };
+    const web = await mountMap();
+    expect(credit(web)?.attributes('href')).toBe('https://example.com/art');
+    web.unmount();
+    mapState.artworkAttribution = { name: 'Artist', url: 'javascript:alert(1)' };
+    const unsafe = await mountMap();
+    expect(credit(unsafe)).toBeUndefined();
+    unsafe.unmount();
+  });
+  it('shows the fullscreen and layers toggle icons for their current state', async () => {
+    const icon = (wrapper: Awaited<ReturnType<typeof mountMap>>, testId: string) =>
+      wrapper.get(`[data-testid="${testId}"]`).findAll('span').at(-1)?.attributes('name');
+    const fullscreen = await mountMap({ isFullscreen: true });
+    expect(fullscreen.get('[data-testid="map-fullscreen-toggle"]').attributes('aria-label')).toBe(
+      'Exit full screen'
+    );
+    expect(icon(fullscreen, 'map-fullscreen-toggle')).toBe('i-mdi-fullscreen-exit');
+    fullscreen.unmount();
+    const windowed = await mountMap();
+    expect(icon(windowed, 'map-fullscreen-toggle')).toBe('i-mdi-fullscreen');
+    expect(icon(windowed, 'map-layers-toggle')).toBe('i-mdi-chevron-down');
+    await windowed.get('[data-testid="map-layers-toggle"]').trigger('click');
+    expect(icon(windowed, 'map-layers-toggle')).toBe('i-mdi-chevron-up');
+    windowed.unmount();
+  });
+  it('steers with physical keys, clicks under the crosshair with F and hides it on blur', async () => {
+    const wrapper = await mountMap();
+    const MapCursorCoordinates = (await import('@/features/maps/MapCursorCoordinates.vue')).default;
+    const crosshairShown = () =>
+      wrapper.findComponent(MapCursorCoordinates).props('crosshairShown');
+    const container = document.createElement('div');
+    const marker = document.createElement('span');
+    const onMarkerClick = vi.fn();
+    container.append(marker);
+    document.body.append(container);
+    marker.addEventListener('click', onMarkerClick);
+    vi.spyOn(container, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 200, 100));
+    vi.spyOn(document, 'elementFromPoint').mockReturnValue(marker);
+    mockMapInstance.getContainer.mockImplementation(() => container);
+    const frames: FrameRequestCallback[] = [];
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) =>
+      frames.push(callback)
+    );
+    vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => undefined);
+    const key = (type: 'keydown' | 'keyup', printed: string, code: string) =>
+      window.dispatchEvent(
+        new KeyboardEvent(type, { key: printed, code, bubbles: true, cancelable: true })
+      );
+    try {
+      (wrapper.element as HTMLElement).focus();
+      // Cyrillic layouts print other letters on the W, E and F keys.
+      key('keydown', 'ц', 'KeyW');
+      key('keydown', 'у', 'KeyE');
+      frames.shift()?.(1000);
+      expect(mockMapInstance.panBy).toHaveBeenCalledWith([0, -(225 * (16 / 1000))], {
+        animate: false,
+        noMoveStart: true,
+      });
+      expect(mockMapInstance.setZoomAround).toHaveBeenCalledWith(
+        { lat: 0, lng: 0 },
+        4.25 * (1 + 1.7 * (16 / 1000)),
+        { animate: false }
+      );
+      key('keyup', 'ц', 'KeyW');
+      key('keyup', 'у', 'KeyE');
+      key('keydown', 'а', 'KeyF');
+      expect(onMarkerClick).toHaveBeenCalledTimes(1);
+      await nextTick();
+      expect(crosshairShown()).toBe(true);
+      window.dispatchEvent(new Event('blur'));
+      await nextTick();
+      expect(crosshairShown()).toBe(false);
+    } finally {
+      wrapper.unmount();
+      container.remove();
+    }
   });
 });

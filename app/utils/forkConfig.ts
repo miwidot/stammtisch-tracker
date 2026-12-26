@@ -60,3 +60,10 @@ export const API_ACTIVITY_ENABLED = false;
  * `true` only after dropping that fork migration's effect (re-grant + policy).
  */
 export const PROFILE_HANDLE_RENAME_ENABLED = false;
+/**
+ * Fork decision: no leaderboards. Upstream reads them from its own data service, which this
+ * instance neither has nor may call. While `false`, the leaderboard base URL is empty (no
+ * navigation entry, no request, no CSP origin), `/leaderboards` answers 404 and is not
+ * prerendered. Flip back to `true` only with an own leaderboard service.
+ */
+export const LEADERBOARDS_ENABLED = false;

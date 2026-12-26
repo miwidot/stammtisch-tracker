@@ -55,6 +55,13 @@ describe('DrawerLinks (fork)', () => {
       expect(planner.attributes('data-key')).toBe('page.seasonal_modifiers.title');
     }
   });
+  it('links the ammo chart and the armor plates, but no leaderboard', () => {
+    for (const collapsed of [false, true]) {
+      const links = targets(mountLinks(collapsed));
+      expect(links).toEqual(expect.arrayContaining(['/resources/ammo', '/resources/armor-plates']));
+      expect(links).not.toContain('/leaderboards');
+    }
+  });
   it('places Kappa after Team and before Settings', () => {
     const order = targets(mountLinks());
     expect(order.indexOf('/kappa')).toBeGreaterThan(order.indexOf('/team'));

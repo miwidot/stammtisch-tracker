@@ -5,7 +5,10 @@ import { describe, expect, it, vi } from 'vitest';
 // setup-file mock (tests/fork-test-setup.ts) for the whole file, letting a fork test exercise
 // this fork's actual (disabled) behavior. See forkConfig.test.ts for the unmocked-in-this-file
 // default.
-vi.mock('@/utils/forkConfig', () => ({ LIGHT_THEME_ENABLED: false }));
+vi.mock('@/utils/forkConfig', () => ({
+  LEADERBOARDS_ENABLED: true,
+  LIGHT_THEME_ENABLED: false,
+}));
 describe('forkConfig module mock (test-file override)', () => {
   it('a file-level vi.mock overrides the global setup-file mock for that file', async () => {
     const { LIGHT_THEME_ENABLED } = await import('@/utils/forkConfig');

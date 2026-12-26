@@ -1,6 +1,9 @@
+import taskIdAliasesFixture from '@tarkovtracker/progress-contracts/fixtures/task-id-aliases.json';
+import { parseTaskIdAliases } from '@tarkovtracker/progress-contracts/taskIdAliases';
 import { createPinia, setActivePinia } from 'pinia';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { sanitizePersistedPreferencesState } from '@/stores/preferences/sanitizers';
+import { useMetadataStore } from '@/stores/useMetadata';
 import {
   clearPendingResetPreferencesSnapshot,
   getPersistedPreferencesState,
@@ -11,10 +14,12 @@ import {
   type PreferencesState,
 } from '@/stores/usePreferences';
 import { DEFAULT_KEYBINDS } from '@/utils/keybinds';
+import { logger } from '@/utils/logger';
 import { STORAGE_KEYS } from '@/utils/storageKeys';
-import { MAP_MARKER_COLORS } from '@/utils/theme-colors';
+import { LEGACY_MAP_MARKER_COLORS, MAP_MARKER_COLORS } from '@/utils/theme-colors';
 import { serializeUserScopedStorage } from '@/utils/userScopedStorage';
-import type { NeededItemsFilterType } from '@/features/neededitems/neededitems-constants';
+import type { Task } from '@/types/tarkov';
+import type { NeededItemsFilterType } from '@/utils/neededItems/neededitems-constants';
 const { currentUserId } = vi.hoisted(() => ({
   currentUserId: {
     value: null as string | null,
@@ -212,6 +217,30 @@ describe('usePreferencesStore', () => {
         hideGlobalTasks: false,
         hideNonKappaTasks: false,
         hideCompletedMapObjectives: false,
+      });
+    });
+    it('builds the default state with the same keys, values, and key order', () => {
+      const store = usePreferencesStore();
+      expect(Object.keys(store.$state)).toEqual(Object.keys(preferencesDefaultState));
+      expect(JSON.stringify(store.$state)).toBe(JSON.stringify(preferencesDefaultState));
+    });
+    it('keeps the default key order when restoring and migrating saved preferences', () => {
+      localStorageMock.setItem(
+        STORAGE_KEYS.preferences,
+        serializeUserScopedStorage(
+          { keybindOmnibar: 'ctrl+q', localeOverride: 'de', streamerMode: true },
+          'user-1',
+          1234
+        )
+      );
+      currentUserId.value = 'user-1';
+      const store = usePreferencesStore();
+      expect(Object.keys(store.$state)).toEqual(Object.keys(preferencesDefaultState));
+      expect(store.$state).toEqual({
+        ...preferencesDefaultState,
+        keybindOmnibar: DEFAULT_KEYBINDS.omnibar,
+        localeOverride: 'de',
+        streamerMode: true,
       });
     });
   });
@@ -498,6 +527,83 @@ describe('usePreferencesStore', () => {
       currentUserId.value = 'user-1';
       const store = usePreferencesStore();
       expect(store.keybindOmnibar).toBe('ctrl+shift+p');
+    });
+    const seedLegacyColorsAndKeybind = () => {
+      const { PINNED_OBJECTIVE: _pinnedObjective, ...legacyMapMarkerColors } =
+        LEGACY_MAP_MARKER_COLORS;
+      localStorageMock.setItem(
+        STORAGE_KEYS.preferences,
+        serializeUserScopedStorage(
+          { keybindOmnibar: 'ctrl+q', mapMarkerColors: legacyMapMarkerColors },
+          'user-1',
+          1234
+        )
+      );
+      currentUserId.value = 'user-1';
+      localStorageMock.setItem.mockClear();
+    };
+    const preferenceWrites = () =>
+      localStorageMock.setItem.mock.calls
+        .filter(([key]) => key === STORAGE_KEYS.preferences)
+        .map(([, value]) => JSON.parse(value));
+    it('writes migrated map colors before the migrated omnibar keybind', () => {
+      seedLegacyColorsAndKeybind();
+      const store = usePreferencesStore();
+      const writes = preferenceWrites();
+      expect(writes).toHaveLength(2);
+      expect(writes[0]).toMatchObject({
+        _timestamp: 1234,
+        _userId: 'user-1',
+        data: { keybindOmnibar: 'ctrl+q', mapMarkerColors: MAP_MARKER_COLORS },
+      });
+      expect(writes[1]).toMatchObject({
+        _timestamp: 1234,
+        _userId: 'user-1',
+        data: { keybindOmnibar: 'ctrl+k', mapMarkerColors: MAP_MARKER_COLORS },
+      });
+      expect(store.mapMarkerColors).toEqual(MAP_MARKER_COLORS);
+      expect(store.keybindOmnibar).toBe('ctrl+k');
+    });
+    it('keeps the legacy omnibar keybind when saving migrated map colors fails', () => {
+      seedLegacyColorsAndKeybind();
+      const failure = new Error('quota exceeded');
+      localStorageMock.setItem.mockImplementation(() => {
+        throw failure;
+      });
+      const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {});
+      const store = usePreferencesStore();
+      expect(localStorageMock.setItem).toHaveBeenCalledTimes(1);
+      expect(warn).toHaveBeenCalledWith(
+        '[PreferencesStore] Failed to migrate local preferences:',
+        failure
+      );
+      expect(store.mapMarkerColors).toEqual(MAP_MARKER_COLORS);
+      expect(store.keybindOmnibar).toBe('ctrl+q');
+      expect(store.saving).toEqual({
+        streamerMode: false,
+        hideGlobalTasks: false,
+        hideNonKappaTasks: false,
+        hideCompletedMapObjectives: false,
+      });
+    });
+    it.each([
+      [
+        'a current scoped snapshot',
+        serializeUserScopedStorage({ localeOverride: 'de' }, 'user-1', 5),
+        0,
+      ],
+      ['a legacy unscoped snapshot', JSON.stringify({ localeOverride: 'de' }), 1],
+      [
+        'a snapshot owned by another account',
+        serializeUserScopedStorage({ keybindOmnibar: 'ctrl+q' }, 'user-2', 5),
+        0,
+      ],
+    ])('writes %s back to storage %i times', (_name, storedValue, expectedWrites) => {
+      localStorageMock.setItem(STORAGE_KEYS.preferences, storedValue);
+      currentUserId.value = 'user-1';
+      localStorageMock.setItem.mockClear();
+      usePreferencesStore();
+      expect(preferenceWrites()).toHaveLength(expectedWrites);
     });
   });
   describe('Auth Transition Preservation', () => {
@@ -787,6 +893,20 @@ describe('usePreferencesStore', () => {
       store.taskSecondaryView = 'available';
       expect(store.getTaskSecondaryView).toBe('all');
       expect(store.taskSecondaryView).toBe('available');
+    });
+    it('restores horizontal graphs only from a valid saved opt-in', () => {
+      const store = usePreferencesStore();
+      expect(store.taskGraphHorizontal).toBe(false);
+      store.taskGraphHorizontal = true;
+      const snapshot = getPersistedPreferencesState(store.$state);
+      store.replacePersistedState({});
+      expect(store.taskGraphHorizontal).toBe(false);
+      store.replacePersistedState(snapshot);
+      expect(store.taskGraphHorizontal).toBe(true);
+      for (const invalid of ['true', 'LR', 1, null, {}]) {
+        store.replacePersistedState({ taskGraphHorizontal: invalid as never });
+        expect(store.taskGraphHorizontal).toBe(false);
+      }
     });
     it('should return default "self" for null taskUserView', () => {
       const store = usePreferencesStore();
@@ -1555,6 +1675,96 @@ describe('usePreferencesStore', () => {
       store.mapMarkerColors.SELF_OBJECTIVE = '#custom';
       store.resetMapMarkerColors();
       expect(store.mapMarkerColors.SELF_OBJECTIVE).toBe(MAP_MARKER_COLORS.SELF_OBJECTIVE);
+    });
+  });
+  describe('quest preferences across task ID changes', () => {
+    const aliases = parseTaskIdAliases(taskIdAliasesFixture);
+    const retired = 'placeholder_honest_review';
+    const canonical = aliases.modes.regular.tasks[retired]!;
+    const seasonalRetired = 'placeholder_uninvited_guests_part_1';
+    const seasonalCanonical = aliases.modes['pvp-season'].tasks[seasonalRetired]!;
+    const loadPvpCatalog = () =>
+      useMetadataStore().$patch({
+        currentGameMode: 'pvp',
+        tasksCoreGameMode: 'pvp',
+        taskIdAliases: aliases,
+      });
+    it('projects saved preferences in the loaded mode without rewriting storage', () => {
+      const store = usePreferencesStore();
+      const saved = [retired, seasonalRetired, canonical, 'unmapped'];
+      store.$patch({ pinnedTaskIds: saved, hiddenTaskIds: saved, mapHiddenTaskIds: saved });
+      expect(store.getPinnedTaskIds).toEqual(saved);
+      loadPvpCatalog();
+      const regular = [canonical, seasonalRetired, 'unmapped'];
+      expect(store.getPinnedTaskIds).toEqual(regular);
+      expect(store.getHiddenTaskIds).toEqual(regular);
+      expect(store.getMapHiddenTaskIds).toEqual(regular);
+      const metadata = useMetadataStore();
+      metadata.$patch({ currentGameMode: 'pve' });
+      expect(store.getPinnedTaskIds).toEqual(saved);
+      metadata.$patch({ tasksCoreGameMode: 'pve' });
+      expect(store.getHiddenTaskIds).toEqual(saved);
+      expect(store.getMapHiddenTaskIds).toEqual(saved);
+      metadata.$patch({ currentGameMode: 'seasonal', tasksCoreGameMode: 'seasonal' });
+      expect(store.getPinnedTaskIds).toEqual([canonical, seasonalCanonical, 'unmapped']);
+      expect(store.getHiddenTaskIds).toEqual([canonical, seasonalCanonical, 'unmapped']);
+      expect(store.getMapHiddenTaskIds).toEqual([canonical, seasonalCanonical, 'unmapped']);
+      expect(getPersistedPreferencesState(store.$state)).toMatchObject({
+        pinnedTaskIds: saved,
+        hiddenTaskIds: saved,
+        mapHiddenTaskIds: saved,
+      });
+    });
+    it('lets the canonical quest toggle off matching saved entries', () => {
+      const store = usePreferencesStore();
+      const unrelated = [seasonalRetired, 'unmapped'];
+      const saved = [retired, canonical, ...unrelated];
+      store.$patch({ pinnedTaskIds: saved, hiddenTaskIds: saved, mapHiddenTaskIds: saved });
+      loadPvpCatalog();
+      store.togglePinnedTask(canonical);
+      store.toggleHiddenTask(canonical);
+      store.toggleMapHiddenTask(canonical);
+      expect(store.pinnedTaskIds).toEqual(unrelated);
+      expect(store.hiddenTaskIds).toEqual(unrelated);
+      expect(store.mapHiddenTaskIds).toEqual(unrelated);
+      store.togglePinnedTask(canonical);
+      expect(store.pinnedTaskIds).toEqual([...unrelated, canonical]);
+    });
+    it('applies bulk visibility to the same quest IDs used by the view', () => {
+      const store = usePreferencesStore();
+      store.$patch({
+        hiddenTaskIds: [retired, 'unmapped'],
+        mapHiddenTaskIds: [retired, 'unmapped'],
+      });
+      loadPvpCatalog();
+      store.showOnlyMapTask(canonical, [canonical, 'other-on-map']);
+      expect(store.getMapHiddenTaskIds).toEqual(['unmapped', 'other-on-map']);
+      store.$patch({ mapHiddenTaskIds: [retired, 'unmapped'] });
+      store.clearMapTaskVisibility([canonical]);
+      store.unhideTasks([canonical]);
+      expect(store.hiddenTaskIds).toEqual(['unmapped']);
+      expect(store.mapHiddenTaskIds).toEqual(['unmapped']);
+    });
+    it('keeps preferences visible when another mode restores a pre-cutover catalog from cache', () => {
+      const store = usePreferencesStore();
+      const metadata = useMetadataStore();
+      const catalog = (id: string) => ({
+        tasks: [{ id, name: 'Quest', objectives: [] } as Task],
+        maps: [],
+        traders: [],
+      });
+      metadata.processTasksCoreData({ ...catalog(canonical), taskIdAliases: aliases }, true);
+      const saved = [seasonalCanonical, seasonalRetired, 'unmapped'];
+      store.$patch({ pinnedTaskIds: saved, hiddenTaskIds: saved, mapHiddenTaskIds: saved });
+      metadata.currentGameMode = 'seasonal';
+      metadata.processTasksCoreData(catalog(seasonalRetired));
+      expect(metadata.taskById.has(seasonalRetired)).toBe(true);
+      expect(store.getPinnedTaskIds).toEqual([seasonalRetired, 'unmapped']);
+      expect(store.getHiddenTaskIds).toEqual([seasonalRetired, 'unmapped']);
+      expect(store.getMapHiddenTaskIds).toEqual([seasonalRetired, 'unmapped']);
+      expect(store.pinnedTaskIds).toEqual(saved);
+      store.togglePinnedTask(seasonalRetired);
+      expect(store.pinnedTaskIds).toEqual(['unmapped']);
     });
   });
   describe('Actions - Pinned Tasks', () => {

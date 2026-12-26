@@ -5,7 +5,7 @@
     :class="
       hiddenCount > 0
         ? 'border-warning-500/40 bg-warning-500/10'
-        : 'bg-surface-900/50 border-white/8'
+        : 'bg-surface-900/50 border-line-subtle'
     "
   >
     <div class="flex min-w-0 flex-1 items-center gap-2">
@@ -35,7 +35,7 @@
         <select
           :id="reputationFilterId"
           v-model="minimumReputation"
-          class="bg-surface-800 border-surface-700 text-surface-100 focus-visible:ring-primary-500 min-h-7 rounded-md border px-2 text-xs focus-visible:ring-2"
+          class="bg-surface-800 border-surface-700 text-surface-100 focus-visible:ring-primary-400 min-h-7 rounded-md border px-2 text-xs focus-visible:ring-2"
         >
           <option :value="null">
             {{ t('page.tasks.map.raid_plan.any_reward', 'Any reward') }}
@@ -98,14 +98,14 @@
                 v-for="row in rows"
                 :key="row.task.id"
                 data-testid="map-raid-plan-row"
-                class="group flex h-8 items-center gap-1 rounded-md pr-1 hover:bg-white/5"
+                class="group hover:bg-state-hover flex h-8 items-center gap-1 rounded-md pr-1"
               >
                 <button
                   type="button"
                   role="checkbox"
                   data-testid="map-raid-plan-row-toggle"
                   :aria-checked="row.isShown"
-                  class="focus-visible:ring-primary-500 flex h-full min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 text-left focus:outline-none focus-visible:ring-2"
+                  class="focus-visible:ring-primary-400 flex h-full min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 text-left focus:outline-none focus-visible:ring-2"
                   @click="preferencesStore.toggleMapHiddenTask(row.task.id)"
                 >
                   <UIcon

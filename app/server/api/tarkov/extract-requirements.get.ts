@@ -1,10 +1,11 @@
+import { isOverlayConfigured } from '@/server/utils/overlayAuth';
 import {
   isExtractCuesSection,
   isExtractRequirementsSection,
   type ExtractRuleData,
 } from '@/utils/extractRuleData';
 import type { OverlayData } from '~/server/utils/overlayTypes';
-import { shouldBypassCache } from '~/server/utils/edgeCache';
+import { shouldBypassCache } from '~/server/utils/cacheBypass';
 import { fetchOverlay } from '~/server/utils/overlay';
 import { setOverlayResponseHeaders } from '~/server/utils/overlayResponseHeaders';
 /**
@@ -18,6 +19,10 @@ const projectExtractRuleData = (overlay: OverlayData): ExtractRuleData | null =>
     ? { requirements: overlay.extractRequirements, cues: overlay.extractCues }
     : null;
 export default defineEventHandler(async (event) => {
+  if (import.meta.dev && !isOverlayConfigured(process.env.OVERLAY_URL)) {
+    setHeader(event, 'Cache-Control', 'no-store');
+    return { data: null };
+  }
   try {
     const { overlay, meta } = await fetchOverlay(shouldBypassCache(event));
     if (!overlay)

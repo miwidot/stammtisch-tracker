@@ -25,6 +25,7 @@ export const serveProfileShell = async (event: H3Event, accepts: (pathname: stri
     'Content-Security-Policy': buildAppContentSecurityPolicy({
       supabaseUrl: config.supabaseUrl,
       clientLogSinkUrl: config.clientLogSinkUrl,
+      leaderboardBaseUrl: config.leaderboardBaseUrl,
       turnstileSiteKey: config.turnstileSiteKey || config.tarkovAccessSiteKey,
     }),
   });

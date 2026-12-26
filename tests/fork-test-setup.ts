@@ -14,4 +14,5 @@ vi.mock('@/utils/forkConfig', () => ({
   SUPPORTER_UI_ENABLED: true,
   API_ACTIVITY_ENABLED: true,
   PROFILE_HANDLE_RENAME_ENABLED: true,
+  LEADERBOARDS_ENABLED: true,
 }));

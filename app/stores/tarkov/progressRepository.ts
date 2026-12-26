@@ -101,6 +101,8 @@ const finite: ValueCheck = (value) =>
 const text: ValueCheck = (value) => requireShape(typeof value === 'string', 'owner');
 const boolean: ValueCheck = (value) => requireShape(typeof value === 'boolean', 'owner');
 const counter: ValueCheck = (value) => requireCounter(value, 'owner');
+const positiveCounter: ValueCheck = (value) =>
+  requireShape(typeof value === 'number' && Number.isSafeInteger(value) && value > 0, 'owner');
 const optional =
   (check: ValueCheck): ValueCheck =>
   (value, work) => {
@@ -158,6 +160,7 @@ const task: ValueCheck = (value, work) =>
     {
       complete: optional(boolean),
       failed: optional(boolean),
+      active: optional(boolean),
       timestamp: optional(finite),
       manual: optional(boolean),
     },
@@ -178,6 +181,7 @@ const activityTypes = { task: true, hideout: true, item: true, system: true } sa
   true
 >;
 const activityActions = {
+  active: true,
   complete: true,
   uncomplete: true,
   fail: true,
@@ -230,8 +234,12 @@ const modeChecks = {
   traders: map((value, work) => fields(value, { level: finite, reputation: finite }, work)),
   skills: map(finite),
   prestigeLevel: finite,
+  prestigeStartedAt: optional(counter),
   progressEpoch: optional(counter),
   skillOffsets: map(finite),
+  achievements: optional(
+    map((value, work) => fields(value, { complete: boolean, timestamp: positiveCounter }, work))
+  ),
   storyChapters: map(chapter),
   lastApiUpdate: optional(apiUpdate),
   apiUpdateHistory: optional(list(apiUpdate)),
@@ -304,12 +312,6 @@ const decodeSnapshot = (
     ? { ...snapshot, state: stripLegacyStateOffsets(snapshot.state) }
     : snapshot;
 };
-/** Validation for portable recovery records; never treats supplied data as an absent IDB key. */
-export const validateProgressRepositorySnapshot = (
-  value: unknown,
-  owner: string | null,
-  work?: ValidationWork
-): ProgressRepositorySnapshot => decodeSnapshot({ exists: true, value }, owner, work);
 const ownerKey = (owner: Owner): string => `owner:${JSON.stringify(owner)}`;
 const emptySnapshot = (owner: Owner): ProgressRepositorySnapshot => ({
   version: 1,

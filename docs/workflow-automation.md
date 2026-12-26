@@ -5,6 +5,16 @@
 owns preview policy, and [contributing](contributing.md) owns local setup and PR conventions.
 [AGENTS.md](../AGENTS.md) defines required checks and review authority.
 
+## Lighthouse PR checks
+
+See the [PR Checks workflow inventory](../.github/workflows/README.md#pr-checks-pr-checksyml)
+for the Lighthouse trigger rules.
+
+The local Pages server uses verified production catalog snapshots for the anonymous
+English PvP session on `/`, `/tasks`, and `/hideout`. The seed includes the PvE
+objective counts requested for comparison and publishes only its stored entries in
+the local catalog manifest.
+
 ## Discovery brief
 
 Use `pnpm run brief --file <path>`, `--symbol <file:export>`, or `--base <ref>` for consumers,
@@ -32,10 +42,11 @@ lock recovery, and command cleanup live in
 
 1. Verify automatic Codex reviews are disabled in the repository/dashboard settings.
 2. Keep automatic initial CodeRabbit reviews enabled and incremental reviews disabled as configured
-   in `.coderabbit.yaml`. Verify exclusions on translation-only and mixed translation/code PRs.
-   `greptile.json` skips PRs whose title or description contains "update translations from
-   Crowdin" (narrower than CodeRabbit's `Crowdin` title keyword; only Crowdin Sync uses that
-   title, and any PR using it loses Greptile review) and ignores the non-English locale files.
+   in `.coderabbit.yaml`. Skip drafts, Dependabot authors and titles containing `Crowdin` (the
+   `locales` sync). These are author/title filters, not source-branch patterns; `base_branches`
+   matches merge targets. Verify exclusions on translation-only and mixed translation/code PRs.
+   A skipped review is not admission evidence. The bot workflows wait for the trusted publisher;
+   a final exact-head review or approval hold requires review, not a longer polling timeout.
    Fix translation wording in Crowdin; review threads on a Crowdin PR hold Review Admission, and
    each sync rebuilds `locales`, so in-repo edits do not persist.
 3. Retain manual reviewer access. Record representative PR links and observed dashboard settings;

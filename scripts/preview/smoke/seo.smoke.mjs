@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { RESOURCES } from '@/features/resources/resourceData';
+import { RESOURCES } from '@/utils/resources/resourceData';
 import { STORAGE_KEYS } from '@/utils/storageKeys';
 import { previewGet, protectPreviewBrowser } from './access.mjs';
 import { previewOrigin } from './readiness.mjs';
@@ -27,6 +27,9 @@ const publicPages = {
 };
 const privatePages = {
   '/tasks/traders': 'tasks_traders',
+  '/traders': 'traders',
+  '/traders/tasks': 'trader_tasks',
+  '/traders/unlocks': 'trader_unlocks',
   '/tasks/maps': 'tasks_maps',
   '/tasks/graph': 'tasks_graph',
   '/settings': 'settings',
@@ -186,7 +189,17 @@ test('legacy aliases remain HTTP 301 redirects', async ({ request }) => {
     expect(response.status()).toBe(301);
   }
 });
-test('handle links use the private profile shell and load the public mode', async ({
+test('shared profile paths accept normalized mode letters and reject encoded separators', async ({
+  request,
+}) => {
+  const profile = '/profile/11111111-1111-4111-8111-111111111111';
+  const canonical = await previewGet(request, `${origin}${profile}/%70vp`, origin);
+  expect(canonical.status()).toBe(200);
+  const malformed = await previewGet(request, `${origin}${profile}%2Fpvp`, origin);
+  expect(malformed.status()).toBe(404);
+});
+test('handle links use the private shell, load the public mode, and copy the share URL', async ({
+  context,
   page,
   request,
 }) => {
@@ -208,7 +221,14 @@ test('handle links use the private profile shell and load the public mode', asyn
   expect(await response?.headerValue('cache-control')).toBe('no-store');
   expect(await response?.headerValue('x-robots-tag')).toBe('noindex, nofollow');
   await expect(page.getByRole('heading', { name: 'Preview Player' })).toBeVisible();
-  await expect(page.getByText(`${origin}/@preview_player`, { exact: true })).toBeVisible();
+  await expect(page.locator('[data-profile-mode="pve"]')).toHaveAttribute('aria-pressed', 'true');
+  const shareUrl = `${origin}/@preview_player`;
+  const copyLink = page
+    .getByRole('button', { name: shareUrl, exact: true })
+    .or(page.getByRole('button', { name: english.page.profile.copy_profile_link, exact: true }));
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
+  await copyLink.click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(shareUrl);
 });
 test('public to private to public navigation restores metadata', async ({ page }) => {
   await page.goto(`${origin}/resources/ratscanner`, { waitUntil: 'networkidle' });

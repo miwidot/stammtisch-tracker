@@ -18,15 +18,14 @@ import {
   sanitizeManualActivityEpoch,
   sanitizeManualActivityHistory,
   sanitizeOwnedProgressData,
+  sanitizePrestigeStartedAt,
 } from '@/utils/progressSanitizers';
 import { mergeTaskAvailability } from '@/utils/taskAvailabilityConfirmation';
 import type { ManualActivityEntry, TaskCompletion, TraderProgress } from '@/types/progress';
 import type { RawTaskCompletion } from '@/utils/taskStatus';
 const API_UPDATE_HISTORY_LIMIT = 50;
 type CountableEntry = { count?: number; complete?: boolean; timestamp?: number };
-type HideoutModuleEntry = UserProgressData['hideoutModules'][string];
 type StoryChapterEntry = UserProgressData['storyChapters'][string];
-type StoryObjectiveEntry = NonNullable<StoryChapterEntry['objectives']>[string];
 type TimestampedCompletionEntry = { complete?: boolean; timestamp?: number };
 export const coerceGameMode = (mode?: string | null): GameMode => {
   return Object.values(GAME_MODES).includes(mode as GameMode) ? (mode as GameMode) : GAME_MODES.PVP;
@@ -49,6 +48,7 @@ const PROGRESS_MAP_KEYS = [
   'taskObjectives',
   'hideoutParts',
   'hideoutModules',
+  'achievements',
   'storyChapters',
   'taskAvailability',
 ] as const;
@@ -121,107 +121,119 @@ const warnDroppedStoryChapters = (
     remoteEpoch,
   });
 };
+/**
+ * Orders two entries by clock: a missing clock counts as 0 and a tie favors `remote`. A NaN
+ * clock fails every comparison, so `local` is then newer and `latest` is NaN.
+ */
+const orderByTimestamp = <T extends { timestamp?: number }>(local: T, remote: T) => {
+  const localTs = local.timestamp ?? 0;
+  const remoteTs = remote.timestamp ?? 0;
+  const [newer, older] =
+    remoteTs >= localTs ? ([remote, local] as const) : ([local, remote] as const);
+  return { newer, older, latest: Math.max(localTs, remoteTs), tied: localTs === remoteTs };
+};
+/** The newer side's boolean `complete`, else the older side's; undefined when neither has one. */
+const knownCompletion = (
+  newer: TimestampedCompletionEntry,
+  older: TimestampedCompletionEntry
+): boolean | undefined => {
+  if (typeof newer.complete === 'boolean') return newer.complete;
+  return typeof older.complete === 'boolean' ? older.complete : undefined;
+};
+/** A shallow copy of whichever side exists (falsy counts as missing); undefined for neither. */
+const copyPresentEntry = <T extends object>(
+  local: T | undefined,
+  remote: T | undefined
+): T | undefined => {
+  const present = local || remote;
+  return present ? { ...present } : undefined;
+};
+/** Keeps only a known completion flag and a positive clock. */
+const timestampedCompletion = (
+  complete: boolean | undefined,
+  latest: number
+): TimestampedCompletionEntry => ({
+  ...(complete === undefined ? {} : { complete }),
+  ...(latest > 0 ? { timestamp: latest } : {}),
+});
 const mergeTimestampedCompletion = <T extends TimestampedCompletionEntry>(
   local: T | undefined,
   remote: T | undefined
 ): T | undefined => {
-  if (!local && !remote) return undefined;
-  if (!local) return { ...remote } as T;
-  if (!remote) return { ...local } as T;
-  const localTs = local.timestamp ?? 0;
-  const remoteTs = remote.timestamp ?? 0;
-  const newer = remoteTs >= localTs ? remote : local;
-  const older = newer === remote ? local : remote;
-  const merged: TimestampedCompletionEntry = {};
-  if (typeof newer.complete === 'boolean') {
-    merged.complete = newer.complete;
-  } else if (typeof older.complete === 'boolean') {
-    merged.complete = older.complete;
+  if (!local || !remote) return copyPresentEntry(local, remote);
+  const { newer, older, latest } = orderByTimestamp(local, remote);
+  return timestampedCompletion(knownCompletion(newer, older), latest) as T;
+};
+type EntryMap<T> = Record<string, T> | undefined;
+const unionKeys = (local: object | undefined, remote: object | undefined): Set<string> =>
+  new Set([...Object.keys(local || {}), ...Object.keys(remote || {})]);
+/** Every id of either map, local ids first, with the entry each side holds for it. */
+const entryPairs = <T>(local: EntryMap<T>, remote: EntryMap<T>) =>
+  [...unionKeys(local, remote)].map((id) => [id, local?.[id], remote?.[id]] as const);
+/** Merges two id-keyed maps entry by entry; ids whose merge is falsy are dropped. */
+const mergeEntryMaps = <T, R>(
+  local: EntryMap<T>,
+  remote: EntryMap<T>,
+  mergeEntry: (local: T | undefined, remote: T | undefined) => R | undefined
+): Record<string, R> => {
+  const merged: Record<string, R> = {};
+  for (const [id, localEntry, remoteEntry] of entryPairs(local, remote)) {
+    const resolved = mergeEntry(localEntry, remoteEntry);
+    if (resolved) merged[id] = resolved;
   }
-  const latestTimestamp = Math.max(localTs, remoteTs);
-  if (latestTimestamp > 0) {
-    merged.timestamp = latestTimestamp;
-  }
-  return merged as T;
+  return merged;
+};
+/** Any objective id on either side yields a merged objectives map, even an empty one. */
+const mergeChapterObjectives = (
+  local: StoryChapterEntry['objectives'],
+  remote: StoryChapterEntry['objectives']
+) => (unionKeys(local, remote).size > 0 ? { objectives: mergeCompletionMap(local, remote) } : {});
+const mergeStoryChapter = (
+  local: StoryChapterEntry | undefined,
+  remote: StoryChapterEntry | undefined
+): StoryChapterEntry | undefined => {
+  const chapter = mergeTimestampedCompletion(local, remote);
+  if (chapter)
+    Object.assign(chapter, mergeChapterObjectives(local?.objectives, remote?.objectives));
+  return chapter;
 };
 export const mergeStoryChapterProgress = (
   local: UserProgressData['storyChapters'] | undefined,
   remote: UserProgressData['storyChapters'] | undefined
-): UserProgressData['storyChapters'] => {
-  const allChapterIds = new Set([...Object.keys(local || {}), ...Object.keys(remote || {})]);
-  const merged: UserProgressData['storyChapters'] = {};
-  for (const chapterId of allChapterIds) {
-    const localChapter = local?.[chapterId];
-    const remoteChapter = remote?.[chapterId];
-    const mergedChapter = mergeTimestampedCompletion<StoryChapterEntry>(
-      localChapter,
-      remoteChapter
-    );
-    if (!mergedChapter) continue;
-    const allObjectiveIds = new Set([
-      ...Object.keys(localChapter?.objectives || {}),
-      ...Object.keys(remoteChapter?.objectives || {}),
-    ]);
-    if (allObjectiveIds.size > 0) {
-      const mergedObjectives: NonNullable<StoryChapterEntry['objectives']> = {};
-      for (const objectiveId of allObjectiveIds) {
-        const mergedObjective = mergeTimestampedCompletion<StoryObjectiveEntry>(
-          localChapter?.objectives?.[objectiveId],
-          remoteChapter?.objectives?.[objectiveId]
-        );
-        if (mergedObjective) {
-          mergedObjectives[objectiveId] = mergedObjective;
-        }
-      }
-      mergedChapter.objectives = mergedObjectives;
-    }
-    merged[chapterId] = mergedChapter;
-  }
-  return merged;
+): UserProgressData['storyChapters'] => mergeEntryMaps(local, remote, mergeStoryChapter);
+export const mergeCompletionMap = <T extends TimestampedCompletionEntry>(
+  local: Record<string, T> | undefined,
+  remote: Record<string, T> | undefined
+): Record<string, T> => mergeEntryMaps(local, remote, mergeTimestampedCompletion<T>);
+const newestCount = (newer: CountableEntry, older: CountableEntry): number =>
+  newer.count ?? older.count ?? 0;
+const largestCount = (local: CountableEntry, remote: CountableEntry): number =>
+  Math.max(local.count || 0, remote.count || 0);
+/** Always writes `complete`, `count` and `timestamp`; a zero or NaN clock is kept as undefined. */
+const mergeCountableEntry = (
+  local: CountableEntry,
+  remote: CountableEntry,
+  preferNewerCount: boolean
+): CountableEntry => {
+  const { newer, older, latest } = orderByTimestamp(local, remote);
+  return {
+    complete: knownCompletion(newer, older) ?? false,
+    count: preferNewerCount ? newestCount(newer, older) : largestCount(local, remote),
+    timestamp: latest || undefined,
+  };
 };
-const mergeHideoutModules = (
-  local: UserProgressData['hideoutModules'] | undefined,
-  remote: UserProgressData['hideoutModules'] | undefined
-): UserProgressData['hideoutModules'] => {
-  const allModuleIds = new Set([...Object.keys(local || {}), ...Object.keys(remote || {})]);
-  const merged: UserProgressData['hideoutModules'] = {};
-  for (const moduleId of allModuleIds) {
-    const resolved = mergeTimestampedCompletion<HideoutModuleEntry>(
-      local?.[moduleId],
-      remote?.[moduleId]
-    );
-    if (resolved) {
-      merged[moduleId] = resolved;
-    }
-  }
-  return merged;
-};
+/** One-sided entries keep their original object; a present remote value, even null, wins. */
 const mergeCountableObjects = <T extends Record<string, CountableEntry>>(
   local: T | undefined,
   remote: T | undefined,
   preferNewerCount = false
 ): T => {
-  const merged = { ...local, ...remote } as T;
-  for (const id of Object.keys(merged)) {
-    const l = local?.[id];
-    const r = remote?.[id];
-    if (l && r) {
-      const localTs = l.timestamp ?? 0;
-      const remoteTs = r.timestamp ?? 0;
-      const newer = remoteTs >= localTs ? r : l;
-      const older = newer === r ? l : r;
-      const newerHasComplete = typeof newer.complete === 'boolean';
-      const olderHasComplete = typeof older.complete === 'boolean';
-      merged[id as keyof T] = {
-        complete: newerHasComplete ? newer.complete : olderHasComplete ? older.complete : false,
-        count: preferNewerCount
-          ? (newer.count ?? older.count ?? 0)
-          : Math.max(l.count || 0, r.count || 0),
-        timestamp: Math.max(localTs, remoteTs) || undefined,
-      } as T[keyof T];
-    }
+  const merged: Record<string, CountableEntry> = { ...local, ...remote };
+  for (const [id, localEntry, remoteEntry] of entryPairs<CountableEntry>(local, remote)) {
+    if (localEntry && remoteEntry)
+      merged[id] = mergeCountableEntry(localEntry, remoteEntry, preferNewerCount);
   }
-  return merged;
+  return merged as T;
 };
 const normalizeTaskCompletionEntry = (
   completion: RawTaskCompletion
@@ -234,6 +246,9 @@ const normalizeTaskCompletionEntry = (
     complete: completion.complete === true,
     failed: completion.failed === true,
   };
+  if (typeof completion.active === 'boolean') {
+    normalized.active = completion.active;
+  }
   if (typeof completion.timestamp === 'number') {
     normalized.timestamp = completion.timestamp;
   }
@@ -341,6 +356,19 @@ export const mergeManualActivityHistory = (
     ]),
   };
 };
+/**
+ * An equal-time nonterminal legacy entry retains a known flag. A newer entry must not inherit the older entry's flag: a terminal entry
+ * clears it, and an open entry leaves acceptance unknown.
+ */
+const reconcileInheritedActive = (
+  merged: TaskCompletion,
+  base: TaskCompletion,
+  sameTimestamp: boolean
+): void => {
+  if (typeof base.active === 'boolean' || typeof merged.active !== 'boolean') return;
+  if (base.complete === true || base.failed === true) merged.active = false;
+  else if (!sameTimestamp) delete merged.active;
+};
 type ReputationCheckpoint = NonNullable<TraderProgress['reputationCheckpoint']>;
 const sameManualCorrection = (left: ReputationCheckpoint, right: ReputationCheckpoint) =>
   left.manual &&
@@ -376,6 +404,25 @@ const mergeEftCompletionTime = (local: TaskCompletion, remote: TaskCompletion) =
     remote.eftCompletedAt ?? Infinity
   );
   return Number.isFinite(eftCompletedAt) ? { eftCompletedAt } : {};
+};
+/**
+ * The newer status wins outright (ties favor remote), so a newer `complete: false` undoes an older
+ * completion. Older-only fields survive, and the earliest EFT completion time is kept.
+ */
+const mergeTaskCompletionPair = (local: TaskCompletion, remote: TaskCompletion): TaskCompletion => {
+  const { newer, older, latest, tied } = orderByTimestamp(local, remote);
+  const merged = { ...older, ...newer };
+  reconcileInheritedActive(merged, newer, tied);
+  merged.timestamp = latest;
+  return { ...merged, ...mergeEftCompletionTime(local, remote) };
+};
+const mergeTaskCompletion = (
+  localComp: RawTaskCompletion,
+  remoteComp: RawTaskCompletion
+): TaskCompletion | undefined => {
+  const local = normalizeTaskCompletionEntry(localComp);
+  const remote = normalizeTaskCompletionEntry(remoteComp);
+  return local && remote ? mergeTaskCompletionPair(local, remote) : (local ?? remote);
 };
 const newerCheckpoint = (local: ReputationCheckpoint, remote: ReputationCheckpoint) => {
   const manualDifference = Number(Boolean(local.manual)) - Number(Boolean(remote.manual));
@@ -422,9 +469,24 @@ const mergeTraderLoyalty = (local: TraderProgress, remote: TraderProgress) => {
       level: Math.max(local.level || 1, remote.level || 1),
       ...(local.automaticLoyalty && remote.automaticLoyalty ? { automaticLoyalty: true } : {}),
     };
-  const { level, automaticLoyalty, loyaltyUpdatedAt } = localTime > remoteTime ? local : remote;
-  return { level, automaticLoyalty, loyaltyUpdatedAt };
+  const { level, automaticLoyalty, loyaltyUpdatedAt, resumeOnEligibility } =
+    localTime > remoteTime ? local : remote;
+  return { level, automaticLoyalty, loyaltyUpdatedAt, resumeOnEligibility };
 };
+/**
+ * A start time belongs to one prestige level, so only a side at the merged level can supply it.
+ * At that level a set time wins over an unset one: an unset 0 is also every copy's default (guest
+ * data, offline devices), so it must not erase a real start time.
+ */
+export const mergePrestigeStartedAt = (
+  local: UserProgressData,
+  remote: UserProgressData,
+  prestigeLevel: number
+): number =>
+  [remote, local]
+    .filter((side) => (side.prestigeLevel || 0) === prestigeLevel)
+    .map((side) => sanitizePrestigeStartedAt(side.prestigeStartedAt))
+    .find((time) => time > 0) ?? 0;
 export function mergeProgressData(
   local: UserProgressData | undefined,
   remote: UserProgressData | undefined,
@@ -457,27 +519,6 @@ export function mergeProgressData(
     );
     return { ...structuredClone(local), progressEpoch: localEpoch };
   }
-  const mergeTaskCompletion = (
-    localComp: RawTaskCompletion,
-    remoteComp: RawTaskCompletion
-  ): TaskCompletion | undefined => {
-    const normalizedLocal = normalizeTaskCompletionEntry(localComp);
-    const normalizedRemote = normalizeTaskCompletionEntry(remoteComp);
-    if (!normalizedLocal) return normalizedRemote;
-    if (!normalizedRemote) return normalizedLocal;
-    const localTs = normalizedLocal.timestamp ?? 0;
-    const remoteTs = normalizedRemote.timestamp ?? 0;
-    const base = remoteTs >= localTs ? normalizedRemote : normalizedLocal;
-    const other = remoteTs >= localTs ? normalizedLocal : normalizedRemote;
-    const merged = { ...other, ...base };
-    const newerExplicitlySetsFalse =
-      Object.prototype.hasOwnProperty.call(base, 'complete') && base.complete === false;
-    if ((normalizedLocal.complete || normalizedRemote.complete) && !newerExplicitlySetsFalse) {
-      merged.complete = true;
-    }
-    merged.timestamp = Math.max(localTs, remoteTs);
-    return { ...merged, ...mergeEftCompletionTime(normalizedLocal, normalizedRemote) };
-  };
   const resolveApiUpdate = (
     localUpdate?: ApiUpdateMeta,
     remoteUpdate?: ApiUpdateMeta
@@ -488,40 +529,31 @@ export function mergeProgressData(
     if (!normalizedRemote) return normalizedLocal;
     return pickApiUpdate(normalizedLocal, normalizedRemote);
   };
+  const mergedPrestigeLevel = Math.max(local.prestigeLevel || 0, remote.prestigeLevel || 0);
   const mergedState: UserProgressData = {
     ...local,
     ...remote,
     progressEpoch: localEpoch,
     level: Math.max(local.level || 1, remote.level || 1),
-    prestigeLevel: Math.max(local.prestigeLevel || 0, remote.prestigeLevel || 0),
+    prestigeLevel: mergedPrestigeLevel,
+    prestigeStartedAt: mergePrestigeStartedAt(local, remote, mergedPrestigeLevel),
     displayName: remote.displayName || local.displayName,
     pmcFaction: remote.pmcFaction || local.pmcFaction,
     lastApiUpdate: resolveApiUpdate(local.lastApiUpdate, remote.lastApiUpdate),
     apiUpdateHistory: mergeApiUpdateHistory(local, remote),
     ...mergeManualActivityHistory(local, remote),
-    taskCompletions: (() => {
-      const allKeys = new Set([
-        ...Object.keys(local.taskCompletions || {}),
-        ...Object.keys(remote.taskCompletions || {}),
-      ]);
-      const merged: UserProgressData['taskCompletions'] = {};
-      for (const id of allKeys) {
-        const resolved = mergeTaskCompletion(
-          local.taskCompletions?.[id],
-          remote.taskCompletions?.[id]
-        );
-        if (resolved) {
-          merged[id] = resolved;
-        }
-      }
-      return merged;
-    })(),
+    taskCompletions: mergeEntryMaps(
+      local.taskCompletions,
+      remote.taskCompletions,
+      mergeTaskCompletion
+    ),
     taskObjectives: mergeCountableObjects(
       local.taskObjectives,
       remote.taskObjectives,
       preferNewerCount
     ),
-    hideoutModules: mergeHideoutModules(local.hideoutModules, remote.hideoutModules),
+    achievements: mergeCompletionMap(local.achievements, remote.achievements),
+    hideoutModules: mergeCompletionMap(local.hideoutModules, remote.hideoutModules),
     hideoutParts: mergeCountableObjects(local.hideoutParts, remote.hideoutParts, preferNewerCount),
     storyChapters: mergeStoryChapterProgress(local.storyChapters, remote.storyChapters),
     taskAvailability: mergeTaskAvailability(local.taskAvailability, remote.taskAvailability),

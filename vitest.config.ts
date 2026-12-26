@@ -27,6 +27,7 @@ export default defineVitestConfig({
     setupFiles: ['./tests/test-setup.ts', './tests/fork-test-setup.ts'],
     exclude: [
       ...configDefaults.exclude,
+      'scripts/production/*.spec.mjs',
       ...(versionedApi ? [] : ['workers/contract-tests/**']),
       '**/*.deno.test.ts',
       '**/node_modules/**',
@@ -90,7 +91,7 @@ export default defineVitestConfig({
                 functions: 100,
                 branches: 85,
               },
-              'app/composables/useTaskRepair.ts': {
+              'app/features/tasks/composables/useTaskRepair.ts': {
                 lines: 90,
                 statements: 90,
                 functions: 85,

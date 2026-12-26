@@ -4,6 +4,11 @@ import { coerceGameMode } from '@/stores/tarkov/progressMerge';
 import { useMetadataStore } from '@/stores/useMetadata';
 import { usePreferencesStore } from '@/stores/usePreferences';
 import { SPECIAL_STATIONS } from '@/utils/constants';
+import {
+  hasTraderRequirement,
+  meetsTraderRequirement,
+  traderRequirementValue,
+} from '@/utils/hideoutTraderRequirements';
 import { logger } from '@/utils/logger';
 import {
   buildSkillKeyAliases,
@@ -11,8 +16,18 @@ import {
   getCanonicalSkillKey,
   resolveSkillKey,
 } from '@/utils/skillHelpers';
-import { compareRequirement, MAX_TRADER_LEVEL } from '@/utils/taskRequirements';
-import type { GameEdition, HideoutStation, Task } from '@/types/tarkov';
+import {
+  effectiveTraderStanding,
+  traderCatalogForMode,
+  usesAutomaticTraderLoyalty,
+} from '@/utils/traderProgress';
+import type {
+  GameEdition,
+  HideoutStation,
+  SkillLevelReward,
+  Task,
+  TraderRequirement,
+} from '@/types/tarkov';
 type TarkovStoreInstance = UserState & {
   $state: UserState;
   $patch(partialOrMutator: Partial<UserState> | ((state: UserState) => void)): void;
@@ -59,7 +74,8 @@ type HideoutCheckOptions = {
   requireTraderLoyalty: boolean;
   skills: Record<string, number>;
   skillKeyAliases: ReadonlyMap<string, string>;
-  traders: Record<string, { level?: number }>;
+  traders: UserProgressData['traders'];
+  preserveUnresolvedTraderStanding: boolean;
 };
 const checkStationReqsMet = (
   module: HideoutModuleMeta,
@@ -86,140 +102,172 @@ const checkSkillReqsMet = (module: HideoutModuleMeta, options: HideoutCheckOptio
     }) ?? true
   );
 };
-const loyaltyLevels = Array.from({ length: MAX_TRADER_LEVEL }, (_, index) => index + 1);
-const checkTraderReqsMet = (module: HideoutModuleMeta, options: HideoutCheckOptions): boolean => {
-  if (!options.requireTraderLoyalty) return true;
-  return (
-    module.traderRequirements?.every((req) => {
-      if (!req?.trader?.id || typeof req?.value !== 'number') return true;
-      const playerTraderLevel = options.traders?.[req.trader.id]?.level ?? 1;
-      // Building is permanent when loyalty increases past an upper-bound requirement.
-      const compareMethod = req.compareMethod ?? '>=';
-      return (
-        compareRequirement(playerTraderLevel, compareMethod, req.value) ||
-        loyaltyLevels.some(
-          (level) =>
-            level <= playerTraderLevel && compareRequirement(level, compareMethod, req.value)
-        )
-      );
-    }) ?? true
+const isUnresolvedStanding = (
+  requirement: TraderRequirement,
+  standing: UserProgressData['traders'][string] | undefined
+) =>
+  requirement.requirementType === 'reputation' ||
+  usesAutomaticTraderLoyalty(standing) ||
+  standing?.resumeOnEligibility === true;
+const canRetainTraderRequirement = (
+  requirement: TraderRequirement,
+  options: HideoutCheckOptions
+): boolean => {
+  if (!hasTraderRequirement(requirement)) return true;
+  const standing = options.traders[requirement.trader.id];
+  // Never revoke saved upgrades based on a fallback while the current mode's catalog loads.
+  if (options.preserveUnresolvedTraderStanding && isUnresolvedStanding(requirement, standing))
+    return true;
+  return meetsTraderRequirement(requirement, standing, true);
+};
+const checkTraderReqsMet = (module: HideoutModuleMeta, options: HideoutCheckOptions): boolean =>
+  !options.requireTraderLoyalty ||
+  module.traderRequirements.every((req) => canRetainTraderRequirement(req, options));
+type TierValidationContext = {
+  baseLevels: Map<string, number>;
+  completedModuleIds: Set<string>;
+  modulesByStation: Map<string, HideoutModuleMeta[]>;
+  options: HideoutCheckOptions;
+};
+type TierValidationPass = TierValidationContext & { stationLevels: Map<string, number> };
+type TierValidationState = { stationLevels: Map<string, number>; validModules: Set<string> };
+type TierValidationRules = Pick<TierValidationContext, 'completedModuleIds' | 'options'> & {
+  edition: GameEdition | undefined;
+};
+const isTierBuilt = (module: HideoutModuleMeta, pass: TierValidationPass): boolean =>
+  pass.completedModuleIds.has(module.id) &&
+  checkStationReqsMet(module, pass.stationLevels, pass.options) &&
+  checkSkillReqsMet(module, pass.options) &&
+  checkTraderReqsMet(module, pass.options);
+// Negated so a tier whose level is not a number counts as an upgrade, as it always has.
+const isUpgradeTier = (module: HideoutModuleMeta, baseLevel: number) =>
+  !(module.level <= baseLevel);
+/**
+ * A station's tiers in level order, up to the first tier above the base level that is not
+ * built. Tiers at or below the base level never stop the walk.
+ */
+const walkStationTiers = (
+  stationId: string,
+  baseLevel: number,
+  pass: TierValidationPass
+): HideoutModuleMeta[] => {
+  const tiers = pass.modulesByStation.get(stationId) ?? [];
+  const blockedAt = tiers.findIndex(
+    (module) => isUpgradeTier(module, baseLevel) && !isTierBuilt(module, pass)
   );
+  return blockedAt === -1 ? tiers : tiers.slice(0, blockedAt);
+};
+const resolveStationTiers = (stationId: string, pass: TierValidationPass) => {
+  const baseLevel = pass.baseLevels.get(stationId) ?? 0;
+  const walked = walkStationTiers(stationId, baseLevel, pass);
+  const upgrades = walked.filter((module) => isUpgradeTier(module, baseLevel));
+  return {
+    level: upgrades[upgrades.length - 1]?.level ?? baseLevel,
+    validModuleIds: walked
+      .filter((module) => pass.completedModuleIds.has(module.id))
+      .map((module) => module.id),
+  };
 };
 const computeNextLevelsAndValidModules = (
   stations: HideoutStation[],
-  modulesByStation: Map<string, HideoutModuleMeta[]>,
-  baseLevels: Map<string, number>,
-  stationLevels: Map<string, number>,
-  completedModuleIds: Set<string>,
-  options: HideoutCheckOptions
-): { nextLevels: Map<string, number>; nextValidModules: Set<string> } => {
-  const nextLevels = new Map(baseLevels);
-  const nextValidModules = new Set<string>();
+  pass: TierValidationPass
+): TierValidationState => {
+  const stationLevels = new Map(pass.baseLevels);
+  const validModules = new Set<string>();
   for (const station of stations) {
-    const baseLevel = baseLevels.get(station.id) ?? 0;
-    let currentLevel = baseLevel;
-    const stationModules = modulesByStation.get(station.id) ?? [];
-    for (const module of stationModules) {
-      if (module.level <= baseLevel) {
-        if (completedModuleIds.has(module.id)) {
-          nextValidModules.add(module.id);
-        }
-        continue;
-      }
-      if (!completedModuleIds.has(module.id)) break;
-      const stationReqsMet = checkStationReqsMet(module, stationLevels, options);
-      const skillReqsMet = checkSkillReqsMet(module, options);
-      const traderReqsMet = checkTraderReqsMet(module, options);
-      if (stationReqsMet && skillReqsMet && traderReqsMet) {
-        currentLevel = module.level;
-        nextValidModules.add(module.id);
-      } else {
-        break;
-      }
-    }
-    nextLevels.set(station.id, currentLevel);
+    const tiers = resolveStationTiers(station.id, pass);
+    stationLevels.set(station.id, tiers.level);
+    tiers.validModuleIds.forEach((moduleId) => validModules.add(moduleId));
   }
-  return { nextLevels, nextValidModules };
+  return { stationLevels, validModules };
 };
-const resolveValidHideoutModules = (
-  modules: HideoutModuleMeta[],
-  stations: HideoutStation[],
-  completedModuleIds: Set<string>,
-  edition: GameEdition | undefined,
-  options: HideoutCheckOptions
-): { validModules: Set<string>; stationLevels: Map<string, number> } => {
+const groupModulesByStation = (modules: HideoutModuleMeta[]): Map<string, HideoutModuleMeta[]> => {
   const modulesByStation = new Map<string, HideoutModuleMeta[]>();
   for (const module of modules) {
     const list = modulesByStation.get(module.stationId) ?? [];
     list.push(module);
     modulesByStation.set(module.stationId, list);
   }
-  for (const list of modulesByStation.values()) {
-    list.sort((a, b) => a.level - b.level);
-  }
-  const baseLevels = new Map<string, number>();
-  for (const station of stations) {
-    baseLevels.set(station.id, getStationBaseLevel(station, edition));
-  }
-  let stationLevels = new Map(baseLevels);
-  let validModules = new Set<string>();
+  for (const list of modulesByStation.values()) list.sort((a, b) => a.level - b.level);
+  return modulesByStation;
+};
+const isStableValidation = (current: TierValidationState, next: TierValidationState): boolean =>
+  current.stationLevels.size === next.stationLevels.size &&
+  Array.from(current.stationLevels.entries()).every(
+    ([stationId, level]) => next.stationLevels.get(stationId) === level
+  ) &&
+  current.validModules.size === next.validModules.size &&
+  Array.from(current.validModules).every((moduleId) => next.validModules.has(moduleId));
+/** Station levels feed other stations' requirements, so passes repeat until nothing changes. */
+const resolveValidHideoutModules = (
+  modules: HideoutModuleMeta[],
+  stations: HideoutStation[],
+  rules: TierValidationRules
+): TierValidationState => {
+  const modulesByStation = groupModulesByStation(modules);
+  const baseLevels = new Map<string, number>(
+    stations.map((station) => [station.id, getStationBaseLevel(station, rules.edition)])
+  );
+  const context: TierValidationContext = {
+    baseLevels,
+    completedModuleIds: rules.completedModuleIds,
+    modulesByStation,
+    options: rules.options,
+  };
+  let state: TierValidationState = {
+    stationLevels: new Map(baseLevels),
+    validModules: new Set<string>(),
+  };
   const maxIterations = Math.max(5, modules.length * 2);
-  let iterations = 0;
-  for (; iterations < maxIterations; iterations++) {
-    const { nextLevels, nextValidModules } = computeNextLevelsAndValidModules(
-      stations,
-      modulesByStation,
-      baseLevels,
-      stationLevels,
-      completedModuleIds,
-      options
-    );
-    const levelsStable =
-      stationLevels.size === nextLevels.size &&
-      Array.from(stationLevels.entries()).every(
-        ([stationId, level]) => nextLevels.get(stationId) === level
-      );
-    const modulesStable =
-      validModules.size === nextValidModules.size &&
-      Array.from(validModules).every((moduleId) => nextValidModules.has(moduleId));
-    stationLevels = nextLevels;
-    validModules = nextValidModules;
-    if (levelsStable && modulesStable) break;
-  }
-  if (iterations >= maxIterations) {
-    logger.warn('[TarkovStore] Hideout validation hit iteration cap.', {
-      iterations,
-      maxIterations,
-      validModulesCount: validModules.size,
-      stationLevels: Object.fromEntries(stationLevels.entries()),
+  for (let iteration = 0; iteration < maxIterations; iteration++) {
+    const next = computeNextLevelsAndValidModules(stations, {
+      ...context,
+      stationLevels: state.stationLevels,
     });
+    const stable = isStableValidation(state, next);
+    state = next;
+    if (stable) return state;
   }
-  return { validModules, stationLevels };
+  logger.warn('[TarkovStore] Hideout validation hit iteration cap.', {
+    iterations: maxIterations,
+    maxIterations,
+    validModulesCount: state.validModules.size,
+    stationLevels: Object.fromEntries(state.stationLevels.entries()),
+  });
+  return state;
+};
+type SkillLevelEntry = readonly [skillKey: string, level: number];
+/** Only successful quests (complete and not failed) grant their skill rewards. */
+const grantsSkillRewards = (completion: UserProgressData['taskCompletions'][string] | undefined) =>
+  Boolean(completion?.complete && !completion.failed);
+const rewardSkillKey = (reward: SkillLevelReward | undefined): string | null =>
+  getCanonicalSkillKey(reward?.name, reward?.skill?.id);
+const rewardSkillLevels = (task: Task): SkillLevelEntry[] =>
+  (task.finishRewards?.skillLevelReward ?? []).flatMap((reward) => {
+    const skillKey = rewardSkillKey(reward);
+    return skillKey ? [[skillKey, reward.level ?? 0] as const] : [];
+  });
+const sumSkillLevels = (entries: SkillLevelEntry[]): Record<string, number> => {
+  const totals: Record<string, number> = {};
+  for (const [skillKey, level] of entries) totals[skillKey] = (totals[skillKey] ?? 0) + level;
+  return totals;
 };
 const computeTotalSkills = (
   currentData: UserProgressData,
   tasks: Task[],
   skillKeyAliases: ReadonlyMap<string, string>
 ): Record<string, number> => {
-  const result: Record<string, number> = {};
   const completions = currentData.taskCompletions ?? {};
-  for (const task of tasks) {
-    if (!completions[task.id]?.complete || completions[task.id]?.failed) continue;
-    const skillRewards = task.finishRewards?.skillLevelReward ?? [];
-    for (const reward of skillRewards) {
-      const skillKey = getCanonicalSkillKey(reward?.name, reward?.skill?.id);
-      if (!skillKey) continue;
-      result[skillKey] = (result[skillKey] ?? 0) + (reward.level ?? 0);
-    }
-  }
-  const offsets = currentData.skillOffsets ?? {};
-  const collapsedOffsets = collapseSkillOffsets(offsets, (skillName) =>
+  const rewards = tasks
+    .filter((task) => grantsSkillRewards(completions[task.id]))
+    .flatMap((task) => rewardSkillLevels(task));
+  const offsets = collapseSkillOffsets(currentData.skillOffsets ?? {}, (skillName) =>
     resolveSkillKey(skillName, skillKeyAliases)
   );
-  collapsedOffsets.forEach((entry, skillKey) => {
-    result[skillKey] = (result[skillKey] ?? 0) + entry.offset;
-  });
-  return result;
+  return sumSkillLevels([
+    ...rewards,
+    ...Array.from(offsets, ([skillKey, entry]) => [skillKey, entry.offset] as const),
+  ]);
 };
 const collectCompletedModuleIds = (currentData: UserProgressData): Set<string> =>
   new Set(
@@ -271,6 +319,7 @@ type HideoutEnforcementContext = {
   completedModuleIds: Set<string>;
   currentData: UserProgressData;
   metadataStore: ReturnType<typeof useMetadataStore>;
+  mode: UserState['currentGameMode'];
   modules: HideoutModuleMeta[];
   options: Pick<
     HideoutCheckOptions,
@@ -306,6 +355,8 @@ export type BlockedHideoutTierDetail = {
   missingTraders: Array<{
     traderId: string;
     traderName: string;
+    requirementType?: 'reputation';
+    compareMethod?: TraderRequirement['compareMethod'];
     requiredLevel: number;
     currentLevel: number;
   }>;
@@ -323,8 +374,13 @@ const withPlannedProgress = (
   if (planned.traderLevels) {
     for (const [traderId, level] of Object.entries(planned.traderLevels)) {
       nextTraders[traderId] = {
-        ...(nextTraders[traderId] ?? { reputation: 0 }),
+        ...(nextTraders[traderId] ?? {
+          reputation: 0,
+          reputationCheckpoint: { completedTaskIds: [], timestamp: 0 },
+        }),
         level,
+        automaticLoyalty: false,
+        resumeOnEligibility: undefined,
       };
     }
   }
@@ -344,14 +400,15 @@ const buildProgressEnforcementContext = (
   options: HideoutEnforcementContext['options'],
   planned?: PlannedHideoutProgress
 ): HideoutEnforcementContext | null => {
-  const progress = store[coerceGameMode(store.currentGameMode)];
+  const mode = coerceGameMode(store.currentGameMode);
+  const progress = store[mode];
   const currentData = planned ? withPlannedProgress(progress, planned) : progress;
   const completedModuleIds = collectCompletedModuleIds(currentData);
   planned?.moduleIds.forEach((id) => completedModuleIds.add(id));
   if (!completedModuleIds.size) return null;
   const modules = buildHideoutModuleMeta(stations);
   if (!modules.length) return null;
-  return { completedModuleIds, currentData, metadataStore, modules, options, stations };
+  return { completedModuleIds, currentData, metadataStore, mode, modules, options, stations };
 };
 const buildHideoutEnforcementContext = (
   store: TarkovStoreInstance,
@@ -373,27 +430,36 @@ export const notifyHideoutPrereqEnforcement = (removedCount: number) => {
     logger.warn('[TarkovStore] Could not show hideout enforcement toast:', error);
   }
 };
-const buildCheckOptions = (context: HideoutEnforcementContext): HideoutCheckOptions => {
-  const { currentData, metadataStore, options } = context;
+const buildCheckOptions = (
+  context: HideoutEnforcementContext,
+  preserveUnresolved: boolean
+): HideoutCheckOptions => {
+  const { currentData, metadataStore, mode, options } = context;
+  const traderCatalog = traderCatalogForMode(metadataStore, mode);
   const skillKeyAliases = buildSkillKeyAliases(metadataStore.tasks);
   return {
     ...options,
     skills: computeTotalSkills(currentData, metadataStore.tasks, skillKeyAliases),
     skillKeyAliases,
-    traders: currentData.traders ?? {},
+    traders: options.requireTraderLoyalty
+      ? effectiveTraderStanding(currentData, traderCatalog)
+      : {},
+    preserveUnresolvedTraderStanding: preserveUnresolved && !traderCatalog,
   };
 };
-const resolveValidationResult = (context: HideoutEnforcementContext, gameEdition: number) => {
+const resolveValidationResult = (
+  context: HideoutEnforcementContext,
+  gameEdition: number,
+  preserveUnresolved = false
+) => {
   const { completedModuleIds, metadataStore, modules, stations } = context;
   const edition = metadataStore.editions.find((entry) => entry.value === gameEdition);
-  const checkOptions = buildCheckOptions(context);
-  const { validModules, stationLevels } = resolveValidHideoutModules(
-    modules,
-    stations,
+  const checkOptions = buildCheckOptions(context, preserveUnresolved);
+  const { validModules, stationLevels } = resolveValidHideoutModules(modules, stations, {
     completedModuleIds,
     edition,
-    checkOptions
-  );
+    options: checkOptions,
+  });
   return {
     checkOptions,
     removedModules: collectRemovedModules(completedModuleIds, validModules),
@@ -420,23 +486,16 @@ const describeBlockedModule = (
     : [];
   const missingTraders = options.requireTraderLoyalty
     ? (module.traderRequirements ?? [])
-        .filter((req) => {
-          if (!req?.trader?.id || typeof req?.value !== 'number') return false;
-          const playerTraderLevel = options.traders?.[req.trader.id]?.level ?? 1;
-          const compareMethod = req.compareMethod ?? '>=';
-          return !(
-            compareRequirement(playerTraderLevel, compareMethod, req.value) ||
-            loyaltyLevels.some(
-              (level) =>
-                level <= playerTraderLevel && compareRequirement(level, compareMethod, req.value)
-            )
-          );
-        })
+        .filter((req) => !canRetainTraderRequirement(req, options))
         .map((req) => ({
           traderId: req.trader.id,
           traderName: tradersById.get(req.trader.id) ?? req.trader.name ?? req.trader.id,
           requiredLevel: req.value,
-          currentLevel: options.traders?.[req.trader.id]?.level ?? 1,
+          currentLevel: traderRequirementValue(req, options.traders[req.trader.id]),
+          ...(req.requirementType === 'reputation' && {
+            requirementType: req.requirementType,
+            compareMethod: req.compareMethod,
+          }),
         }))
     : [];
   const missingSkills = options.requireSkillLevels
@@ -507,10 +566,20 @@ export function previewBlockedHideoutTiers(
 ): string[] {
   return describeBlockedHideoutTiers(store, planned).map((detail) => detail.moduleId);
 }
+export function previewTraderLevel(store: TarkovStoreInstance, traderId: string, level: number) {
+  const context = buildHideoutEnforcementContext(store, {
+    moduleIds: [],
+    questIds: [],
+    traderLevels: { [traderId]: level },
+  });
+  return context
+    ? resolveValidationResult(context, store.gameEdition, true).removedModules.size
+    : 0;
+}
 export const enforceHideoutPrereqs = (store: TarkovStoreInstance): string[] => {
   const context = buildHideoutEnforcementContext(store);
   if (!context) return [];
-  const { removedModules } = resolveValidationResult(context, store.gameEdition);
+  const { removedModules } = resolveValidationResult(context, store.gameEdition, true);
   if (!removedModules.size) return [];
   resetHideoutPartItems(store, uncompleteModules(store, removedModules, context.modules));
   return Array.from(removedModules);

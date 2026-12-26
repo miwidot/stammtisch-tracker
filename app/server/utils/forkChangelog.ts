@@ -14,6 +14,30 @@ interface ForkChangelogEntry {
 }
 export const FORK_CHANGELOG_ENTRIES: readonly ForkChangelogEntry[] = [
   {
+    date: '2026-12-26',
+    label: { de: 'Händler, Munition und Live-Sync', en: 'Traders, ammo and live sync' },
+    bullets: {
+      de: [
+        'Hinzugefügt: Eine Munitionstabelle und eine Panzerplatten-Rangliste in der linken Leiste',
+        'Hinzugefügt: Neue Händlerseiten mit Loyalitätsstufen, Ansehen und Freischaltungen',
+        'Hinzugefügt: Erfolge zum Abhaken auf deinem Profil',
+        'Hinzugefügt: EFT-Live-Sync gleicht deine Aufgaben beim Spielen ab, und Screenshots zeigen deine Position auf der Karte. Beides liest nur Ordner, die du selbst auswählst, direkt in deinem Browser',
+        'Hinzugefügt: Winter-Design (abschaltbar) und der Tracker lässt sich als App installieren',
+        'Aktualisiert: Season 1 ist vorbei, die Saison-Verfolgung pausiert. Dein Fortschritt bleibt gespeichert',
+        'Aktualisiert auf die neueste TarkovTracker-Version',
+      ],
+      en: [
+        'Added: an ammo chart and an armor plate ranking in the left sidebar',
+        'Added: new trader pages with loyalty levels, reputation and unlocks',
+        'Added: achievements you can check off on your profile',
+        'Added: EFT Live Sync updates your tasks while you play, and screenshots show your position on the map. Both only read folders you choose, right in your browser',
+        'Added: a winter theme (can be switched off) and you can install the tracker as an app',
+        'Updated: Season 1 is over and Seasonal tracking is paused. Your progress stays saved',
+        'Updated to the latest TarkovTracker version',
+      ],
+    },
+  },
+  {
     date: '2026-11-30',
     label: { de: 'Season-2-Planer und Einrichtung', en: 'Season 2 planner and setup' },
     bullets: {

@@ -1,6 +1,6 @@
 <template>
   <div
-    class="bg-surface-950/60 flex flex-1 flex-col justify-between gap-2.5 rounded-md border border-white/8 p-2.5"
+    class="bg-surface-950/60 border-line-subtle flex flex-1 flex-col justify-between gap-2.5 rounded-md border p-2.5"
   >
     <div class="space-y-2.5">
       <div class="border-surface-800 flex items-center justify-between gap-2 border-b pb-2">
@@ -53,6 +53,14 @@
             <span v-else class="text-xs font-semibold" :class="timeToneClass">
               {{ updatedLabel }}
             </span>
+          </dd>
+        </div>
+        <div v-if="achievementCount !== undefined">
+          <dt class="text-surface-400 text-xs">
+            {{ $t('settings.tarkov_dev_import.achievements_label') }}
+          </dt>
+          <dd class="text-surface-100 text-sm font-semibold tabular-nums">
+            {{ achievementCount }}
           </dd>
         </div>
       </dl>
@@ -117,6 +125,7 @@
     updatedIso?: string;
     isAging: boolean;
     skills: ReadonlyArray<{ id: string; value: number }>;
+    achievementCount?: number;
     profileUrl?: string;
     refreshing: boolean;
     refreshDisabled: boolean;

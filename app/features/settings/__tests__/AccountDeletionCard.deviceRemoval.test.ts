@@ -4,6 +4,7 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { reactive } from 'vue';
 import AccountDeletionCard from '@/features/settings/AccountDeletionCard.vue';
+import AccountDeletionConfirmModal from '@/features/settings/AccountDeletionConfirmModal.vue';
 import { STORAGE_KEYS } from '@/utils/storageKeys';
 const {
   user,
@@ -50,7 +51,8 @@ mockNuxtImport('useNuxtApp', () => () => ({
 mockNuxtImport('useI18n', () => () => ({ t: (key: string) => key }));
 mockNuxtImport('useToast', () => () => ({ add: toastAdd }));
 vi.mock('@/utils/logger', () => ({ logger: { info: vi.fn(), error: vi.fn(), warn: vi.fn() } }));
-vi.mock('@/utils/supabaseAuth', () => ({
+vi.mock('@/utils/supabaseAuth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/utils/supabaseAuth')>()),
   refreshSupabaseSession: async () => ({
     access_token: 'deleted-owner-fixture-token',
     user: { id: refreshedOwner.id },
@@ -331,6 +333,26 @@ describe('account deletion device removal', () => {
     expect(wrapper.find('input').exists()).toBe(true);
     expect(invoke).not.toHaveBeenCalled();
     expect(remove).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
+  it('cannot retarget a captured confirmation callback to a newly confirmed session', async () => {
+    const wrapper = mountCard();
+    await clickText(wrapper, 'settings.account.begin_deletion');
+    await wrapper.get('input').setValue('settings.account_data.confirm_phrase_value');
+    const staleAction = wrapper.findComponent(AccountDeletionConfirmModal).props('deletionAction');
+    reactiveUser.id = 'new-owner';
+    refreshedOwner.id = 'new-owner';
+    await flushPromises();
+    await clickText(wrapper, 'settings.account.begin_deletion');
+    await wrapper.get('input').setValue('settings.account_data.confirm_phrase_value');
+    await staleAction();
+    await flushPromises();
+    expect(invoke).not.toHaveBeenCalled();
+    expect(remove).not.toHaveBeenCalled();
+    expect(wrapper.get('input').element.value).toBe('settings.account_data.confirm_phrase_value');
+    await clickText(wrapper, 'settings.account_data.delete_forever');
+    expect(invoke).toHaveBeenCalledTimes(1);
+    expect(remove).toHaveBeenCalledExactlyOnceWith('new-owner');
     wrapper.unmount();
   });
   it('stops before invocation and closes the dialog when the session switches during verification', async () => {

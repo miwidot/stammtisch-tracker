@@ -11,7 +11,7 @@ export const creditMemberAvatarSize = (variant: CreditMemberVariant) =>
   variant === 'row' ? 36 : 28;
 export const creditMemberAvatarClasses = (variant: CreditMemberVariant) => {
   const size = variant === 'row' ? 'h-9 w-9' : 'h-7 w-7';
-  return `${size} shrink-0 rounded-full border border-white/15 object-cover`;
+  return `${size} shrink-0 rounded-full border border-line-strong object-cover`;
 };
 export const creditMemberClasses = (variant: CreditMemberVariant, linked: boolean): string[] => [
   BASE_CLASSES[variant],
@@ -21,7 +21,7 @@ export const creditMemberClasses = (variant: CreditMemberVariant, linked: boolea
   linked
     ? [
         LINK_HOVER_CLASSES[variant],
-        'focus-visible:ring-primary-500 transition-colors focus-visible:ring-2 focus-visible:outline-none',
+        'focus-visible:ring-primary-400 transition-colors focus-visible:ring-2 focus-visible:outline-none',
       ].join(' ')
     : '',
 ];

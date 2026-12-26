@@ -7,12 +7,50 @@ import {
   statSync,
   utimesSync,
   writeFileSync,
+  writeSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanCloudflareOutput, filterAutoImports } from './buildHooks';
+import {
+  cleanCloudflareOutput,
+  deferSettingsPrefetch,
+  filterAutoImports,
+  stampServiceWorkerVersion,
+  SW_CACHE_VERSION_PLACEHOLDER,
+  SW_PRECACHE_ASSETS_PLACEHOLDER,
+} from './buildHooks';
 vi.mock('node:fs', { spy: true });
+describe('deferSettingsPrefetch', () => {
+  it('warns when chunk names drift without blocking the build', () => {
+    const warn = vi.spyOn(process, 'emitWarning').mockImplementation(() => {});
+    try {
+      deferSettingsPrefetch({ 'a.js': { name: 'settings' }, 'b.js': { name: 'setup' } });
+      expect(warn).toHaveBeenCalledWith(
+        'Check Nuxt prefetch rules for missing chunks: DataManagementCard'
+      );
+    } finally {
+      warn.mockRestore();
+    }
+  });
+  it('only disables speculative loading of settings and import tools', () => {
+    const manifest = {
+      'a.js': { name: 'settings', prefetch: true, preload: true, imports: ['b.js'] },
+      'b.js': { name: 'DataManagementCard', prefetch: true, preload: true },
+      'setup.js': { name: 'setup', prefetch: true },
+      'c.js': { name: 'tasks', prefetch: true },
+      'd.css': { prefetch: true },
+    };
+    deferSettingsPrefetch(manifest);
+    expect(manifest).toEqual({
+      'a.js': { name: 'settings', prefetch: false, preload: true, imports: ['b.js'] },
+      'b.js': { name: 'DataManagementCard', prefetch: false, preload: true },
+      'setup.js': { name: 'setup', prefetch: false },
+      'c.js': { name: 'tasks', prefetch: true },
+      'd.css': { prefetch: true },
+    });
+  });
+});
 describe('cleanCloudflareOutput', () => {
   let root: string;
   const bare = 'import "node:fs";';
@@ -84,5 +122,72 @@ describe('filterAutoImports', () => {
     filterAutoImports(imports);
     expect(imports).toEqual(kept);
     kept.forEach((entry, index) => expect(imports[index]).toBe(entry));
+  });
+});
+describe('stampServiceWorkerVersion', () => {
+  let root: string;
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), 'pwa-sw-stamp-'));
+  });
+  afterEach(() => rmSync(root, { force: true, recursive: true }));
+  it('replaces version and shell asset placeholders in sw.js while skipping prefetch tags', () => {
+    const swPath = join(root, 'sw.js');
+    writeFileSync(
+      swPath,
+      `const CACHE_VERSION = '${SW_CACHE_VERSION_PLACEHOLDER}';\nconst PRECACHE_ASSETS = ${SW_PRECACHE_ASSETS_PLACEHOLDER};\n`
+    );
+    writeFileSync(
+      join(root, 'index.html'),
+      [
+        '<link rel="stylesheet" href="/_nuxt/entry.css">',
+        '<link rel="modulepreload" href="/_nuxt/chunk.js">',
+        '<link rel="prefetch" href="/_nuxt/lazy.js">',
+        '<script type="module" src="/_nuxt/entry.js"></script>',
+      ].join('')
+    );
+    stampServiceWorkerVersion(root, '1.92.0!');
+    expect(readFileSync(swPath, 'utf8')).toBe(
+      `const CACHE_VERSION = '1.92.0';\nconst PRECACHE_ASSETS = ["/_nuxt/entry.css","/_nuxt/chunk.js","/_nuxt/entry.js"];\n`
+    );
+  });
+  it('throws when version is empty, index.html or sw.js is missing, or either placeholder is absent', () => {
+    expect(() => stampServiceWorkerVersion(root, '   ')).toThrow('empty Service Worker version');
+    expect(() => stampServiceWorkerVersion(root, 'v1.0.0')).toThrow('index.html');
+    writeFileSync(join(root, 'index.html'), '<script type="module" src="/_nuxt/a.js"></script>');
+    expect(() => stampServiceWorkerVersion(root, 'v1.0.0')).toThrow('Missing Service Worker');
+    writeFileSync(join(root, 'sw.js'), "const CACHE_VERSION = 'fixed';\n");
+    expect(() => stampServiceWorkerVersion(root, 'v1.0.0')).toThrow('Missing cache version');
+    writeFileSync(
+      join(root, 'sw.js'),
+      `const CACHE_VERSION = '${SW_CACHE_VERSION_PLACEHOLDER}';\n`
+    );
+    expect(() => stampServiceWorkerVersion(root, 'v1.0.0')).toThrow('Missing precache assets');
+  });
+  it('loops when writeSync performs short writes until the full sw.js payload is flushed', async () => {
+    const { writeSync: actualWriteSync } =
+      await vi.importActual<typeof import('node:fs')>('node:fs');
+    const swPath = join(root, 'sw.js');
+    writeFileSync(
+      swPath,
+      `const CACHE_VERSION = '${SW_CACHE_VERSION_PLACEHOLDER}';\nconst PRECACHE_ASSETS = ${SW_PRECACHE_ASSETS_PLACEHOLDER};\n`
+    );
+    writeFileSync(join(root, 'index.html'), '<link rel="stylesheet" href="/_nuxt/entry.css">');
+    vi.mocked(writeSync).mockImplementation((fd, buf, off, len, pos) =>
+      (actualWriteSync as (...args: unknown[]) => number)(
+        fd,
+        buf,
+        off,
+        Math.min(8, Number(len)),
+        pos
+      )
+    );
+    try {
+      stampServiceWorkerVersion(root, '1.92.0');
+    } finally {
+      vi.mocked(writeSync).mockImplementation(actualWriteSync);
+    }
+    expect(readFileSync(swPath, 'utf8')).toBe(
+      `const CACHE_VERSION = '1.92.0';\nconst PRECACHE_ASSETS = ["/_nuxt/entry.css"];\n`
+    );
   });
 });

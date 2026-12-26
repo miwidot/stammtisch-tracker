@@ -28,8 +28,12 @@
  * page.login.continue_github
  * page.login.continue_google
  * page.login.continue_twitch
+ * page.login.last_used
  * page.login.popup_blocked_description
  * page.login.popup_blocked_title
+ * page.login.preview_account_button
+ * page.login.preview_account_hint
+ * page.login.preview_account_success
  * page.login.success_description
  * page.resources.suggest_cta
  * page.tasks.auto_tracking_guide

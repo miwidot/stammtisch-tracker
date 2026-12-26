@@ -6,7 +6,7 @@
       </span>
       <button
         type="button"
-        class="text-surface-400 hover:text-surface-100 focus-visible:ring-primary-500 inline-flex size-6 items-center justify-center rounded-md hover:bg-white/10 focus:outline-none focus-visible:ring-2"
+        class="text-surface-400 hover:text-surface-100 focus-visible:ring-primary-400 hover:bg-state-pressed inline-flex size-6 items-center justify-center rounded-md focus:outline-none focus-visible:ring-2"
         :aria-label="t('common.close')"
         @click.stop="emit('close')"
       >
@@ -18,7 +18,7 @@
         <button
           ref="entryButtons"
           type="button"
-          class="focus-visible:ring-primary-500 flex w-full items-center gap-2 rounded-md px-1.5 py-1.5 text-left hover:bg-white/10 focus:outline-none focus-visible:ring-2"
+          class="focus-visible:ring-primary-400 hover:bg-state-pressed flex w-full items-center gap-2 rounded-md px-1.5 py-1.5 text-left focus:outline-none focus-visible:ring-2"
           @click.stop="emit('select', entry.id)"
         >
           <span class="relative shrink-0">
@@ -38,8 +38,11 @@
             <span class="text-surface-100 w-full truncate text-xs font-semibold">
               {{ entry.taskName }}
             </span>
+            <span v-if="floorLabels?.has(entry.id)" class="text-surface-300 text-xs">
+              {{ floorLabels.get(entry.id) }}
+            </span>
             <span
-              v-if="!isCompact || hasDuplicateTaskNames"
+              v-if="!isCompact || hasDuplicateTaskNames || stories?.has(entry.id)"
               class="text-surface-400 line-clamp-2 w-full text-xs leading-snug"
             >
               {{ entry.description }}
@@ -64,8 +67,14 @@
   import { describeStackEntry } from '@/features/maps/utils/objectivePopup';
   import { useMetadataStore } from '@/stores/useMetadata';
   import { usePreferencesStore } from '@/stores/usePreferences';
+  import type { StoryPoint } from '@/features/maps/storyLayer';
   import type { Composer } from 'vue-i18n';
-  const props = defineProps<{ objectiveIds: string[]; t: Composer['t'] }>();
+  const props = defineProps<{
+    objectiveIds: string[];
+    floorLabels?: Map<string, string>;
+    stories?: Map<string, StoryPoint>;
+    t: Composer['t'];
+  }>();
   const emit = defineEmits<{ close: []; select: [objectiveId: string] }>();
   const metadataStore = useMetadataStore();
   const preferencesStore = usePreferencesStore();
@@ -74,6 +83,13 @@
   const entryButtons = ref<HTMLButtonElement[]>([]);
   const entries = computed(() =>
     props.objectiveIds.map((id) => {
+      const story = props.stories?.get(id);
+      if (story)
+        return {
+          ...describeStackEntry(id, undefined, undefined, story.chapter),
+          description: story.description,
+          glyphKind: 'find' as const,
+        };
       const objective = metadataStore.objectives.find((o) => o.id === id);
       const task = metadataStore.tasks.find((candidate) => candidate.id === objective?.taskId);
       return describeStackEntry(id, objective, task, props.t('common.task'));

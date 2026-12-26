@@ -14,7 +14,8 @@ that locks the team while checking capacity and persists membership, user-system
 audit event together. `user_system` keeps legacy persistent PvP/PvE columns plus the active
 Seasonal team column. The team-members endpoint reads the `team_member_mode_summary` view, which
 derives display name, level, and completed-task count inside the database so teammate progress
-blobs never cross the wire. Owners disband through the authenticated `team-disband` function,
+blobs never cross the wire. Completed-task counts apply the trusted quest aliases for the row's
+mode before counting saved progress. Owners disband through the authenticated `team-disband` function,
 which calls an atomic service-role-only RPC; regular `team-leave` remains the non-owner leave
 path.
 
@@ -163,3 +164,10 @@ path.
   only with the Auth user; the table has RLS enabled and no client grants. Deployment prerequisites,
   postchecks, and forward-migration recovery are in the
   [durable cooldown rollout runbook](../runbook.md#durable-leave-and-kick-cooldown-rollout-1031).
+
+## Browser validation
+
+Use `SIGNED_IN_TEAMS=1 pnpm run test:signed-in` to opt in to disposable team Edge Functions.
+The two-account check covers an invite, join, live level update, offline catch-up without a
+reload, and leave. See [signed-in browser validation](progress-sync.md#signed-in-browser-validation)
+for local prerequisites and isolation.

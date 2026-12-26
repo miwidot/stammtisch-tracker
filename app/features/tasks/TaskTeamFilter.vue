@@ -5,13 +5,15 @@
       color="neutral"
       size="sm"
       trailing-icon="i-mdi-chevron-down"
-      class="text-surface-200 border border-white/10 leading-none"
+      class="text-surface-200 border-line border leading-none"
       :aria-label="t('page.tasks.filters.team_aria_label', { name: selectedLabel })"
+      :aria-description="teamRestricted ? t('page.tasks.filters.team_restricted') : undefined"
     >
       <UIcon :name="selectedIcon" class="h-4 w-4 shrink-0" />
       <span class="hidden max-w-28 truncate text-xs leading-none uppercase sm:inline">
         {{ selectedLabel }}
       </span>
+      <UIcon v-if="teamRestricted" name="i-mdi-filter-alert" class="size-4" />
     </UButton>
     <template #content>
       <div class="w-64 space-y-0.5 p-1.5">
@@ -26,6 +28,14 @@
           <UBadge size="sm" color="primary" variant="solid" class="uppercase">
             {{ t('page.tasks.user_views.yourself') }}
           </UBadge>
+        </button>
+        <button
+          v-if="teamRestricted"
+          type="button"
+          class="text-primary w-full p-2 text-left text-xs"
+          @click="showTeamTasks"
+        >
+          {{ t('page.tasks.filters.restore_team') }}
         </button>
         <div v-for="teamId in teammates" :key="teamId" class="flex items-center gap-1">
           <button
@@ -92,7 +102,7 @@
     'flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm transition-colors',
     isActive
       ? 'bg-primary-500/12 text-white ring-1 ring-primary-500/25 light:text-primary-700'
-      : 'text-surface-300 hover:bg-white/5 hover:text-white light:hover:text-surface-50',
+      : 'text-surface-300 hover:bg-state-hover hover:text-white light:hover:text-surface-50',
   ];
   const canValidateSelectedTeammateView = computed(() => {
     if (teammates.value.length > 0) return true;
@@ -100,6 +110,21 @@
     if (!hasSystemInitiallyLoaded.value) return false;
     return !hasTeam();
   });
+  const teamRestricted = computed(
+    () =>
+      preferencesStore.taskTeamAllHidden ||
+      preferencesStore.mapTeamAllHidden ||
+      preferencesStore.getMapShowTeamObjectives === false ||
+      preferencesStore.getTaskSharedByAllOnly
+  );
+  const showTeamTasks = () => {
+    // Restore display filters only; keep individual exclusions and sharing permissions.
+    preferencesStore.setQuestTeamHideAll(false);
+    preferencesStore.setMapTeamHideAll(false);
+    preferencesStore.setMapShowTeamObjectives(true);
+    preferencesStore.setTaskSharedByAllOnly(false);
+    preferencesStore.setTaskUserView('all');
+  };
   const isTeammateHidden = (teamId: string): boolean => preferencesStore.teamIsHidden(teamId);
   const isTeammateIndividuallyHidden = (teamId: string): boolean =>
     preferencesStore.teamHide?.[teamId] === true;

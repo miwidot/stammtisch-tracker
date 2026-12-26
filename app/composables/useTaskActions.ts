@@ -1,16 +1,12 @@
 import { useProductAnalytics } from '@/composables/useProductAnalytics';
-import { hasStoryUnlockProgress, type TaskBlocker } from '@/stores/taskAvailability';
 import { useMetadataStore } from '@/stores/useMetadata';
 import { usePreferencesStore } from '@/stores/usePreferences';
 import { useProgressStore } from '@/stores/useProgress';
 import { useTarkovStore } from '@/stores/useTarkov';
 import { strictAcceptancePredecessor } from '@/utils/shiftingBalanceAcceptance';
-import { effectiveStoryProgress, storyCatalogForMode } from '@/utils/storylineCompletion';
+import { effectiveStoryProgress, storyCatalogForMode } from '@/utils/storyline/objectives';
 import { hasUnconfirmableStatusClock } from '@/utils/taskAvailabilityConfirmation';
-import {
-  hasUnsupportedOtherRequirement,
-  otherRequirementsSignature,
-} from '@/utils/taskOtherRequirements';
+import { hasStoryUnlockProgress, type TaskBlocker } from '@/utils/tasks/availability';
 import {
   applyTaskAvailabilityRequirements,
   canApplyTaskAvailabilityRequirements,
@@ -21,16 +17,25 @@ import {
   recordImpliedStoryObjectives,
   uncompleteTaskForProgress,
   type StoryObjectiveRef,
-} from '@/utils/taskProgress';
+} from '@/utils/tasks/progress';
+import {
+  hasUnsupportedOtherRequirement,
+  otherRequirementsSignature,
+  storyObjectiveRequirements,
+} from '@/utils/tasks/requirements';
+import { taskStatusSnapshot } from '@/utils/taskStatus';
+import type { TaskStatusWrite } from '@/stores/useActionHistoryStore';
 import type { Task, TaskRequirement } from '@/types/tarkov';
 export type TaskActionPayload = {
   taskId: string;
   taskName: string;
-  action: 'available' | 'complete' | 'uncomplete' | 'reset_failed' | 'fail';
+  action: 'active' | 'available' | 'complete' | 'uncomplete' | 'reset_failed' | 'fail';
   analyticsParams?: Record<string, boolean | number | string>;
   undoKey?: string;
   statusKey?: string;
   wasManualFail?: boolean;
+  /** Updated after emission so Undo can capture prior state before the task status write. */
+  statusWrite?: TaskStatusWrite;
   /** Story objectives this action newly recorded, released again by its undo. */
   recordedStoryObjectives?: StoryObjectiveRef[];
 };
@@ -170,15 +175,35 @@ export function useTaskActions(
     trackTaskAction(payload);
     onAction?.(payload);
   };
+  const readTaskStatus = (id: string) =>
+    taskStatusSnapshot(tarkovStore.getCurrentProgressData().taskCompletions?.[id]);
+  const captureAlternativeStatus = (taskId: string) =>
+    new Map((metadataStore.alternativeTasks[taskId] ?? []).map((id) => [id, readTaskStatus(id)]));
+  const recordStatusWrite = (
+    write: TaskStatusWrite,
+    taskId: string,
+    previousAlternatives?: ReadonlyMap<string, string>
+  ) => {
+    write.selected = readTaskStatus(taskId);
+    if (!previousAlternatives?.size) return;
+    write.alternatives = new Map();
+    for (const [id, before] of previousAlternatives) {
+      const after = readTaskStatus(id);
+      if (after !== before) write.alternatives.set(id, after);
+    }
+  };
   const markTaskComplete = (isUndo = false) => {
     const currentTask = task();
     const taskName = getTaskName(currentTask, () => t('common.task', 'Task'));
     const recordedStoryObjectives = recordImpliedStoryObjectives(tarkovStore, currentTask);
+    const statusWrite: TaskStatusWrite = {};
+    const alternativeStatus = captureAlternativeStatus(currentTask.id);
     if (!isUndo) {
       emitAction({
         taskId: currentTask.id,
         taskName,
         action: 'complete',
+        statusWrite,
         analyticsParams: analyticsParams(currentTask, {
           objective_count: getTaskObjectiveCount(currentTask),
         }),
@@ -191,6 +216,7 @@ export function useTaskActions(
       taskId: currentTask.id,
       tasksMap: tasksMap.value,
     });
+    recordStatusWrite(statusWrite, currentTask.id, alternativeStatus);
     unpinTaskIfPinned(currentTask.id);
     if (isUndo) {
       emitAction({
@@ -207,11 +233,14 @@ export function useTaskActions(
     const wasFailed = tarkovStore.isTaskFailed(currentTask.id);
     const wasManualFail = getWasManualFail(currentTask.id, wasFailed);
     const action = getUncompleteAction(wasFailed);
+    const statusWrite: TaskStatusWrite = {};
+    const alternativeStatus = captureAlternativeStatus(currentTask.id);
     if (!isUndo) {
       emitAction({
         taskId: currentTask.id,
         taskName,
         action,
+        statusWrite,
         analyticsParams: analyticsParams(currentTask, {
           was_manual_fail: toYesNo(wasManualFail),
         }),
@@ -225,6 +254,7 @@ export function useTaskActions(
       tasksMap: tasksMap.value,
       restoreAlternatives: !wasFailed,
     });
+    recordStatusWrite(statusWrite, currentTask.id, alternativeStatus);
     if (isUndo) {
       emitAction({
         taskId: currentTask.id,
@@ -322,11 +352,13 @@ export function useTaskActions(
     const currentTask = task();
     const taskName = getTaskName(currentTask, () => t('common.task', 'Task'));
     const recordedStoryObjectives = recordImpliedStoryObjectives(tarkovStore, currentTask);
+    const statusWrite: TaskStatusWrite = {};
     if (!isUndo) {
       emitAction({
         taskId: currentTask.id,
         taskName,
         action: 'fail',
+        statusWrite,
         analyticsParams: analyticsParams(currentTask, {
           was_manual_fail: 'yes',
         }),
@@ -340,6 +372,7 @@ export function useTaskActions(
       tasksMap: tasksMap.value,
       manual: true,
     });
+    recordStatusWrite(statusWrite, currentTask.id);
     unpinTaskIfPinned(currentTask.id);
     if (isUndo) {
       emitAction({

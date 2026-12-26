@@ -1,24 +1,24 @@
 <template>
   <nav
     :aria-label="t('page.tasks.primary_views.aria_label')"
-    class="bg-surface-900 flex w-full items-stretch gap-1 rounded-lg border border-white/12 p-1 shadow-sm sm:w-auto"
+    class="bg-surface-900 border-line flex w-full items-stretch gap-1 rounded-lg border p-1 shadow-sm sm:w-auto"
   >
     <NuxtLink
       v-for="tab in tabs"
       :key="tab.view"
       :to="tab.to"
       :aria-current="tab.isActive ? 'page' : undefined"
-      class="focus-visible:ring-primary-500 flex min-w-0 flex-auto items-center justify-center gap-1 rounded-md border px-1.5 py-1.5 text-[11px] font-medium uppercase transition-colors duration-150 focus:outline-none focus-visible:ring-2 sm:flex-none sm:gap-1.5 sm:px-3 sm:text-xs"
+      class="focus-visible:ring-primary-400 flex min-w-0 flex-auto items-center justify-center gap-1 rounded-md border px-1.5 py-1.5 text-[11px] font-medium uppercase transition-colors duration-150 focus:outline-none focus-visible:ring-2 sm:flex-none sm:gap-1.5 sm:px-3 sm:text-xs"
       :class="
         tab.isActive
           ? 'border-primary-500/45 bg-primary-500/12 ring-primary-500/25 light:text-primary-700 text-white ring-1'
-          : 'text-surface-400 light:hover:text-surface-50 border-transparent hover:border-white/10 hover:bg-white/5 hover:text-white'
+          : 'text-surface-400 light:hover:text-surface-50 hover:border-line hover:bg-state-hover border-transparent hover:text-white'
       "
       :data-testid="`task-view-tab-${tab.view}`"
     >
-      <!-- Icons are decorative; below sm the labels alone keep all four tabs on one row. -->
+      <!-- Icons are decorative; below sm the labels alone keep the tabs on one row. -->
       <UIcon :name="tab.icon" class="hidden h-4 w-4 shrink-0 sm:inline-block" aria-hidden="true" />
-      <span class="truncate leading-none">{{ t(tab.labelKey) }}</span>
+      <span class="min-w-0 text-center leading-tight wrap-break-word">{{ t(tab.labelKey) }}</span>
       <template v-if="tab.needsWideScreen">
         <UIcon
           name="i-mdi-monitor"
@@ -43,7 +43,7 @@
   import { useRouteSearchQuery } from '@/composables/useRouteSearchQuery';
   import {
     resolveTaskRouteView,
-    TASK_ROUTE_PATHS,
+    TASK_VIEW_TAB_PATHS,
     type TaskRouteView,
   } from '@/utils/taskRouteView';
   type TabConfig = {
@@ -56,7 +56,7 @@
   };
   const TAB_CONFIGS: TabConfig[] = [
     { view: 'list', icon: 'i-mdi-format-list-checks', labelKey: 'common.list' },
-    { view: 'traders', icon: 'i-mdi-account-group-outline', labelKey: 'common.traders' },
+    { view: 'traders', icon: 'i-mdi-account-group-outline', labelKey: 'page.traders.by_trader' },
     { view: 'maps', icon: 'i-mdi-map-outline', labelKey: 'common.maps' },
     {
       view: 'graph',
@@ -80,7 +80,7 @@
   const tabs = computed(() =>
     TAB_CONFIGS.map((tab) => ({
       ...tab,
-      to: { path: TASK_ROUTE_PATHS[tab.view], query: carriedQuery.value },
+      to: { path: TASK_VIEW_TAB_PATHS[tab.view], query: carriedQuery.value },
       isActive: activeView.value === tab.view,
     }))
   );

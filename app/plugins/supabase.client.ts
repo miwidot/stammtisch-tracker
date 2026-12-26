@@ -1,15 +1,24 @@
 // eslint-disable-next-line import-x/order
 import type { Session, SupabaseClient, User } from '@supabase/supabase-js';
 import { hasSupabaseAuthSessionHint } from '@/utils/clientStorage';
+import { rememberSuccessfulSignIn, takeRedirectSignIn } from '@/utils/lastUsedSignIn';
 import { logger } from '@/utils/logger';
-import { installRealtimeVisibility, isRealtimeSuspended } from '@/utils/realtimeVisibility';
+import {
+  buildPreviewStubClient,
+  createPreviewTestUser,
+  isPreviewTestAccountActive,
+  resetPreviewTestDb,
+  setPreviewTestAccountActive,
+  signedOutPreviewUser,
+} from '@/utils/previewTestAccount';
+import { installRealtimeVisibility, isRealtimeSuspended } from '@/utils/realtime/channel';
 import { shouldUseOfflineSupabaseFallback } from '@/utils/runtimeConfig';
 import {
   createOwnerFencedAuthStorage,
   SupabaseSessionChangedError,
   supabaseAuthStorageKey,
-} from '@/utils/supabaseAuthFence';
-import { SupabaseCallbackPendingError } from '@/utils/supabaseReadiness';
+  SupabaseCallbackPendingError,
+} from '@/utils/supabaseAuth';
 import { hydrateUserFromSession, type HydratableUser } from '@/utils/userHydration';
 /**
  * `signed_out_locally`: this browser's session ended, but the server did not confirm
@@ -76,13 +85,17 @@ const createSupabaseUserState = () =>
     displayName: null,
     username: null,
     avatarUrl: null,
-    photoURL: null,
     lastLoginAt: null,
     createdAt: null,
     provider: null,
     providers: null,
   });
 const OAUTH_CALLBACK_PATH = '/auth/callback';
+const rememberRedirectProvider = (session: Session | null): void => {
+  if (!session || window.location.pathname !== OAUTH_CALLBACK_PATH) return;
+  const provider = takeRedirectSignIn();
+  if (provider) rememberSuccessfulSignIn(provider);
+};
 const OAUTH_HASH_TOKEN_KEYS = ['access_token', 'refresh_token', 'error'] as const;
 const currentSearchParams = () => new URLSearchParams(window.location.search || '');
 const isOAuthCodeCallback = (params: URLSearchParams): boolean =>
@@ -211,12 +224,31 @@ const buildStubClient = (): SupabaseClient => {
     },
   } as unknown as SupabaseClient;
 };
-const buildStub = () => {
+const buildStub = (allowPreviewAccount = false) => {
   const stubUser = createSupabaseUserState();
+  const previewActive = ref(allowPreviewAccount && isPreviewTestAccountActive());
+  if (previewActive.value) Object.assign(stubUser, createPreviewTestUser());
+  const baseClient = buildStubClient();
+  const endPreviewSession = (): void => {
+    setPreviewTestAccountActive(false);
+    previewActive.value = false;
+    Object.assign(stubUser, signedOutPreviewUser());
+  };
   return {
-    client: buildStubClient(),
+    client: allowPreviewAccount
+      ? buildPreviewStubClient(baseClient, () => previewActive.value)
+      : baseClient,
     user: stubUser,
     isOfflineMode: true,
+    isPreviewTestAccount: previewActive,
+    canStartGuestProgress: true,
+    sessionHydrated: true,
+    signInAsPreviewAccount: async (): Promise<void> => {
+      setPreviewTestAccountActive(true);
+      previewActive.value = true;
+      Object.assign(stubUser, createPreviewTestUser());
+    },
+    resetPreviewAccountData: (): void => resetPreviewTestDb(),
     signInWithOAuth: async (
       _provider: OAuthProvider,
       _options?: { skipBrowserRedirect?: boolean; redirectTo?: string }
@@ -230,34 +262,52 @@ const buildStub = () => {
     signOut: async (
       _expectedUserId?: string,
       _scope?: 'global' | 'local'
-    ): Promise<SupabaseSignOutOutcome> => 'signed_out',
-    signOutThisDevice: async (_expectedUserId: string): Promise<void> => {},
+    ): Promise<SupabaseSignOutOutcome> => {
+      endPreviewSession();
+      return 'signed_out';
+    },
+    signOutThisDevice: async (_expectedUserId: string): Promise<void> => {
+      endPreviewSession();
+    },
     ready: async (): Promise<Session | null> => null,
   };
+};
+const MISSING_CONFIG_MESSAGE = '[Supabase] Missing SUPABASE_URL or SUPABASE_ANON_KEY';
+const readConfigText = (value: unknown): string => String(value || '').trim();
+/**
+ * Without Supabase config, development and preview deployments run on the offline stub;
+ * anywhere else start-up fails.
+ */
+const provideOfflineSupabase = () => {
+  const allowOfflineFallback = shouldUseOfflineSupabaseFallback({
+    hostname: import.meta.client ? window.location.hostname : undefined,
+    isProduction: import.meta.env.PROD,
+  });
+  if (!allowOfflineFallback) {
+    logger.error(MISSING_CONFIG_MESSAGE);
+    throw new Error(MISSING_CONFIG_MESSAGE);
+  }
+  logger.warn(
+    `${MISSING_CONFIG_MESSAGE}. Running in offline mode${
+      import.meta.env.PROD ? ' for this preview deployment' : ' for development'
+    }. Set SUPABASE_URL and SUPABASE_ANON_KEY to enable auth and sync.`
+  );
+  const stub = buildStub(true);
+  return { provide: { supabase: reactive(stub) } };
+};
+/** The session's access token, only while the session belongs to `ownerId`. */
+const readOwnedAccessToken = (session: Session | null, ownerId: string | null): string | null => {
+  if (!session?.access_token || session.user.id !== ownerId) return null;
+  return session.access_token;
 };
 export default defineNuxtPlugin({
   name: 'supabase',
   async setup() {
     const runtimeConfig = useRuntimeConfig();
-    const supabaseUrl = String(runtimeConfig.public.supabaseUrl || '').trim();
-    const supabaseKey = String(runtimeConfig.public.supabaseAnonKey || '').trim();
-    const missingConfigMessage = '[Supabase] Missing SUPABASE_URL or SUPABASE_ANON_KEY';
+    const supabaseUrl = readConfigText(runtimeConfig.public.supabaseUrl);
+    const supabaseKey = readConfigText(runtimeConfig.public.supabaseAnonKey);
     if (!supabaseUrl || !supabaseKey) {
-      const allowOfflineFallback = shouldUseOfflineSupabaseFallback({
-        hostname: import.meta.client ? window.location.hostname : undefined,
-        isProduction: import.meta.env.PROD,
-      });
-      if (!allowOfflineFallback) {
-        logger.error(missingConfigMessage);
-        throw new Error(missingConfigMessage);
-      }
-      logger.warn(
-        `${missingConfigMessage}. Running in offline mode${
-          import.meta.env.PROD ? ' for this preview deployment' : ' for development'
-        }. Set SUPABASE_URL and SUPABASE_ANON_KEY to enable auth and sync.`
-      );
-      const stub = buildStub();
-      return { provide: { supabase: stub } };
+      return provideOfflineSupabase();
     }
     const user = createSupabaseUserState();
     const stub = buildStub();
@@ -266,22 +316,27 @@ export default defineNuxtPlugin({
     let readySessionPromise: Promise<Session | null> | null = null;
     let supabaseClient: SupabaseClient | null = null;
     let currentSession: Session | null = null;
+    const sessionHydrated = ref(false);
     // Bumped on every SIGNED_OUT event so a slow session read that resolves
     // after sign-out cannot re-hydrate the pre-sign-out session.
     let authInvalidationToken = 0;
     let oauthCallbackCode = readOAuthCallbackCode();
     const hasCodeQueryParam = currentSearchParams().has('code');
-    const hasStoredSession = () => {
+    const readStoredSessionHint = (): boolean | null => {
       try {
         return hasSupabaseAuthSessionHint();
       } catch (error) {
         logger.warn('[Supabase] Could not inspect localStorage for session hint', error);
       }
-      return false;
+      return null;
     };
-    const hydrateFromSession = (session: { user?: User } | null) => {
+    const isAuthCallback = hasOAuthCallbackParams();
+    const storedSessionHint = isAuthCallback ? null : readStoredSessionHint();
+    const hydrateFromSession = (session: { user?: User } | null, definitive = true) => {
+      if (!definitive) return;
       currentSession = session as Session | null;
       hydrateUserFromSession(user, session?.user ?? null);
+      sessionHydrated.value = true;
       if (session && window.location.hash.includes('access_token')) {
         window.history.replaceState(null, '', window.location.pathname + window.location.search);
         logger.debug('[Supabase] Cleaned OAuth hash from URL');
@@ -320,7 +375,9 @@ export default defineNuxtPlugin({
         // externally delivered events (expiry, other tabs, server revocation).
         authInvalidationToken += 1;
       }
-      hydrateFromSession(session);
+      // A null INITIAL_SESSION notification may follow a failed SDK read; require a
+      // successful read or an explicit sign-out before treating it as known guest state.
+      hydrateFromSession(session, session !== null || event === 'SIGNED_OUT');
       resumeRealtimeWhenAuthenticated(session);
       if (event !== 'SIGNED_OUT') return;
       // `signOut()` tears channels down itself. Scheduling a second removal here
@@ -339,10 +396,10 @@ export default defineNuxtPlugin({
       const ownerId = user.id;
       const { data, error } = await client.auth.getSession();
       if (error) throw error;
-      const session = data.session;
-      if (!session?.access_token || session.user.id !== ownerId) return null;
+      const accessToken = readOwnedAccessToken(data.session, ownerId);
+      if (!accessToken) return null;
       return {
-        accessToken: session.access_token,
+        accessToken,
         isCurrent: () => version === authInvalidationToken && ownerId === user.id,
       };
     };
@@ -470,6 +527,7 @@ export default defineNuxtPlugin({
       }
       hydrateFromSession(result.data.session);
       clearOAuthCallbackCode();
+      rememberRedirectProvider(result.data.session);
     };
     const refreshFromStoredSession = async (): Promise<Session | null> => {
       if (!supabaseClient) {
@@ -605,14 +663,15 @@ export default defineNuxtPlugin({
       client: stub.client,
       user,
       isOfflineMode: false,
+      canStartGuestProgress: storedSessionHint === false,
+      sessionHydrated,
       signInWithOAuth,
       signOut,
       signOutThisDevice,
       ready,
     });
-    if (oauthCallbackCode) {
-      initializeClientInBackground();
-    } else if (hasOAuthCallbackParams() || hasStoredSession()) {
+    // OAuth code exchange remains owned by the callback flow and ready().
+    if (!oauthCallbackCode && (isAuthCallback || storedSessionHint === true)) {
       await awaitSessionWithinBudget(ready);
     } else {
       initializeClientInBackground();

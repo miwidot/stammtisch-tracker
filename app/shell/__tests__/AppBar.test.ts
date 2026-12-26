@@ -3,7 +3,7 @@ import { mockNuxtImport } from '@nuxt/test-utils/runtime';
 import { flushPromises, mount } from '@vue/test-utils';
 import { type Mock, beforeEach, describe, expect, it, vi } from 'vitest';
 import { reactive, ref } from 'vue';
-import { createDeferred } from '@/utils/test-helpers';
+import { createDeferred } from '#tests/test-helpers/createDeferred';
 const localeRef = ref('en');
 const setLocale = vi.fn(async (value: string) => {
   localeRef.value = value;
@@ -12,7 +12,7 @@ const mockSupabase = reactive({
   user: {
     id: '',
     loggedIn: false,
-    photoURL: '',
+    avatarUrl: '',
     displayName: '',
     username: '',
   },
@@ -56,8 +56,10 @@ vi.mock('vue-i18n', async (importOriginal) => ({
 }));
 const windowWidthRef = ref(1280);
 const drawerRailRef = ref(false);
+const winterEnabled = ref(false);
 beforeEach(() => {
   drawerRailRef.value = false;
+  winterEnabled.value = false;
   windowWidthRef.value = 1280;
 });
 vi.mock('@vueuse/core', async (importOriginal) => ({
@@ -76,6 +78,13 @@ vi.mock('@/composables/useKeybinds', () => ({
 // `EnvironmentTeardownError`. Mocking the modules keeps the loader short of `@nuxt/ui` entirely.
 vi.mock('@/shell/ActivityLogPanel.vue', () => ({
   default: { name: 'ActivityLogPanel', template: '<div />' },
+}));
+vi.mock('@/shell/AppBarLogSyncIndicator.vue', () => ({
+  default: {
+    name: 'AppBarLogSyncIndicator',
+    props: ['open', 'onCloseAutoFocus'],
+    template: '<div data-testid="app-bar-log-sync-stub" />',
+  },
 }));
 vi.mock('@/features/omnibar/AppSearch.vue', () => ({
   default: {
@@ -109,6 +118,9 @@ vi.mock('@/stores/useActivityLogStore', () => ({
 }));
 vi.mock('@/stores/useApp', () => ({
   useAppStore: () => ({
+    get winterEnabled() {
+      return winterEnabled.value;
+    },
     mobileDrawerExpanded: false,
     get drawerRail() {
       return drawerRailRef.value;
@@ -386,10 +398,22 @@ describe('AppBar account menu', () => {
 describe('AppBar workspace controls (fork)', () => {
   beforeEach(() => {
     mockSupabase.user.loggedIn = false;
-    mockSupabase.user.photoURL = '';
+    mockSupabase.user.avatarUrl = '';
     mockThemeModeRef.value = 'dark';
     mockIsLightThemeRef.value = false;
     mockSetThemeMode.mockClear();
+  });
+  it('hangs the lights below the bar and removes them on opt-out', async ({ onTestFinished }) => {
+    const wrapper = await mountAppBar();
+    onTestFinished(() => wrapper.unmount());
+    winterEnabled.value = true;
+    await flushPromises();
+    const lights = wrapper.get('header > svg');
+    expect(lights.classes()).toEqual(expect.arrayContaining(['top-full', 'pointer-events-none']));
+    expect(lights.get('#winter-strand').findAll('use').length).toBeGreaterThan(0);
+    winterEnabled.value = false;
+    await flushPromises();
+    expect(wrapper.find('#winter-strand').exists()).toBe(false);
   });
   it('shows utilities and the handoff sign-in for guests, without Discord or Supporter entries', async () => {
     const wrapper = await mountAppBar();
@@ -481,7 +505,7 @@ describe('AppBar workspace controls (fork)', () => {
       mockSupabase.user.loggedIn = true;
     });
     it('falls back to default avatar when avatar image fails to load', async () => {
-      mockSupabase.user.photoURL = 'https://example.com/broken.jpg';
+      mockSupabase.user.avatarUrl = 'https://example.com/broken.jpg';
       const wrapper = await mountAppBar();
       const img = wrapper.find('button[aria-label="navigation_drawer.account_menu"] img');
       expect(img.exists()).toBe(true);

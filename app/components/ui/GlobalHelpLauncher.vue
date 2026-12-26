@@ -31,7 +31,7 @@
           <div class="space-y-2">
             <button
               type="button"
-              class="border-surface-700/70 bg-surface-950/55 hover:border-primary-500/35 hover:bg-surface-800 focus-visible:ring-primary-500/50 flex w-full items-center gap-3 rounded-2xl border px-3 py-2.5 text-left transition focus-visible:ring-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-55"
+              class="border-surface-700/70 bg-surface-950/55 hover:border-primary-500/35 hover:bg-surface-800 focus-visible:ring-primary-400 flex w-full items-center gap-3 rounded-2xl border px-3 py-2.5 text-left transition focus-visible:ring-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-55"
               :disabled="!currentPageHelpKey"
               @click="openPageGuide"
             >
@@ -52,6 +52,7 @@
             </button>
             <NuxtLink
               to="/setup"
+              prefetch-on="interaction"
               class="border-surface-700/70 bg-surface-950/55 hover:border-info-500/35 hover:bg-surface-800 focus-visible:ring-info-500/50 flex w-full items-center gap-3 rounded-2xl border px-3 py-2.5 text-left transition focus-visible:ring-2 focus-visible:outline-none"
               @click="closeSetupMenu"
             >
@@ -74,7 +75,7 @@
           <div class="space-y-1.5">
             <button
               type="button"
-              class="border-surface-700/70 bg-surface-950/55 hover:border-primary-500/35 hover:bg-surface-800 focus-visible:ring-primary-500/50 flex w-full items-center gap-3 rounded-xl border px-3 py-2 text-left transition focus-visible:ring-2 focus-visible:outline-none"
+              class="border-surface-700/70 bg-surface-950/55 hover:border-primary-500/35 hover:bg-surface-800 focus-visible:ring-primary-400 flex w-full items-center gap-3 rounded-xl border px-3 py-2 text-left transition focus-visible:ring-2 focus-visible:outline-none"
               @click="openKeyboardShortcuts"
             >
               <span
@@ -91,7 +92,7 @@
               :href="discordInviteUrl"
               target="_blank"
               rel="noopener noreferrer"
-              class="border-surface-700/70 bg-surface-950/55 hover:border-primary-500/35 hover:bg-surface-800 focus-visible:ring-primary-500/50 flex items-center gap-3 rounded-xl border px-3 py-2 text-left transition focus-visible:ring-2 focus-visible:outline-none"
+              class="border-surface-700/70 bg-surface-950/55 hover:border-primary-500/35 hover:bg-surface-800 focus-visible:ring-primary-400 flex items-center gap-3 rounded-xl border px-3 py-2 text-left transition focus-visible:ring-2 focus-visible:outline-none"
               :aria-label="reportProblemLabel"
               @click="closeMenuOnly"
             >
@@ -113,6 +114,7 @@
 </template>
 <script setup lang="ts">
   import { logger } from '@/utils/logger';
+  import { isTaskRoute } from '@/utils/taskRouteView';
   import type { PageHelpContent, PageHelpKey } from '@/composables/usePageHelpContent';
   const PAGE_HELP_KEYS: PageHelpKey[] = ['dashboard', 'tasks', 'needed_items', 'hideout'];
   const { te, t } = useI18n({ useScope: 'global' });
@@ -141,13 +143,15 @@
   );
   const isMenuOpen = defineModel<boolean>('open', { default: false });
   const copy = (key: string, fallback: string) => (te(key) ? t(key) : fallback);
-  const resolvePageHelpKey = (path: string): PageHelpKey | null => {
-    if (path === '/' || path.startsWith('/dashboard')) return 'dashboard';
-    if (path.startsWith('/tasks')) return 'tasks';
-    if (path.startsWith('/needed-items')) return 'needed_items';
-    if (path.startsWith('/hideout')) return 'hideout';
-    return null;
-  };
+  /** Route rules in match order; the first rule matching the path picks the page guide. */
+  const PAGE_HELP_ROUTE_RULES: [PageHelpKey, (path: string) => boolean][] = [
+    ['dashboard', (path) => path === '/' || path.startsWith('/dashboard')],
+    ['tasks', isTaskRoute],
+    ['needed_items', (path) => path.startsWith('/needed-items')],
+    ['hideout', (path) => path.startsWith('/hideout')],
+  ];
+  const resolvePageHelpKey = (path: string): PageHelpKey | null =>
+    PAGE_HELP_ROUTE_RULES.find(([, matches]) => matches(path))?.[0] ?? null;
   const closeAllPageGuides = (restoreFocus = false) => {
     PAGE_HELP_KEYS.forEach((key) => {
       pageHelpStates[key].close({ restoreFocus });
@@ -253,12 +257,14 @@
       closeAllPageGuides(false);
     }
   );
+  const consumeGuideFocusRestore = (key: PageHelpKey | null) =>
+    key !== null && pageHelpStates[key].consumeRestoreFocusOnClose();
   watch(
     () =>
       currentPageHelpKey.value ? pageHelpStates[currentPageHelpKey.value].isOpen.value : false,
     (nextOpen, previousOpen) => {
-      if (!previousOpen || nextOpen || !currentPageHelpKey.value) return;
-      if (!pageHelpStates[currentPageHelpKey.value].consumeRestoreFocusOnClose()) return;
+      if (!previousOpen || nextOpen) return;
+      if (!consumeGuideFocusRestore(currentPageHelpKey.value)) return;
       void nextTick(() => {
         focusHelpButton();
       });

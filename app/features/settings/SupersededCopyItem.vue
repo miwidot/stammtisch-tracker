@@ -1,6 +1,8 @@
 <template>
   <li
-    class="space-y-2 rounded-md border border-white/10 p-3"
+    ref="copyRow"
+    tabindex="-1"
+    class="border-line space-y-2 rounded-md border p-3"
     :aria-labelledby="labelId"
     :data-testid="`superseded-copy-${copy.id}`"
   >
@@ -9,7 +11,7 @@
       <p class="text-surface-400 text-xs">{{ describe(copy.progress) }}</p>
     </div>
     <p v-if="!restorable" class="text-surface-400 text-xs">
-      {{ $t('settings.data_management.superseded_other_season') }}
+      {{ $t(restoreUnavailableReason) }}
     </p>
     <div v-if="pending" class="space-y-2" role="group" :aria-labelledby="labelId">
       <p class="text-surface-300 text-sm">{{ confirmation }}</p>
@@ -78,7 +80,7 @@
     type SupersededProgressCopy,
   } from '@/stores/tarkov/supersededProgress';
   import { useTarkovStore } from '@/stores/useTarkov';
-  import { GAME_MODES, getGameModeLabel } from '@/utils/constants';
+  import { GAME_MODES, TRACKING_GAME_MODES, getGameModeLabel } from '@/utils/constants';
   import { logger } from '@/utils/logger';
   import type { UseDataBackupReturn } from '@/composables/useDataBackup';
   import type { UserProgressData } from '@/types/progress';
@@ -97,12 +99,20 @@
   const { t, locale } = useI18n({ useScope: 'global' });
   const toast = useToast();
   const tarkovStore = useTarkovStore();
+  const copyRow = ref<HTMLElement | null>(null);
   const pending = ref<PendingAction | null>(null);
   const confirmButton = ref<FocusableButton>(null);
   const restoreButton = ref<FocusableButton>(null);
   const discardButton = ref<FocusableButton>(null);
   const labelId = computed(() => `superseded-copy-${props.copy.id}-label`);
-  const restorable = computed(() => isRestorableSupersededCopy(props.copy));
+  const restoreUnavailableReason = computed(() => {
+    if (!isRestorableSupersededCopy(props.copy))
+      return 'settings.data_management.superseded_other_season';
+    if (!TRACKING_GAME_MODES.includes(props.copy.mode))
+      return 'settings.data_management.superseded_seasonal_paused';
+    return '';
+  });
+  const restorable = computed(() => !restoreUnavailableReason.value);
   const modeLabel = computed(() => t(getGameModeLabel(props.copy.mode)));
   const capturedAt = computed(() =>
     new Date(props.copy.supersededAt).toLocaleString(locale?.value || undefined, {
@@ -154,9 +164,9 @@
     logger.error('SupersededCopyItem: recovery copy action failed', error);
     toast.add({ title: recoveryErrorMessage(t, error, fallbackKey), color: 'error' });
   }
-  function restore() {
+  async function restore() {
     try {
-      props.backup.restoreSupersededProgress(props.copy.id);
+      await props.backup.restoreSupersededProgress(props.copy.id);
       toast.add({
         title: t('settings.data_management.superseded_restored', { mode: modeLabel.value }),
         color: 'success',
@@ -178,8 +188,8 @@
     const action = pending.value;
     pending.value = null;
     if (action === 'restore') {
-      restore();
-      void focusAfterRender(restoreButton);
+      copyRow.value?.focus();
+      void restore();
       return;
     }
     discard();

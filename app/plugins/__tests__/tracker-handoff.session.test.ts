@@ -7,7 +7,7 @@
  */
 import { createClient } from '@supabase/supabase-js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createOwnerFencedAuthStorage, supabaseAuthStorageKey } from '@/utils/supabaseAuthFence';
+import { createOwnerFencedAuthStorage, supabaseAuthStorageKey } from '@/utils/supabaseAuth';
 vi.mock('@/utils/logger', () => ({
   logger: { debug: vi.fn(), error: vi.fn(), info: vi.fn(), warn: vi.fn() },
 }));
@@ -159,7 +159,7 @@ describe('tracker handoff against the real supabase client and owner-fenced stor
     expect(window.location.hash).toBe('');
   });
   it('survives a pending OAuth callback during readiness without redeeming or leaking the token', async () => {
-    const { SupabaseCallbackPendingError } = await import('@/utils/supabaseReadiness');
+    const { SupabaseCallbackPendingError } = await import('@/utils/supabaseAuth');
     const { nuxtApp } = setup();
     nuxtApp.$supabase.ready.mockRejectedValueOnce(new SupabaseCallbackPendingError());
     await expect(

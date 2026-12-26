@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { canSendCatalogGzip, sendCatalogGzip } from '@/server/utils/catalogEncoding';
 import { catalogHandler } from '@/server/utils/serveCatalog';
 import { CATALOG_MANIFEST_KEY } from '@/utils/catalogDatasets';
-vi.mock('@/server/utils/edgeCache', () => ({ shouldBypassCache: () => false }));
+vi.mock('@/server/utils/cacheBypass', () => ({ shouldBypassCache: () => false }));
 const strings = 'https://tarkovtracker.org/api/tarkov/strings?lang=en';
 describe('catalog gzip negotiation', () => {
   it.each([
@@ -60,6 +60,13 @@ describe('warm gzip catalog responses', () => {
     ['items', 'regular'],
     ['tasks-objectives', 'regular'],
     ['tasks-core', 'regular'],
+    ['hideout', 'regular'],
+    ['tasks-rewards', 'regular'],
+    ['editions', 'regular'],
+    ['prestige', 'regular'],
+    ['map-spawns', 'regular'],
+    ['bootstrap', 'regular'],
+    ['achievements', 'regular'],
   ] as const)(
     'reuses the verified gzip body and strips the internal marker for %s',
     async (dataset, variant) => {

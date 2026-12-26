@@ -2,14 +2,20 @@
 import { readFileSync } from 'node:fs';
 import { computeInvalidProgress } from '@tarkovtracker/progress-contracts/progressInvalidation';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { useGraphBuilder } from '@/composables/useGraphBuilder';
+import { createGraphBuilder } from '@/utils/graphBuilder';
 import { computeStreamerKappaMetrics } from '@/server/utils/streamerKappa';
 import { adaptTaskObjectivesResponse, adaptTasksCoreResponse } from '@/server/utils/tarkov-json';
 import type { GameMode } from '@/utils/constants';
 import fixture from '@tarkovtracker/progress-contracts/fixtures/task-failure-branches.json';
 import { getHideoutStations, getTasks } from 'virtual:versioned-api/services/tarkov';
-import { deleteMemoryCache } from 'virtual:versioned-api/utils/memory-cache';
+import * as workerCaches from 'virtual:versioned-api/utils/memory-cache';
 import { getTaskCatalogInvalidator } from 'virtual:versioned-api/utils/task-catalog';
+const deleteCatalogEntry = (key: string) => {
+  const catalogCache = Reflect.get(workerCaches, 'catalogMemoryCache') as
+    { delete(key: string): void } | undefined;
+  if (catalogCache) catalogCache.delete(key);
+  else workerCaches.deleteMemoryCache(key);
+};
 vi.mock('cloudflare:workers', () => ({
   waitUntil: (promise: Promise<unknown>) => {
     void promise.catch(() => {});
@@ -25,14 +31,14 @@ const hydrate = (payload: Payload) => {
   const objectives = new Map(
     adaptTaskObjectivesResponse(payload).data.tasks.map((task) => [task.id, task])
   );
-  return useGraphBuilder().processTaskData(
+  return createGraphBuilder().processTaskData(
     core.map((task) => ({ ...task, ...objectives.get(task.id) }))
   ).tasks;
 };
 const modes: GameMode[] = ['pvp', 'pve', 'seasonal'];
 describe('browser and Worker failure-rule parity', () => {
   beforeEach(() => {
-    for (const mode of ['regular', 'pve', 'pvp-season']) deleteMemoryCache(`tarkov:tasks:${mode}`);
+    for (const mode of ['regular', 'pve', 'pvp-season']) deleteCatalogEntry(`tarkov:tasks:${mode}`);
   });
   afterEach(() => vi.unstubAllGlobals());
   it.each(modes)('invalidates the captured branch with hydrated objectives in %s', async (mode) => {
@@ -123,7 +129,7 @@ describe('browser and Worker failure-rule parity', () => {
     const core = adaptTasksCoreResponse(fixture.data, { maps: {} }, {}).data.tasks;
     const state = { pmcFaction: 'USEC', taskCompletions: { [sourceId]: { complete: true } } };
     expect(
-      computeInvalidProgress({ tasks: useGraphBuilder().processTaskData(core).tasks, ...state })
+      computeInvalidProgress({ tasks: createGraphBuilder().processTaskData(core).tasks, ...state })
         .invalidTasks[targetId]
     ).toBeUndefined();
     expect(

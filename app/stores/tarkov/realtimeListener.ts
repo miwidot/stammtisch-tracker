@@ -19,6 +19,7 @@ import { liveUpdatesDegraded } from '@/stores/tarkov/progressLiveStatus';
 import {
   coerceGameMode,
   hasRetainableModeProgress,
+  mergePrestigeStartedAt,
   mergeProgressData,
   toProgressEpoch,
 } from '@/stores/tarkov/progressMerge';
@@ -30,8 +31,19 @@ import {
   isLikelySelfOriginUpdate,
   SYNC_TIMELINE_SELF_ORIGIN_THRESHOLD_MS,
 } from '@/stores/tarkov/syncTimeline';
+import {
+  hasPlaceholderTaskProgress,
+  reconcileModeTaskIdentities,
+  retainResolvedTaskIdentities,
+  taskAliasesForMode,
+} from '@/stores/tarkov/taskIdentityProgress';
 import { useMetadataStore } from '@/stores/useMetadata';
-import { getGameModeSeasonNumber, isGameMode, type GameMode } from '@/utils/constants';
+import {
+  getGameModeSeasonNumber,
+  getTrackingGameMode,
+  isGameMode,
+  type GameMode,
+} from '@/utils/constants';
 import { logger } from '@/utils/logger';
 import {
   createPendingStateTracker,
@@ -48,14 +60,13 @@ import {
   createChannelReleaseLatch,
   removeOwnedChannel,
   type OwnedRealtimeChannel,
-} from '@/utils/realtimeChannel';
-import { startRealtimeRecovery } from '@/utils/realtimeRecovery';
-import {
   isRealtimeBackgroundSuspended,
   isRealtimeSuspended,
   subscribeRealtimeChannel,
-} from '@/utils/realtimeVisibility';
+} from '@/utils/realtime/channel';
+import { startRealtimeRecovery } from '@/utils/realtime/recovery';
 import { mergeTaskAvailability } from '@/utils/taskAvailabilityConfirmation';
+import type { TaskIdAliases } from '@tarkovtracker/progress-contracts/taskIdAliases';
 const SYNC_RESUME_DELAY_MS = 1000;
 let stopLiveUpdates: (() => void) | null = null;
 const stopProgressRecovery = (): void => {
@@ -65,24 +76,23 @@ const stopProgressRecovery = (): void => {
 };
 const mayHaveUnacknowledgedLocalChanges = (): boolean =>
   (getRegisteredSyncController()?.hasPendingChanges?.() ?? true) || hasUnsavedProgressChanges();
-/**
- * A remote reset received while local changes await acknowledgement supersedes them (see
- * `CONTEXT.md`): keep them export-only before the reset replaces them. Returns `false` when
- * that copy could not be saved; the caller must then leave the local changes in place.
- */
+type ResetRetention = 'not_needed' | 'retained' | 'blocked';
+/** Keep unacknowledged edits export-only before a remote reset replaces them. */
 const archiveProgressDisplacedByRemoteReset = (
   ownerId: string,
   mode: GameMode,
   local: UserState,
   remoteProgress: UserProgressData
-): boolean => {
-  if (toProgressEpoch(remoteProgress) <= toProgressEpoch(local[mode])) return true;
-  if (!hasRetainableModeProgress(local[mode]) || !mayHaveUnacknowledgedLocalChanges()) return true;
+): ResetRetention => {
+  if (toProgressEpoch(remoteProgress) <= toProgressEpoch(local[mode])) return 'not_needed';
+  if (!hasRetainableModeProgress(local[mode]) || !mayHaveUnacknowledgedLocalChanges()) {
+    return 'not_needed';
+  }
+  return retainRemoteResetCopy(ownerId, mode, local) ? 'retained' : 'blocked';
+};
+const retainRemoteResetCopy = (ownerId: string, mode: GameMode, local: UserState) => {
   const seasonNumber = mode === 'seasonal' ? (local.seasonalSeasonNumber ?? null) : null;
-  return (
-    saveSupersededProgressCopy(ownerId, mode, seasonNumber, cloneStateSnapshot(local[mode])) !==
-    null
-  );
+  return saveSupersededProgressCopy(ownerId, mode, seasonNumber, cloneStateSnapshot(local[mode]));
 };
 export type SyncControllerHandle = {
   hasPendingChanges?: () => boolean;
@@ -107,6 +117,39 @@ type RealtimeModeProgress = {
   progressTime: number;
   /** Raw candidates live only for this merge; applied and acknowledged state stay bounded. */
   taskAvailability: UserProgressData['taskAvailability'];
+};
+const reconcileRealtimeMode = (
+  local: UserProgressData,
+  remote: RealtimeModeProgress,
+  reconcile: RemoteStateMerge,
+  taskIdAliases: TaskIdAliases | null | undefined
+): UserProgressData => {
+  const { mode, progress } = remote;
+  const localEpoch = toProgressEpoch(local);
+  const remoteEpoch = toProgressEpoch(progress);
+  const merged = mergeProgressData(local, progress, true);
+  if (localEpoch === remoteEpoch) {
+    // Editable scalars accept remote corrections; the three-way merge preserves pending edits.
+    merged.level = progress.level;
+    merged.prestigeLevel = resolveRemotePrestigeLevel(remote, merged.prestigeLevel);
+    // The start time belongs to the level that was kept, which may not be the merge's maximum.
+    merged.prestigeStartedAt = mergePrestigeStartedAt(local, progress, merged.prestigeLevel);
+    merged.taskAvailability = mergeTaskAvailability(
+      local.taskAvailability,
+      remote.taskAvailability
+    );
+  }
+  const aliases = taskAliasesForMode(taskIdAliases, mode);
+  const resolved = reconcileModeTaskIdentities(
+    merged,
+    { ...progress, taskAvailability: remote.taskAvailability },
+    local,
+    aliases
+  );
+  const pending = reconcile({ [mode]: progress }, { [mode]: resolved }, localEpoch >= remoteEpoch)[
+    mode
+  ] as UserProgressData;
+  return retainResolvedTaskIdentities(pending, resolved, aliases);
 };
 type LegacyProgressMetadata = {
   metadata_write_id?: string | null;
@@ -181,7 +224,7 @@ const buildLegacyMetadataState = (
   localState: UserState
 ): UserState => ({
   currentGameMode: remoteData.current_game_mode
-    ? coerceGameMode(remoteData.current_game_mode)
+    ? getTrackingGameMode(coerceGameMode(remoteData.current_game_mode))
     : localState.currentGameMode,
   gameEdition:
     remoteData.game_edition === undefined
@@ -228,6 +271,20 @@ const notifyModeConflict = (
   if (conflicts.hasConflict && !apiUpdateHandled && !isLikelySelfOriginUpdate(updateTime)) {
     toastI18n.showProgressMerged(conflicts.conflictCount);
   }
+};
+const notifyAppliedModeUpdate = (
+  mode: GameMode,
+  retention: ResetRetention,
+  conflicts: ReturnType<typeof detectDataConflicts>,
+  apiUpdateHandled: boolean,
+  updateTime: number,
+  toastI18n: ReturnType<typeof useToastI18n>
+): void => {
+  if (retention === 'retained') {
+    toastI18n.showRemoteResetRecovery(mode, 'retained');
+    return;
+  }
+  notifyModeConflict(conflicts, apiUpdateHandled, updateTime, toastI18n);
 };
 const shouldIgnoreModeProgressUpdate = (
   mode: GameMode,
@@ -396,10 +453,6 @@ async function runSetupRealtimeListener(
     latestModeUpdateTimes.set(mode, updateTime);
     return true;
   };
-  const acceptRealtimeModeProgress = (value: unknown): RealtimeModeProgress | null => {
-    const remote = parseRealtimeModeProgress(value);
-    return remote && acceptModeUpdate(remote.mode, remote.updateTime) ? remote : null;
-  };
   let latestLegacyMetadataUpdateTime: number | undefined;
   const acceptLegacyMetadataUpdate = (updateTime: number): boolean => {
     if (
@@ -459,37 +512,26 @@ async function runSetupRealtimeListener(
     patchProgressState(tarkovStore, nextState);
     scheduleSyncResume();
   };
-  const handleModeProgressChange = (
-    payload: { new: unknown },
-    reconcile = captureRemoteMerge()
+  const applyModeProgressChange = (
+    remote: RealtimeModeProgress,
+    reconcile: RemoteStateMerge,
+    taskIdAliases: TaskIdAliases | null | undefined
   ) => {
-    if (!isCurrentRealtimeUser()) return;
-    const remote = acceptRealtimeModeProgress(payload.new);
-    if (!remote) return;
     const { mode, progress: remoteProgress, updateTime } = remote;
+    if (!acceptOwnedModeUpdate(remote)) return;
     const localState = sanitizeOwnedUserState(tarkovStore.$state);
-    if (
-      currentUserId &&
-      !archiveProgressDisplacedByRemoteReset(currentUserId, mode, localState, remoteProgress)
-    ) {
+    const retention = archiveProgressDisplacedByRemoteReset(
+      currentUserId,
+      mode,
+      localState,
+      remoteProgress
+    );
+    if (retention === 'blocked') {
       holdUnretainedRemoteReset(mode, currentUserId);
+      toastI18n.showRemoteResetRecovery(mode, 'blocked');
       return;
     }
-    const merged = mergeProgressData(localState[mode], remoteProgress, true);
-    if (toProgressEpoch(localState[mode]) === toProgressEpoch(remoteProgress)) {
-      // Editable scalars accept remote corrections; the three-way merge preserves pending edits.
-      merged.level = remoteProgress.level;
-      merged.prestigeLevel = resolveRemotePrestigeLevel(remote, merged.prestigeLevel);
-      merged.taskAvailability = mergeTaskAvailability(
-        localState[mode].taskAvailability,
-        remote.taskAvailability
-      );
-    }
-    const nextProgress = reconcile(
-      { [mode]: remoteProgress },
-      { [mode]: merged },
-      toProgressEpoch(localState[mode]) >= toProgressEpoch(remoteProgress)
-    )[mode] as UserProgressData;
+    const nextProgress = reconcileRealtimeMode(localState[mode], remote, reconcile, taskIdAliases);
     progressStorageSerializer.acceptRemote({
       state: localState,
       userId: currentUserId,
@@ -522,7 +564,27 @@ async function runSetupRealtimeListener(
     // reintroduce ids the overlay retired. Reconcile the merged mode before sync resumes.
     tarkovStore.migrateStoryObjectiveIds(mode);
     scheduleSyncResume();
-    notifyModeConflict(conflicts, apiUpdateHandled, updateTime, toastI18n);
+    notifyAppliedModeUpdate(mode, retention, conflicts, apiUpdateHandled, updateTime, toastI18n);
+  };
+  const acceptOwnedModeUpdate = ({ mode, updateTime }: RealtimeModeProgress): boolean =>
+    isCurrentRealtimeUser() && acceptModeUpdate(mode, updateTime);
+  const requiresTaskIdAliases = (remote: RealtimeModeProgress): boolean =>
+    metadataStore.taskIdAliases === undefined &&
+    (hasPlaceholderTaskProgress(remote.progress, remote.taskAvailability) ||
+      hasPlaceholderTaskProgress(tarkovStore.$state[remote.mode]));
+  const handleModeProgressChange = (
+    payload: { new: unknown },
+    reconcile = captureRemoteMerge(),
+    isCurrent = isCurrentRealtimeUser
+  ): void | Promise<void> => {
+    if (!isCurrent()) return;
+    const remote = parseRealtimeModeProgress(payload.new);
+    if (!remote) return;
+    if (!requiresTaskIdAliases(remote))
+      return applyModeProgressChange(remote, reconcile, metadataStore.taskIdAliases);
+    return metadataStore.loadTaskIdAliases().then((aliases) => {
+      if (isCurrent()) applyModeProgressChange(remote, reconcile, aliases);
+    });
   };
   const client = $supabase.client;
   const topic = progressTopic(currentUserId);
@@ -552,7 +614,18 @@ async function runSetupRealtimeListener(
           filter: `user_id=eq.${currentUserId}`,
         },
         (payload) => {
-          if (acceptsPayload()) handleModeProgressChange(payload);
+          if (!acceptsPayload()) return;
+          const pending = handleModeProgressChange(payload, undefined, acceptsPayload);
+          if (pending) {
+            void pending.catch((error: unknown) => {
+              if (!acceptsPayload()) return;
+              logger.warn(
+                '[TarkovStore] Could not load task identities for realtime progress',
+                error
+              );
+              recovery.requestRefresh();
+            });
+          }
         }
       )
       .on(
@@ -617,13 +690,18 @@ async function runSetupRealtimeListener(
   const applySnapshotMetadata = (metadataRow: unknown, reconcile: RemoteStateMerge) => {
     if (metadataRow) handleProgressChange({ new: metadataRow, old: null }, reconcile);
   };
-  const applySnapshotModes = (
+  const applySnapshotModes = async (
     modeRows: { game_mode: string }[] | null,
-    reconcile: RemoteStateMerge
+    reconcile: RemoteStateMerge,
+    request: number
   ) => {
     for (const row of modeRows ?? []) {
-      if (!isGameMode(row.game_mode)) continue;
-      handleModeProgressChange({ new: row }, reconcile);
+      const applied = handleModeProgressChange(
+        { new: row },
+        reconcile,
+        () => !snapshotIsStale(request)
+      );
+      if (applied) await applied;
     }
   };
   /** Resolves true only when this request's snapshot was merged. */
@@ -633,8 +711,8 @@ async function runSetupRealtimeListener(
     if (snapshotIsStale(request)) return false;
     assertSnapshotReadable(metadata.error, modes.error);
     applySnapshotMetadata(metadata.data, reconcile);
-    applySnapshotModes(modes.data, reconcile);
-    return true;
+    await applySnapshotModes(modes.data, reconcile, request);
+    return !snapshotIsStale(request);
   };
   let latestRefresh: Promise<boolean> = Promise.resolve(false);
   const runSnapshotRefresh = (): Promise<boolean> => {
@@ -669,7 +747,7 @@ async function runSetupRealtimeListener(
     return;
   }
   activeSnapshotRefresh = refreshBeforeRetry;
-  const recovery = startRealtimeRecovery({
+  const recovery: ReturnType<typeof startRealtimeRecovery> = startRealtimeRecovery({
     refresh: refreshBeforeRetry,
     reconnect: async () => {
       replacing = true;

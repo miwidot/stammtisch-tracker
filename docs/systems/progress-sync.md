@@ -95,7 +95,10 @@ record fresh pre/post-release aggregate rejection windows and deployed RPC/app r
   fully denied storage can still run cloud-only when no local copy can be read.
 - Preserve pending or memory-only progress before a deliberate reset, including selected-mode
   resets and older Seasonal progress before sanitization. Signed-in clear verifies after
-  removal and reports failure when unconfirmed. Superseded copies never merge automatically.
+  removal and reports failure when unconfirmed. For a remote reset on startup or during live sync,
+  name the displaced mode and direct the player to Recovery copies only after retention and
+  application succeed. If retention fails, explain why the reset was held without overwriting the
+  local progress. Superseded copies never merge automatically.
   Settings permits export, discard or owner-confirmed restore with a fresh reset epoch, after
   retaining the target mode's current progress. Reject other-season restore and mutation while
   writes or import confirmation are blocked. Import a valid 16 MiB-or-smaller recovery file
@@ -111,7 +114,7 @@ record fresh pre/post-release aggregate rejection windows and deployed RPC/app r
   session open. Only explicit discard lets that sign-out continue. Normal sign-out attempts
   global revocation and discloses uncertainty. Device-only sign-out is a separate explicit
   action when revocation cannot complete.
-- `app/utils/supabaseAuthFence.ts` binds SDK reads and removal to the initiating owner. A
+- `app/utils/supabaseAuth.ts` binds SDK reads and removal to the initiating owner. A
   different account's session stops both revocation and clearing. A failed persisted session
   write retains the new value in memory and removes stale persisted state. A later session
   written by another tab takes precedence. Fully blocked reads use the memory fallback.
@@ -130,7 +133,7 @@ record fresh pre/post-release aggregate rejection windows and deployed RPC/app r
 
 ### Files
 
-- `app/utils/progressPayload.ts`, `app/utils/progressPayloadDiagnostics.ts` — stable size-error
+- `app/utils/progressPayloadDiagnostics.ts` — stable size-error
   classification and opt-in aggregate-only byte/count diagnostics
 - `app/stores/tarkov/progressPersistence.ts`, `app/stores/tarkov/startupLoad.ts`,
   `app/stores/tarkov/syncSession.ts`, `app/stores/tarkov/realtimeListener.ts`,
@@ -146,8 +149,25 @@ record fresh pre/post-release aggregate rejection windows and deployed RPC/app r
   and redundancy-only storage cleanup
 - `app/composables/useSignOut.ts`, `app/shell/SignOutConfirmModal.vue`,
   `app/stores/tarkov/deviceData.ts`, `app/features/settings/DeviceDataCard.vue`,
-  `app/utils/supabaseAuthFence.ts` — confirmed sign-out for memory-only changes, owner-fenced and
+  `app/utils/supabaseAuth.ts` — confirmed sign-out for memory-only changes, owner-fenced and
   device-only sign-out, and explicit device-data removal
+
+### Signed-in browser validation
+
+Run `pnpm run test:signed-in` from Linux or WSL with a local Docker engine and Chromium
+(`pnpm exec playwright install --with-deps --only-shell chromium`). The
+[Signed-in browser workflow](../../.github/workflows/signed-in-browser.yml) runs the same
+suite on relevant PRs. It creates a disposable Supabase stack from the repository migrations,
+with a synthetic account per test. No cloud project, OAuth account, repository secret, or
+production data is needed. Sign-in uses real local Supabase sessions; the provider UI is not
+covered. The browser only connects to the loopback app and Supabase. Run one suite at a time
+per machine: it uses app port 3104 and Supabase ports 55421/55422. Run locally only on a
+trusted network: the Supabase CLI publishes development ports on the Docker host.
+
+The suite checks the saved PvP level in Supabase and reloads it in both the original and
+a clean browser. It also verifies local save while offline and automatic cloud save after
+reconnect, without clicking Retry. A backup round trip exports real PvP progress, confirms
+its restore through Settings, and verifies the restored level in Supabase and a clean browser.
 
 ### Invariants
 
@@ -201,6 +221,10 @@ record fresh pre/post-release aggregate rejection windows and deployed RPC/app r
   the winning membership refresh can hydrate, after the replacement joins. Failed reads
   retain previous teammate progress. Leaving or disposing clears the hydration request.
   Owner/teammate snapshots ignore unmaterialized rows. Treat SDK callbacks as payload-only.
-- Supporter status refreshes after first join and rejoin. Initial callers share the latest
-  result, with fallback when subscription declines or join fails. Mark loaded after a
-  successful read, release waiters on session reset, and retry failures on the existing channel.
+- Sign-in reads supporter status without opening a channel. Only mounted `/supporter` and
+  settings pages (including aliases) share the account's `supporters` and
+  `season_pass_notifications` subscription. First join and rejoins refresh the snapshot;
+  a declined or failed join falls back to a read. Checkout-return polling remains independent.
+  Leaving the last page stops callbacks but keeps the badge and same-session reads. Elsewhere,
+  expiry still follows the clock, but remote changes wait for a refresh or the next visit.
+  Logout and account replacement clear the snapshot and invalidate outstanding reads and joins.

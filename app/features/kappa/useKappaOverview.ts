@@ -1,7 +1,7 @@
 import { useMetadataStore } from '@/stores/useMetadata';
 import { useProgressStore } from '@/stores/useProgress';
 import { useTarkovStore } from '@/stores/useTarkov';
-import { sortTasksByProgression } from '@/utils/taskSorter';
+import { sortTasksByProgression } from '@/utils/tasks/sort';
 import { isTaskCounted, isTaskRelevant } from '@/utils/taskStatus';
 import type { Task, Trader } from '@/types/tarkov';
 export type KappaTaskStatus = 'available' | 'complete' | 'failed' | 'locked';

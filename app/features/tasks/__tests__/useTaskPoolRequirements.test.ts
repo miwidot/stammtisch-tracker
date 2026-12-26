@@ -1,9 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useTaskPoolRequirements } from '@/features/tasks/composables/useTaskPoolRequirements';
-import { otherRequirementsSignature } from '@/utils/taskOtherRequirements';
-import type { TaskAvailabilityTeamData } from '@/stores/taskAvailability';
+import { otherRequirementsSignature } from '@/utils/tasks/requirements';
 import type { Task, TaskOtherRequirement, TaskProgressionPool } from '@/types/tarkov';
+import type { TaskAvailabilityTeamData } from '@/utils/tasks/availability';
 const en = JSON.parse(readFileSync('app/locales/en.json', 'utf8'));
 const state = vi.hoisted(() => ({
   completions: {} as TaskAvailabilityTeamData['completions'],

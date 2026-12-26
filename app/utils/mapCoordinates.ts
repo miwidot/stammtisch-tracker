@@ -219,7 +219,7 @@ export function getLeafletMapOptions(
     // Touch support for mobile
     touchZoom: true,
     bounceAtZoomLimits: true,
-    scrollWheelZoom: false, // Disabled default scroll zoom to allow Shift+Scroll interaction
+    scrollWheelZoom: false, // Wheel zoom and floor cycling share the map input handler.
   } as L.MapOptions;
 }
 function isBoundPair(pair: unknown): boolean {
@@ -267,6 +267,9 @@ export function resolveFloorTilePath(tileConfig: MapTileConfig, floor?: string):
   const floorPath = floor ? tileConfig.floorTilePaths?.[floor] : undefined;
   return floorPath || tileConfig.tilePath;
 }
+function tileBoundCoordinate(corner: number[] | undefined, axis: number): number {
+  return corner?.[axis] ?? 0;
+}
 export function normalizeTileConfig(tileConfig: MapTileConfig): MapTileConfig {
   if (!Array.isArray(tileConfig.transform) || tileConfig.transform.length < 4) return tileConfig;
   const [scaleX, marginX, scaleYRaw, marginY] = tileConfig.transform;
@@ -274,10 +277,10 @@ export function normalizeTileConfig(tileConfig: MapTileConfig): MapTileConfig {
   const bounds = tileConfig.bounds;
   if (!bounds || bounds.length < 2) return tileConfig;
   const cornerPairs: Array<[number, number]> = [
-    [bounds[0]?.[0] ?? 0, bounds[0]?.[1] ?? 0],
-    [bounds[0]?.[0] ?? 0, bounds[1]?.[1] ?? 0],
-    [bounds[1]?.[0] ?? 0, bounds[0]?.[1] ?? 0],
-    [bounds[1]?.[0] ?? 0, bounds[1]?.[1] ?? 0],
+    [tileBoundCoordinate(bounds[0], 0), tileBoundCoordinate(bounds[0], 1)],
+    [tileBoundCoordinate(bounds[0], 0), tileBoundCoordinate(bounds[1], 1)],
+    [tileBoundCoordinate(bounds[1], 0), tileBoundCoordinate(bounds[0], 1)],
+    [tileBoundCoordinate(bounds[1], 0), tileBoundCoordinate(bounds[1], 1)],
   ];
   let minX = Number.POSITIVE_INFINITY;
   let minY = Number.POSITIVE_INFINITY;

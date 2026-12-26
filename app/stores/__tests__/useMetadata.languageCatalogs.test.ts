@@ -4,8 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useMetadataStore } from '@/stores/useMetadata';
 import { fuzzyMatch } from '@/utils/fuzzySearch';
 import * as cache from '@/utils/tarkovCache';
-import { sortTasksByName } from '@/utils/taskSorter';
-import { createDeferred } from '@/utils/test-helpers';
+import { sortTasksByName } from '@/utils/tasks/sort';
+import { createDeferred } from '#tests/test-helpers/createDeferred';
 vi.mock('@/utils/logger', () => ({
   logger: { debug: vi.fn(), error: vi.fn(), info: vi.fn(), warn: vi.fn() },
 }));

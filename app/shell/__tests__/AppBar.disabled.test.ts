@@ -87,6 +87,9 @@ vi.mock('@/composables/useKeybinds', () => ({
 vi.mock('@/shell/ActivityLogPanel.vue', () => ({
   default: { name: 'ActivityLogPanel', template: '<div />' },
 }));
+vi.mock('@/shell/AppBarLogSyncIndicator.vue', () => ({
+  default: { name: 'AppBarLogSyncIndicator', template: '<div />' },
+}));
 vi.mock('@/features/omnibar/AppSearch.vue', () => ({
   default: {
     name: 'AppSearch',
@@ -117,6 +120,7 @@ vi.mock('@/stores/useActivityLogStore', () => ({
 }));
 vi.mock('@/stores/useApp', () => ({
   useAppStore: () => ({
+    winterEnabled: false,
     mobileDrawerExpanded: false,
     get drawerRail() {
       return drawerRailRef.value;

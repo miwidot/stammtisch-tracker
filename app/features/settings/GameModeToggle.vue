@@ -1,5 +1,5 @@
 <template>
-  <div class="flex overflow-hidden rounded-md border border-white/10" role="group">
+  <div class="border-line flex overflow-hidden rounded-md border" role="group">
     <button
       v-for="option in modeOptions"
       :key="option.value"
@@ -21,7 +21,7 @@
 </template>
 <script setup lang="ts">
   import GameModeBadge from '@/components/GameModeBadge.vue';
-  import { GAME_MODES, type GameMode } from '@/utils/constants';
+  import { GAME_MODES, TRACKING_GAME_MODES, type GameMode } from '@/utils/constants';
   const { t } = useI18n({ useScope: 'global' });
   defineOptions({
     name: 'GameModeToggle',
@@ -37,14 +37,16 @@
     if (disabledModes.includes(mode)) return;
     emit('update:modelValue', mode);
   }
-  const modeOptions = computed(() => [
-    { label: t('common.pvp'), value: GAME_MODES.PVP },
-    { label: t('common.pve'), value: GAME_MODES.PVE },
-    {
-      label: t('common.seasonal_pvp', 'Seasonal PvP'),
-      value: GAME_MODES.SEASONAL,
-    },
-  ]);
+  const modeOptions = computed(() =>
+    [
+      { label: t('common.pvp'), value: GAME_MODES.PVP },
+      { label: t('common.pve'), value: GAME_MODES.PVE },
+      {
+        label: t('common.seasonal_pvp', 'Seasonal PvP'),
+        value: GAME_MODES.SEASONAL,
+      },
+    ].filter((option) => TRACKING_GAME_MODES.includes(option.value))
+  );
   const modeClasses: Record<GameMode, { active: string; inactive: string }> = {
     [GAME_MODES.PVP]: {
       active: 'bg-pvp-800 text-pvp-100',

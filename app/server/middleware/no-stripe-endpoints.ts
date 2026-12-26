@@ -1,3 +1,4 @@
+import { SUPPORTER_UI_ENABLED } from '@/utils/forkConfig';
 /**
  * Stripe endpoints stay closed on this instance.
  *
@@ -11,7 +12,11 @@
  * override and the gateway tier limits are untouched.
  */
 export default defineEventHandler((event) => {
-  if (event.path?.startsWith('/api/stripe/')) {
+  // Season pass administration is part of the same closed payment surface.
+  if (
+    event.path?.startsWith('/api/stripe/') ||
+    (!SUPPORTER_UI_ENABLED && event.path?.startsWith('/api/admin/season-pass'))
+  ) {
     throw createError({ statusCode: 404, statusMessage: 'Not Found' });
   }
 });

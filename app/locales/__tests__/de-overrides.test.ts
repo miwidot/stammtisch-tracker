@@ -288,11 +288,6 @@ describe('effective German locale', () => {
         expect(effective.get(key), `${key} no longer needs the allow-list`).toMatch(/\bSie\b/);
       }
     });
-    it('words the settings page header in du-form', () => {
-      expect(effective.get('settings.page_description')).toBe(
-        'Verwalte dein Konto, deinen Spielfortschritt und die Einstellungen deiner Anwendung.'
-      );
-    });
     it('never says Unterschlupf: the hideout is "Hideout" as a feature name, "Versteck" in sentences', () => {
       expect(offenders((_key, value) => /Unterschlupf/i.test(value))).toEqual([]);
       expect(effective.get('omnibar.placeholder')).toBe(
@@ -354,7 +349,6 @@ describe('effective German locale', () => {
     'common.api',
     // maps
     'maps.extract_requirements.paracord',
-    'maps.tooltip_density',
     'maps.cursor_coordinates',
     'maps.factions.pmc',
     'maps.layers.transit',
@@ -418,7 +412,6 @@ describe('effective German locale', () => {
     'streamer_tools.container_label',
     'streamer_tools.colors_text',
     // settings
-    'settings.tab_groups.app',
     'settings.interface.maps.objective_colors.palette',
     'settings.game_profile.game_edition_with_value',
     'settings.data_management.prestige_history_option',
@@ -470,12 +463,47 @@ describe('effective German locale', () => {
     // seo
     'seo.site_name',
     'seo.routes.team.title',
+    // Fork sync 2026-12-26: identical in German (loanwords, names, formats).
+    'app_bar.log_sync.summary_logs',
+    'app_bar.log_sync.summary_position',
+    'app_bar.log_sync.status.watching',
+    'omnibar.fir',
+    'omnibar.more_sources',
+    'maps.raid_position.appearance.standard',
+    'maps.controls.modifier.shift',
+    'maps.controls.modifier.alt',
+    'page.hideout.sort.name',
+    'page.profile.level_badge',
+    'page.profile.prestige_badge',
+    'page.profile.prestige_label',
+    'page.profile.accent_kappa',
+    'page.profile.accent_supporter',
+    'page.profile.banner_tour',
+    'page.profile.banner_falling_skies',
+    'page.profile.banner_the_labyrinth',
+    'page.profile.banner_blue_fire',
+    'page.profile.banner_the_unheard',
+    'page.profile.banner_the_ticket',
+    'page.profile.tag_solo',
+    'page.profile.tag_squad',
+    'page.profile.tag_sherpa',
+    'page.profile.tag_chad',
+    'page.profile.tag_rat',
+    'page.profile.activity_peak',
+    'page.resources.items.keeporsell.name',
+    'page.resources.items.tarkov_team_finder.name',
+    'page.armor_plates.unknown',
+    'page.armor_plates.aramid',
+    'page.armor_plates.uhmwpe',
+    'page.ammo.name',
+    'page.ammo.level',
+    'settings.log_import.account_with_name',
   ]);
   // Fork-hidden features, deliberately left untranslated (FORK.md 3.19): the supporter page, banner
   // and badges, the TarkovMonitor guide link and card, the API token cards and their activity
   // panel, profile handle renaming, the light/auto theme picker, the admin and Resources
-  // navigation, the Resources guide texts that belong to the unlinked hub, and the guest sign-in
-  // block of the setup summary.
+  // navigation, the Resources guide texts that belong to the unlinked hub, the guest sign-in
+  // block of the setup summary, the leaderboards and the season pass review.
   const HIDDEN_FEATURE_KEYS = [
     /^page\.supporter\./,
     /^page\.dashboard\.support_banner\./,
@@ -489,6 +517,9 @@ describe('effective German locale', () => {
     /^navigation_drawer\.(admin|resources_toggle)$/,
     /^page\.resources\.(guide_sections|guides|meta|browse_category|actions\.(open_imports|create_api_token))/,
     /^setup\.ready\.(sync_title|sync_description|sign_in_cta|local_only|local_device|cards\.monitor_)/,
+    /^page\.leaderboards\./,
+    /^seo\.routes\.leaderboards\./,
+    /^admin\.pass_/,
   ];
   it('leaves no visible string untranslated except the listed loanwords', () => {
     const missing = sameAsEnglish

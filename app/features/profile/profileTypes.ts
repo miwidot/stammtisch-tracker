@@ -1,3 +1,12 @@
+export const PROFILE_TAB_PANELS = [
+  'overview',
+  'tasks',
+  'hideout',
+  'storyline',
+  'achievements',
+] as const;
+export type ProfileTab = (typeof PROFILE_TAB_PANELS)[number];
+export type ProfileDetailTab = Exclude<ProfileTab, 'overview'>;
 export type TimelineTone = 'error' | 'info' | 'primary' | 'success';
 export interface TimelineEvent {
   key: string;
@@ -6,16 +15,6 @@ export interface TimelineEvent {
   timestamp: number;
   title: string;
   tone: TimelineTone;
-}
-export interface AchievementRow {
-  barClass: string;
-  completed: number;
-  icon: string;
-  iconClass: string;
-  id: string;
-  percentage: number;
-  title: string;
-  total: number;
 }
 export interface KappaProjection {
   confidence: 'high' | 'low' | 'medium' | null;

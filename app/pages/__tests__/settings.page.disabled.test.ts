@@ -9,7 +9,11 @@ import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ref } from 'vue';
 import SettingsPage from '@/pages/settings.vue';
-vi.mock('@/utils/forkConfig', () => ({ LIGHT_THEME_ENABLED: false }));
+vi.mock('@/utils/forkConfig', () => ({
+  LEADERBOARDS_ENABLED: true,
+  SUPPORTER_UI_ENABLED: false,
+  LIGHT_THEME_ENABLED: false,
+}));
 const { mockFns, mockState } = vi.hoisted(() => ({
   mockState: {
     isLoggedIn: false,

@@ -17,7 +17,7 @@
       <button
         v-if="toggleLabel"
         type="button"
-        class="text-surface-400 hover:text-surface-200 focus-visible:ring-primary-500/40 rounded px-1 focus:outline-none focus-visible:ring-2"
+        class="text-surface-400 hover:text-surface-200 focus-visible:ring-primary-400 rounded px-1 focus:outline-none focus-visible:ring-2"
         :aria-expanded="expanded"
         @click="expanded = !expanded"
       >
@@ -27,7 +27,7 @@
     <p
       v-for="hint in hints"
       :key="hint"
-      class="light:text-warning-900 flex items-start gap-1 text-[11px] text-amber-400/80"
+      class="light:text-warning-900 text-warning-400/80 flex items-start gap-1 text-[11px]"
     >
       <UIcon name="i-mdi-information-outline" aria-hidden="true" class="mt-0.5 h-3 w-3 shrink-0" />
       <span>{{ hint }}</span>

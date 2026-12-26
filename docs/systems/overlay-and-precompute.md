@@ -6,13 +6,16 @@ user's gameplay confirmation, not captured account state. The overlay attaches
 it only to Escape Ground Zero; Tracker never matches localized text or specific
 IDs to infer this policy. Missing/unknown policies retain normal tracked behavior.
 
-`storylineCompletion.ts` owns the metadata-driven read projection for Tracker's
-storyline UI and Nitro profile adapter. It keeps Therapist and chapter completion
+[`app/utils/storyline/objectives.ts`](../../app/utils/storyline/objectives.ts) owns the metadata-driven read
+projection for Tracker's storyline UI and Nitro profile adapter. It keeps Therapist and chapter completion
 independent, and is used by objective totals, availability, trader-lock reads and
 prestige requirements. Individual/bulk edit guards skip automatic objectives.
 Current-store and teammate consumers apply policy only when the loaded
 `storyChaptersGameMode` matches that store's mode; a mode switch never borrows
-the previous catalog. Isolated profile views use their own viewed-mode catalog.
+the previous catalog. Isolated profile views use the selected mode's catalogs, including the hideout
+summary, station list, and activity labels. Shared task availability ignores
+the viewer's optional trader loyalty and reputation tracking preference.
+Profiles still honor task and storyline prerequisites.
 Rendering never writes a mark, completion time or activity history. Stored marks
 remain reversible if producer evidence changes.
 
@@ -112,6 +115,10 @@ both to the same immutable release or source revision when overriding defaults.
 
 ### Behavior details
 
+Nuxt development servers without a precompute binding build from public Tarkov.dev data if
+`OVERLAY_TOKEN` and `NEUTRAL_OVERLAY_URL` are unset. The catalog and its strings use the same empty
+overlay, and overlay-only lists such as editions and story chapters are empty.
+
 The following merge rules are shared by neutral production and the legacy English
 import builder. Legacy fetch caching details apply to `overlay.ts`, while neutral
 catalog generation uses `neutralOverlay.ts` and publishes immutable results.
@@ -191,24 +198,24 @@ the last-good overlay. Unsupported story statuses/types fail validation. Unknown
 locale sections are logged and retained in `dataOverlay.unconsumedSections`, including cache hits;
 precompute refuses to publish payloads with unconsumed sections.
 
-The root `taskIdAliases` ledger is recognized only when it has exactly the version-1 schema:
-`schemaVersion: 1` and all three mode maps, each containing empty `tasks` and `objectives` records.
-This inactive ledger has no identities to apply. Populated maps, malformed ledgers, unknown fields
-or versions, and mode/locale-scoped ledgers remain unconsumed so precompute retains last-good KV
-entries. Active aliases require the complete consumer rollout tracked in
-[#1302](https://github.com/tarkovtracker-org/TarkovTracker/issues/1302); this compatibility check
-does not activate progress migration or change catalog identities.
+The root `taskIdAliases` ledger uses the shared version-1 contract with all three mode maps.
+Malformed ledgers, unknown fields or versions, and mode/locale-scoped ledgers remain unconsumed,
+so precompute retains the last good entries. For populated maps, each replacement task must
+exist once in its mode and each replacement objective must belong to its declared task. Retired
+IDs must be absent. The live builders, immutable release manifest, and English import snapshots
+all check the catalog before serving or publishing the affected data. Production activation is
+tracked in [#1302](https://github.com/tarkovtracker-org/TarkovTracker/issues/1302).
 
-| Sections                               | Consumer and identity rules                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `tasks`, `tasksAdd`, `traders`, `maps` | Task catalog builders; existing task IDs win over synthetic additions; maps support locale patches. A map's `extractsAdd` appends well-formed extracts (non-empty `id`/`name`, known or null faction, finite position) whose ID or name is not already present, then is removed from the response; the client applies the same rule to `app/data/maps.json` `extractsAdd`, whose `nameKey` resolves the label through i18n and is copied onto a matching upstream extract that lacks one.                                                                      |
-| `items`, `itemsAdd`                    | Both item catalog builders; adapt additions only when an ID is absent upstream, then apply explicit patches and locales.                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| `hideout`, `craftsAdd`                 | Hideout; attach adapted crafts to station ID/level and deduplicate craft IDs globally. Null/absent task unlocks stay `unlockState: unknown`.                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `prestige`                             | Prestige builder; patch/append raw conditions by ID before adaptation resolves tasks from upstream plus missing, enabled `tasksAdd` IDs. Array condition patches replace arrays. Locale task/prestige corrections apply before resolution.                                                                                                                                                                                                                                                                                                                     |
-| `storyChapters`                        | Editions builder and task story unlock projection share chapter identities. Chapter/objective locales supply prestige story requirement names. Stored story progress is evaluated from explicit requirements, never chapter order or hardcoded chapter-name lists. Chapter `endings`, `mutuallyExclusiveQuestPairs`, `referenceCoverage`, and objective `sourceQuestId`/`endingId` survive projection and normalization; the storyline view reads them when a chapter carries them and falls back to objective-level exclusivity and objective text otherwise. |
-| `editions`                             | Editions builder and metadata store own the mode-scoped edition catalog.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| `seasonalPerks`                        | Editions catalog exposes metadata only for `pvp-season`; the store's `resolvedSeasonalPerks` hydrates item/category references as items load, retaining missing IDs with null values. No perk selection/progress persistence is introduced.                                                                                                                                                                                                                                                                                                                    |
-| `extractRequirements`, `extractCues`   | Extract-requirements route serves both root sections together for every mode; `data` is null until both are valid, and the map shows unknown requirements until then. Each is recognized only when it passes the shared `app/utils/extractRuleData.ts` checks, so a malformed section stays unconsumed and precompute refuses to publish, like `progressionCounters`. Mode- or locale-scoped copies are unconsumed.                                                                                                                                            |
+| Sections                                 | Consumer and identity rules                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `tasks`, `tasksAdd`, `traders`, `maps`   | Task catalog builders; existing task IDs win over synthetic additions; maps support locale patches. A map's `extractsAdd` appends well-formed extracts (non-empty `id`/`name`, known or null faction, finite position) whose ID or name is not already present, then is removed from the response; the client applies the same rule to `app/data/maps.json` `extractsAdd`, whose `nameKey` resolves the label through i18n and is copied onto a matching upstream extract that lacks one.                                                                                |
+| `items`, `itemsAdd`                      | Both item catalog builders; adapt additions only when an ID is absent upstream, then apply explicit patches and locales.                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `hideout`, `craftsAdd`                   | Hideout; attach adapted crafts to station ID/level and deduplicate craft IDs globally. Null/absent task unlocks stay `unlockState: unknown`.                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `prestige`                               | Prestige builder; patch/append raw conditions by ID before adaptation resolves tasks from upstream plus missing, enabled `tasksAdd` IDs. Array condition patches replace arrays. Locale task/prestige corrections apply before resolution.                                                                                                                                                                                                                                                                                                                               |
+| `storyChapters`                          | Editions builder and task story unlock projection share chapter identities. Chapter/objective locales supply prestige story requirement names. Stored story progress is evaluated from explicit requirements, never chapter order or hardcoded chapter-name lists. Chapter `endings`, `mutuallyExclusiveQuestPairs`, `referenceCoverage`, and objective `sourceQuestId`/`endingId` survive projection and normalization; the storyline view reads them when a chapter carries them and falls back to objective-level exclusivity and objective text otherwise.           |
+| `editions`                               | Editions builder and metadata store own the mode-scoped edition catalog.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `seasonalPerks`, `seasonalPerksBySeason` | Editions catalog exposes metadata only for `pvp-season`; the store's `resolvedSeasonalPerks` hydrates item/category references as items load, retaining missing IDs with null values. `seasonalPerksBySeason` is a root-only map keyed by validated live 24-hex BSG season ID (never provisional `preview:*` IDs); a malformed section stays unconsumed and blocks precompute. When `seasonalPerksBySeason` is absent, legacy flat `seasonalPerks` applies only to verified Season 1 (`69e232a764dfe95549003f0f`). No perk selection/progress persistence is introduced. |
+| `extractRequirements`, `extractCues`     | Extract-requirements route serves both root sections together for every mode; `data` is null until both are valid, and the map shows unknown requirements until then. Each is recognized only when it passes the shared `app/utils/extractRuleData.ts` checks, so a malformed section stays unconsumed and precompute refuses to publish, like `progressionCounters`. Mode- or locale-scoped copies are unconsumed.                                                                                                                                                      |
 
 Story objective `unlocks` survive projection and normalization and determine step placement
 directly. Unplaced map/trader unlocks and chapter reward summaries remain chapter-level;
@@ -234,11 +241,20 @@ mode's data. Story references name own chapter entries, and seasonal perk exclus
 lists contain only string IDs.
 
 Seasonal perk membership and metadata come from `pvp-season/season`. The neutral
-builder retains references for names and descriptions, validates the upstream
-schema and exclusions, and applies effects only to existing IDs. Missing,
-duplicate, or incompatible upstream identities stop publication. The string
-builder resolves every declared season key using the requested language and
-English fallback. Failed generation leaves the previous complete release active.
+builder validates the live 24-hex upstream season identity (rejecting missing,
+malformed, or provisional `preview:*` season and perk IDs), retains references
+for names and descriptions, validates the upstream schema and exclusions, and
+selects overlay effect patches explicitly bound to that season (`seasonalPerksBySeason[seasonId]`,
+or legacy flat `seasonalPerks` only while Season 1 `69e232a764dfe95549003f0f` is
+active). Within the matching season, every patch must be well-formed and target
+an existing upstream perk ID; malformed patches or stale invalid IDs fail closed
+and stop publication. For a verified different live season with no bound
+corrections yet, the builder logs a transitional warning and serves the validated
+upstream metadata with empty (`effects: []`) unverified/unavailable effects
+rather than aborting all-mode catalog precompute or leaking prior-season effects.
+The string builder resolves every declared season key using the requested
+language and English fallback. Failed generation leaves the previous complete
+release active.
 
 The older progression/overlay rollout used `json-v3` task core, `json-v5` hideout,
 `overlay-v3` editions, envelope format 2, and IndexedDB schema 8. Those versions are
@@ -263,7 +279,7 @@ IDs are upstream-owned: completed marks the reconciliation pass below leaves unr
 for re-checking on the viewer's own progress only, never remapped on a guess.
 
 Saved story objective marks are reconciled against the published catalog by
-`app/utils/storyProgressMigration.ts`, on every chapter-catalog load and after a realtime merge,
+`app/utils/storyline/migration.ts`, on every chapter-catalog load and after a realtime merge,
 which unions both sides' objective IDs and can reintroduce a retired one. Only the mode the loaded
 catalog belongs to is reconciled: neutral chapters are fetched per mode and the overlay may scope
 a chapter to one mode, so a catalog is evidence about its own mode only. A merge naming another mode is
@@ -302,7 +318,7 @@ retirement, and a future retirement needs the overlay to declare the replacement
 - Overlay URLs and every redirect hop use HTTPS. The neutral loader rejects an
   insecure URL or redirect and bounds redirects and request timeouts.
 - Overlay identity is preserved in the manifest, payload, and response headers.
-  Upstream-only bootstrap and map-spawns remain exempt from payload overlay metadata.
+  Upstream-only bootstrap, map-spawns, and achievements remain exempt from payload overlay metadata.
 - English import snapshots preserve their independent scope, age, task/objective,
   and provenance validation. Language switching cannot alter imported IDs.
 
@@ -311,7 +327,7 @@ retirement, and a future retirement needs the overlay to declare the replacement
 The GitHub Actions producer performs upstream fetch, adaptation, overlay merging,
 reference collection, and language fallback off the Pages request path. It runs
 on the 12-hour schedule and through the existing manual dispatch. A full release
-contains ten neutral datasets for each of the three modes and one bundle for each
+contains eleven neutral datasets and an objective count view per mode, plus one bundle for each
 of the 13 selectable API languages. The three whole English import snapshots are
 produced and validated separately by the same trusted runner.
 
@@ -325,7 +341,7 @@ produced and validated separately by the same trusted runner.
   bytes, enforces the KV object-size limit, and reads the compressed object back
   byte-for-byte before including it in the release.
 - `neutral-catalog-v1-manifest` records `completedAt`, `overlaySha`, and exactly
-  46 entries, including three objective count views. Each entry records its
+  49 entries, including three objective count views. Each entry records its
   immutable key, uncompressed byte length, and overlay response headers.
 - The manifest is replaced only after all required objects and references pass.
   Failed staging preserves the previous manifest. Readers use one complete release
@@ -336,7 +352,7 @@ produced and validated separately by the same trusted runner.
   that all three import snapshots are ready.
 - Filtered maintenance runs do not activate a neutral manifest. Initial migration
   releases also refreshed the earlier localized fleet while old readers were live.
-  Those 48 legacy entries are outside the neutral release's 46-scope contract.
+  Those 48 legacy entries are outside the neutral release's 49-scope contract.
 
 ### Reader behavior
 
@@ -350,9 +366,11 @@ eligible copy, a missing entry or body returns 503. A stale fallback keeps the U
 available and cannot pass release verification.
 
 Direct Pages GET requests for strings, item summaries, full items, task objectives,
-and task core payloads can stream the original gzip bytes when the client accepts
-gzip and the active release matches a fully validated Cache API copy. KV reads
-and stale fallbacks still use bounded decompression.
+task core, task rewards, hideout, editions, prestige, map spawns, bootstrap, and
+achievements can stream the original gzip bytes when the client accepts gzip and
+the active release matches a fully validated Cache API copy. HEAD and internal
+requests keep the identity path. KV reads and stale fallbacks still use bounded
+decompression.
 
 The producer and reader share per-dataset uncompressed size limits from
 `catalogDatasets.ts`. The reader checks the declared length, opens the
@@ -360,7 +378,7 @@ decompressed stream before sending headers, and counts bytes as it streams.
 A first-read error can use a last-good copy. An interruption after response
 bytes have been sent terminates the stream; callers can retry the request.
 
-Bootstrap and map-spawns have no overlay body identity. Every other neutral scope
+Bootstrap, map-spawns, and achievements have no overlay body identity. Every other neutral scope
 and every strings bundle carries the release's source-overlay identity. The
 public API gateway in TarkovTracker-API retains its independently owned upstream
 catalog cache and does not read these Pages catalog objects.
@@ -377,11 +395,11 @@ catalog cache and does not read these Pages catalog objects.
    the intended legacy-overlay digest and both filters empty. Production
    credentials remain inside the `production-precompute` environment.
 4. Inspect `precompute-manifest.json` from the run. Require the intended
-   `catalogRelease.overlaySha`, all 46 scopes (30 mode catalogs, 3 counts views, and 13 language bundles),
+   `catalogRelease.overlaySha`, all 49 scopes (33 mode catalogs, 3 counts views, and 13 language bundles),
    successful immutable-object readbacks, and all three successful English imports.
 5. Promote the Tracker reader only after those objects are available in the
    production namespace. Run `pnpm run verify:overlay` against production and
-   require all 46 scopes and three imports to be current.
+   require all 49 scopes and three imports to be current.
 6. Allow at least 90 seconds after the producer confirms the active pointer write
    before purging browser metadata. This covers the default 60-second KV read cache
    in other colos. Recheck the intended manifest immediately before the Tarkov data
@@ -426,18 +444,26 @@ It records every scope and import failure while omitting raw private overlay and
 catalog payloads. Missing data, fetch errors, stale releases, or partial reads
 produce a nonzero exit code.
 
+Each task-core catalog can carry the validated task ID alias ledger from its
+own overlay revision. Older snapshots omit the field. The publisher verifies that the
+task-core and objectives datasets agree with the ledger before changing the active
+manifest. Rehearse a populated ledger before enabling it in production.
+
 ### Local and preview data
 
 A Nuxt development server without KV uses the same builders through `devCatalog`.
-Supply `OVERLAY_TOKEN` locally. A first strings build inventories all neutral
+See [development setup](../contributing.md#development-setup) for the public data
+default and overlay options. A first strings build inventories all neutral
 catalogs and modes, which can be expensive on a cold development server. Local
 live building is limited to development and does not establish production
 precompute readiness.
 
 Production and preview namespaces are separate. A complete scheduled precompute
 mirrors the published production release into preview after production succeeds.
-The trusted mirror checks all 46 immutable objects and three English imports,
+The trusted mirror checks all 49 immutable objects and three English imports,
 verifies the preview readbacks, and publishes the preview manifest last. The
+production writer and the mirror both upload up to four objects at once. The mirror
+writes the in-place import keys only after every catalog object is staged. The
 `previewOnly` dispatch on `main` can recover the preview namespace from a fresh
 production release. See [Pull-request previews](./previews.md).
 
@@ -448,6 +474,7 @@ production release. See [Pull-request previews](./previews.md).
 - `scripts/precompute/run.ts` is the trusted scheduled/manual entry point.
 - `scripts/precompute/import-snapshots.ts` preserves whole English import snapshots.
 - `scripts/precompute/kv.ts` owns KV REST reads and writes.
+- `scripts/precompute/upload-queue.ts` bounds concurrent uploads and keeps results in order.
 - `scripts/precompute/check-overlay.ts` checks the complete served release.
 - `scripts/precompute/verify-catalog-release.ts` verifies scope, freshness, headers,
   raw response bytes, and overlay identity.

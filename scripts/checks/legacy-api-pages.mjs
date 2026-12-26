@@ -28,6 +28,7 @@ const harness = createTestHarness({
         vars: {
           APP_URL: 'https://tarkovtracker.org',
           NODE_ENV: 'production',
+          NUXT_MAP_AVAILABILITY_SERVICE_TOKEN: 'compiled-availability-fixture-token',
           OVERLAY_TOKEN: 'compiled-season-fixture-token',
         },
       },
@@ -87,10 +88,27 @@ after(async () => {
 test('compiled Pages routing retains its existing Function boundary and static 404 document', () => {
   assert.deepEqual(routes, {
     version: 1,
-    include: ['/api/*', '/overlay/*', '/profile/*', '/@*'],
+    include: ['/api/*', '/overlay/*', '/profile/*', '/@*', '/_internal/map-quest-availability'],
     exclude: [],
   });
   assert.ok(readFileSync(join(root, 'dist', '404.html'), 'utf8').length > 0);
+});
+test('compiled Pages route authenticates and bounds map availability requests', async () => {
+  const url = 'https://tarkovtracker.org/_internal/map-quest-availability';
+  const wrongMethod = await harness.fetch(url, { method: 'PUT', body: '{}' });
+  assert.equal(wrongMethod.status, 405);
+  assert.equal(wrongMethod.headers.get('allow'), 'POST');
+  const unauthorized = await harness.fetch(url, { method: 'POST', body: '{}' });
+  assert.equal(unauthorized.status, 401);
+  const headers = { Authorization: 'Bearer compiled-availability-fixture-token' };
+  const invalid = await harness.fetch(url, { method: 'POST', headers, body: '{}' });
+  assert.equal(invalid.status, 400);
+  const oversized = await harness.fetch(url, {
+    method: 'POST',
+    headers,
+    body: 'x'.repeat(1024 * 1024 + 1),
+  });
+  assert.equal(oversized.status, 413);
 });
 test('compiled retirement handles every family and method before consuming a body or binding', async () => {
   for (const { url, method } of retirementCases) {
@@ -245,9 +263,9 @@ test('compiled catalog GET and HEAD fail closed on cold missing or unavailable K
   assert.deepEqual(outbound, []);
 });
 async function assertCatalogObject(scope, entry, manifest) {
-  const [dataset, value] = scope.split('/');
+  const [dataset, value, view] = scope.split('/');
   const query = dataset === 'strings' ? `lang=${value}` : `gameMode=${value}`;
-  const url = `https://tarkovtracker.org/api/tarkov/${dataset}?${query}`;
+  const url = `https://tarkovtracker.org/api/tarkov/${dataset}?${query}${view ? `&view=${view}` : ''}`;
   const response = await harness.fetch(url);
   assert.equal(response.status, 200, scope);
   assert.equal(response.headers.get('X-Cache-Status'), 'PRECOMPUTE', scope);
@@ -267,7 +285,7 @@ async function assertCatalogObject(scope, entry, manifest) {
     assert.equal(response.headers.get(name), value, `${scope}: ${name}`);
   assert.ok(JSON.parse(bytes.toString('utf8')).data, scope);
 }
-test('compiled production readers serve all 43 immutable catalog objects with exact bytes and provenance', async () => {
+test('compiled production readers serve all 49 immutable catalog objects with exact bytes and provenance', async () => {
   const response = await harness.fetch('https://tarkovtracker.org/api/tarkov/overlay-status');
   assert.equal(response.status, 200);
   const manifest = await response.json();
@@ -282,11 +300,13 @@ test('compiled production readers serve all 43 immutable catalog objects with ex
     'prestige',
     'editions',
     'map-spawns',
+    'achievements',
   ];
   const modes = ['regular', 'pve', 'pvp-season'];
   const languages = ['cs', 'de', 'en', 'es', 'fr', 'it', 'ja', 'ko', 'pl', 'pt', 'ru', 'tr', 'zh'];
   const expected = [
     ...datasets.flatMap((dataset) => modes.map((mode) => `${dataset}/${mode}`)),
+    ...modes.map((mode) => `tasks-objectives/${mode}/counts`),
     ...languages.map((lang) => `strings/${lang}`),
   ];
   assert.deepEqual(Object.keys(manifest.entries).sort(), expected.sort());

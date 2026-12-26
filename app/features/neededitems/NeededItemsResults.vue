@@ -49,12 +49,12 @@
   import NeededItemGroupedModal from '@/features/neededitems/NeededItemGroupedModal.vue';
   import NeededItemGroupEntry from '@/features/neededitems/NeededItemGroupEntry.vue';
   import { useTarkovStore } from '@/stores/useTarkov';
-  import type { NeededItemsViewMode } from '@/features/neededitems/neededItemsFilterNormalization';
   import type {
     GroupedNeededItem,
     NeededItemHideoutModule,
     NeededItemTaskObjective,
   } from '@/types/tarkov';
+  import type { NeededItemsViewMode } from '@/utils/neededItems/neededItemsFilterNormalization';
   type GroupObjectives = {
     taskObjectives: NeededItemTaskObjective[];
     hideoutModules: NeededItemHideoutModule[];
@@ -76,9 +76,9 @@
   const entryLayout = computed(() => (isGrid.value ? 'tile' : 'row'));
   // Both layouts share one surface: a divided panel for rows, a responsive grid for tiles.
   const listClass =
-    'bg-surface-900 divide-y divide-white/5 overflow-hidden rounded-lg border border-white/10';
+    'bg-surface-900 divide-y divide-white/5 overflow-hidden rounded-lg border border-line';
   const gridClass =
-    'grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3 md:grid-cols-4 lg:grid-cols-5 2xl:grid-cols-6';
+    'grid grid-cols-1 gap-2 min-[360px]:grid-cols-2 sm:grid-cols-3 sm:gap-3 md:grid-cols-4 lg:grid-cols-5 2xl:grid-cols-6';
   const itemClass = computed(() =>
     isGrid.value ? 'content-visibility-auto-280 h-full' : 'content-visibility-auto-88'
   );

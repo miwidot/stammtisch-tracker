@@ -1,3 +1,4 @@
+import { nativeIpDecision, pagesAbuseService } from '@/server/utils/pagesAbuse';
 export type SharedCacheOrigin = {
   host: string;
   protocol: string;
@@ -13,6 +14,7 @@ export type SharedCacheHandle = {
   cache: Cache | null;
   origin: SharedCacheOrigin;
   limiter?: SharedRateLimitNamespace | null;
+  abuse?: ReturnType<typeof pagesAbuseService>;
 };
 export type SharedRateLimitResult = {
   allowed: boolean;
@@ -40,13 +42,13 @@ const DEFAULT_ORIGIN: SharedCacheOrigin = {
   host: 'tarkovtracker.org',
   protocol: 'https:',
 };
-export const getSharedCache = (): Cache | null => {
+const getSharedCache = (): Cache | null => {
   const cacheStorage = (
     globalThis as typeof globalThis & { caches?: CacheStorage & { default?: Cache } }
   ).caches;
   return cacheStorage?.default ?? null;
 };
-export const resolveSharedCacheOrigin = (appUrl: unknown): SharedCacheOrigin => {
+const resolveSharedCacheOrigin = (appUrl: unknown): SharedCacheOrigin => {
   if (typeof appUrl !== 'string' || appUrl.trim().length === 0) {
     return DEFAULT_ORIGIN;
   }
@@ -216,7 +218,12 @@ export const getRateLimiterBinding = (event: unknown): SharedRateLimitNamespace 
   }
   return resolveSharedRateLimitNamespace(env[RATE_LIMITER_BINDING_NAME]);
 };
-export const createSharedCacheHandle = (appUrl: unknown, limiter?: unknown): SharedCacheHandle => ({
+export const createSharedCacheHandle = (
+  appUrl: unknown,
+  limiter?: unknown,
+  event?: unknown
+): SharedCacheHandle => ({
+  abuse: pagesAbuseService(event),
   cache: getSharedCache(),
   origin: resolveSharedCacheOrigin(appUrl),
   limiter: resolveSharedRateLimitNamespace(limiter),
@@ -331,7 +338,8 @@ const consumeDurableRateLimit = async (
 /**
  * Best-effort distributed rate limiter.
  *
- * Enforcement tiers, strongest to weakest:
+ * Opted-in 120/min IP guards first use the approximate, per-location Pages
+ * abuse service. Other keys, custom limits and service errors use these tiers:
  * 1. When a Durable Object limiter binding is present (`handle.limiter`), counting is
  *    globally atomic and exact across isolates and data centers.
  * 2. Otherwise the limiter falls back to the Cloudflare Cache API plus a per-isolate
@@ -365,6 +373,15 @@ export const consumeSharedRateLimitWithReset = async (
 ): Promise<SharedRateLimitResult> => {
   if (!Number.isFinite(limit) || limit <= 0 || !Number.isFinite(windowMs) || windowMs <= 0) {
     return { allowed: true, resetAt: null };
+  }
+  if (handle.abuse) {
+    const allowed = await nativeIpDecision(handle.abuse, prefix, key, limit, windowMs).catch(
+      (error: unknown) => {
+        onError?.({ action: 'read', error, key, prefix });
+        return null;
+      }
+    );
+    if (allowed !== null) return { allowed, resetAt: null };
   }
   if (handle.limiter) {
     const durableResult = await consumeDurableRateLimit(

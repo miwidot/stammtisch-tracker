@@ -4,7 +4,7 @@
     :class="modeHeaderClass"
   >
     <div
-      class="grid h-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-1 px-1.5 sm:px-2 lg:grid-cols-[minmax(0,1fr)_clamp(200px,calc(100%_-_580px),520px)_minmax(0,1fr)] lg:gap-2 lg:px-3"
+      class="grid h-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-1 px-1.5 sm:px-2 lg:grid-cols-[1fr_minmax(0,clamp(200px,calc(100%_-_580px),520px))_1fr] lg:gap-2 lg:px-3"
     >
       <div class="flex items-center gap-0.5 justify-self-start sm:gap-1.5">
         <AppTooltip :text="t('navigation_drawer.toggle')">
@@ -24,6 +24,10 @@
           :on-close-auto-focus="restorePanelFocus"
         />
         <ProgressStorageIndicator v-if="!saveStatusKind" :logged-in="isLoggedIn" />
+        <AppBarLogSyncIndicator
+          v-model:open="logSyncOpen"
+          :on-close-auto-focus="restorePanelFocus"
+        />
         <AppTooltip v-if="dataStatus" :text="dataStatus.label">
           <span
             class="flex size-4 shrink-0 items-center justify-center"
@@ -42,7 +46,8 @@
       </div>
       <div
         ref="rightControls"
-        class="flex max-w-full min-w-0 items-center gap-0.5 justify-self-end sm:gap-1"
+        class="flex max-w-full items-center gap-0.5 justify-self-end sm:gap-1"
+        :class="{ 'xl:min-w-0': isLoggedIn }"
       >
         <AppBarActivityButton
           v-if="isLoggedIn && (compactUtilities || showActivityTrigger)"
@@ -98,6 +103,13 @@
         </a>
       </div>
     </div>
+    <template v-if="appStore.winterEnabled">
+      <div
+        aria-hidden="true"
+        class="pointer-events-none absolute inset-x-0 top-full h-32 bg-linear-to-b from-sky-400/8 to-transparent print:hidden"
+      />
+      <WinterLights />
+    </template>
     <SignOutConfirmModal v-if="isLoggedIn" />
   </header>
 </template>
@@ -106,12 +118,15 @@
   import { useKeybinds } from '@/composables/useKeybinds';
   import { useLocaleSwitch } from '@/composables/useLocaleSwitch';
   import { useProgressSaveStatus } from '@/composables/useProgressSaveStatus';
+  import { useSharedBreakpoints } from '@/composables/useSharedBreakpoints';
   import { useTrackerHandoff } from '@/composables/useTrackerHandoff';
   import AppSearch from '@/features/omnibar/AppSearch.vue';
   import AppBarActivityButton from '@/shell/AppBarActivityButton.vue';
+  import AppBarLogSyncIndicator from '@/shell/AppBarLogSyncIndicator.vue';
   import AppBarOverflowMenu from '@/shell/AppBarOverflowMenu.vue';
   import AppBarPreferences from '@/shell/AppBarPreferences.vue';
   import ProgressStorageIndicator from '@/shell/ProgressStorageIndicator.vue';
+  import WinterLights from '@/shell/WinterLights.vue';
   import { useActivityLogStore } from '@/stores/useActivityLogStore';
   import { useAppStore } from '@/stores/useApp';
   import { useMetadataStore } from '@/stores/useMetadata';
@@ -120,11 +135,10 @@
   import { GAME_MODES } from '@/utils/constants';
   import { OVERFLOW_MENU_ENABLED } from '@/utils/forkConfig';
   import { DEFAULT_KEYBINDS } from '@/utils/keybinds';
-  import { SHELL_DESKTOP_BREAKPOINT_PX } from '@/utils/shellConfig';
   const COMPACT_UTILITIES_BREAKPOINT_PX = 440;
   const { t } = useI18n({ useScope: 'global' });
   const { startHandoff, trackerHandoffUrl } = useTrackerHandoff();
-  type Panel = 'activity' | 'help' | 'preferences' | 'sync';
+  type Panel = 'activity' | 'help' | 'log-sync' | 'preferences' | 'sync';
   const openPanel = ref<Panel | null>(null);
   const panelModel = (panel: Panel) =>
     computed({
@@ -141,6 +155,7 @@
   const overflowMenu = useTemplateRef<InstanceType<typeof AppBarOverflowMenu>>('overflowMenu');
   const overflowAnchor = computed(() => overflowMenu.value?.anchor ?? undefined);
   const syncOpen = panelModel('sync');
+  const logSyncOpen = panelModel('log-sync');
   const { kind: saveStatusKind } = useProgressSaveStatus();
   const restorePanelFocus = (event: Event) => {
     if (openPanel.value) event.preventDefault();
@@ -189,9 +204,9 @@
     overflowMenu.value?.clearPending();
   });
   const avatarSrc = computed(() => {
-    return preferencesStore.getStreamerMode || !$supabase.user.photoURL
+    return preferencesStore.getStreamerMode || !$supabase.user.avatarUrl
       ? '/img/default-avatar.svg'
-      : $supabase.user.photoURL;
+      : $supabase.user.avatarUrl;
   });
   const avatarFailed = ref(false);
   const effectiveAvatarSrc = computed(() =>
@@ -219,15 +234,15 @@
   // in the bar on every width. Only the activity bell drops on narrow phones (FORK.md 3.13).
   const compactUtilities = computed(() => OVERFLOW_MENU_ENABLED && narrowBar.value);
   const showActivityTrigger = computed(() => !narrowBar.value);
-  const mdAndDown = computed(() => width.value < SHELL_DESKTOP_BREAKPOINT_PX);
+  const { belowMd } = useSharedBreakpoints();
   const isDrawerCollapsed = computed(() => {
-    if (mdAndDown.value) {
+    if (belowMd.value) {
       return !appStore.mobileDrawerExpanded;
     }
     return appStore.drawerRail;
   });
   const drawerToggleIcon = computed(() => {
-    if (mdAndDown.value) return 'i-lucide-menu';
+    if (belowMd.value) return 'i-lucide-menu';
     return isDrawerCollapsed.value ? 'i-lucide-panel-left-open' : 'i-lucide-panel-left-close';
   });
   const { pending: localeSwitchPending, error: dataError } = useLocaleSwitch();
@@ -252,7 +267,7 @@
     return null;
   });
   function handleKeydown(event: KeyboardEvent) {
-    if (event.key === 'Escape' && appStore.mobileDrawerExpanded && mdAndDown.value) {
+    if (event.key === 'Escape' && appStore.mobileDrawerExpanded && belowMd.value) {
       event.preventDefault();
       appStore.setMobileDrawerExpanded(false);
     }
@@ -264,7 +279,7 @@
     document.removeEventListener('keydown', handleKeydown);
   });
   function changeNavigationDrawer() {
-    if (mdAndDown.value) {
+    if (belowMd.value) {
       appStore.toggleMobileDrawerExpanded();
     } else {
       appStore.toggleDrawerRail();

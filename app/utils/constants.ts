@@ -28,6 +28,10 @@ export const GAME_MODE_UI = {
   [GAME_MODES.SEASONAL]: { color: 'warning' },
 } as const satisfies Record<GameMode, { color: 'pvp' | 'pve' | 'warning' }>;
 export const GAME_MODE_VALUES = Object.values(GAME_MODES) as GameMode[];
+// Between seasons, the Season 2 planner and Seasonal teams still use GAME_MODES.
+export const TRACKING_GAME_MODES: readonly GameMode[] = [GAME_MODES.PVP, GAME_MODES.PVE];
+export const getTrackingGameMode = (mode: GameMode): GameMode =>
+  TRACKING_GAME_MODES.includes(mode) ? mode : GAME_MODES.PVP;
 export const API_TOKEN_PREFIXES = {
   [GAME_MODES.PVP]: 'PVP_',
   [GAME_MODES.PVE]: 'PVE_',
@@ -36,7 +40,7 @@ export const API_TOKEN_PREFIXES = {
 export const ACTIVE_SEASON = {
   number: 1,
   startsOn: '2026-08-03',
-  endsAt: '2026-12-07T09:00:00.000Z',
+  endsAt: '2026-12-07T12:00:00.000Z',
 } as const;
 export const ACTIVE_SEASON_NUMBER = ACTIVE_SEASON.number;
 export interface SeasonTimeRemaining {
