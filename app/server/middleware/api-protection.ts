@@ -2,7 +2,6 @@ import {
   createError,
   defineEventHandler,
   getRequestHeader,
-  getRequestURL,
   setResponseHeader,
   setResponseStatus,
 } from 'h3';
@@ -62,7 +61,25 @@ function routeMatchesPattern(route: string, pattern: string): boolean {
   }
   return route === pattern;
 }
+// Fork: h3 routes on the once percent-decoded path (`event.path`), not on the raw URL. Judging
+// the same string means `/%61pi/...` cannot reach a handler past these checks. No URL
+// normalisation on top: the router does none either.
+function routedPath(event: H3Event): string {
+  const path = event.path;
+  const query = path.indexOf('?');
+  return query === -1 ? path : path.slice(0, query);
+}
+// Wider than the router on purpose (casing, extra slashes), so it can only protect more.
+function isApiPath(pathname: string): boolean {
+  return pathname
+    .replace(/^[/\\]+/, '/')
+    .toLowerCase()
+    .startsWith('/api/');
+}
+// A dot segment never counts as public, whatever a later layer makes of it.
+const DOT_SEGMENT = /(^|[/\\])\.{1,2}([/\\]|$)/;
 function isPublicRoute(pathname: string, publicRoutes: string[]): boolean {
+  if (DOT_SEGMENT.test(pathname)) return false;
   return publicRoutes.some((pattern) => routeMatchesPattern(pathname, pattern));
 }
 // These browser endpoints are public by design and enforce their own rate limits.
@@ -405,8 +422,8 @@ async function authenticateRequest(
   });
 }
 export default defineEventHandler(async (event) => {
-  const pathname = getRequestURL(event).pathname;
-  if (!pathname.startsWith('/api/')) {
+  const pathname = routedPath(event);
+  if (!isApiPath(pathname)) {
     return;
   }
   const config = useRuntimeConfig(event);

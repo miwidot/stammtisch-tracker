@@ -355,6 +355,10 @@ export default defineNuxtConfig({
     ),
     '/200.html': { ssr: false, prerender: true },
     '/404.html': { ssr: false, prerender: true },
+    // Fork: public/_headers only works on Cloudflare Pages. The Node server has to say itself
+    // that the service worker and the manifest are revalidated, or an old worker lingers.
+    '/sw.js': { headers: { 'cache-control': 'no-cache, no-store, must-revalidate' } },
+    '/manifest.webmanifest': { headers: { 'cache-control': 'no-cache' } },
     // Explicit long-term caching for build assets
     '/_nuxt/**': {
       headers: { 'cache-control': 'public,max-age=31536000,immutable' },

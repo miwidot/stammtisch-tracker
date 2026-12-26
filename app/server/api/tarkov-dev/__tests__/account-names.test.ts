@@ -182,12 +182,12 @@ describe('/api/tarkov-dev/account-names', () => {
     expect(consumeSharedRateLimitWithResetMock).toHaveBeenCalledTimes(1);
     expect(fetchMock).not.toHaveBeenCalled();
   });
-  it('charges one hourly request for a mixed batch and only fetches misses', async () => {
+  it('charges the minute budget per ID, the hourly one per miss, and only fetches misses', async () => {
     getQueryMock.mockReturnValue({ ids: '1111,2222' });
     readSharedCacheMock.mockResolvedValueOnce({ nickname: null });
     fetchMock.mockResolvedValue(upstream(200, profile('Fresh')));
     expect((await (await loadHandler())({})).names).toEqual({ '1111': null, '2222': 'Fresh' });
-    expect(consumeSharedRateLimitWithResetMock).toHaveBeenCalledTimes(2);
+    expect(consumeSharedRateLimitWithResetMock).toHaveBeenCalledTimes(3);
     expect(readSharedCacheMock).toHaveBeenCalledTimes(2);
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
@@ -230,6 +230,51 @@ describe('/api/tarkov-dev/account-names', () => {
       'Retry-After',
       expect.any(Number)
     );
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+  // Fork (FORK.md 3.20): the route is anonymous and the Node server has no edge cache.
+  it('serves a repeated lookup from memory instead of asking upstream again', async () => {
+    getQueryMock.mockReturnValue({ ids: '7777' });
+    fetchMock.mockResolvedValue(upstream(200, profile('Once')));
+    const handler = await loadHandler();
+    expect((await handler({})).names['7777']).toBe('Once');
+    expect((await handler({})).names['7777']).toBe('Once');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+  it('shares one upstream lookup between concurrent requests', async () => {
+    getQueryMock.mockReturnValue({ ids: '7778' });
+    fetchMock.mockResolvedValue(upstream(200, profile('Shared')));
+    const handler = await loadHandler();
+    await Promise.all([handler({}), handler({})]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+  it('refuses to follow redirects', async () => {
+    getQueryMock.mockReturnValue({ ids: '7779' });
+    fetchMock.mockResolvedValue(upstream(200, profile('Test')));
+    await (
+      await loadHandler()
+    )({});
+    expect(fetchMock.mock.calls[0]![1]).toMatchObject({ redirect: 'error' });
+  });
+  it.each([
+    ['declared', { 'content-length': String(3 * 1024 * 1024) }],
+    ['streamed', {}],
+  ])('drops an oversized body (%s length) without caching it', async (_case, headers) => {
+    getQueryMock.mockReturnValue({ ids: '7780' });
+    const huge = JSON.stringify({ info: { nickname: 'Huge' }, pad: 'x'.repeat(2 * 1024 * 1024) });
+    fetchMock.mockImplementation(async () => new Response(huge, { headers }));
+    expect((await (await loadHandler())({})).names['7780']).toBeNull();
+    expect(writeSharedCacheMock).not.toHaveBeenCalled();
+  });
+  it('charges every requested ID and stops before upstream when the budget runs out', async () => {
+    getQueryMock.mockReturnValue({ ids: '1,2,3' });
+    let used = 0;
+    consumeSharedRateLimitWithResetMock.mockImplementation(async () => ({
+      allowed: ++used <= 2,
+      resetAt: null,
+    }));
+    await expect((await loadHandler())({})).rejects.toMatchObject({ statusCode: 429 });
+    expect(consumeSharedRateLimitWithResetMock).toHaveBeenCalledTimes(3);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });

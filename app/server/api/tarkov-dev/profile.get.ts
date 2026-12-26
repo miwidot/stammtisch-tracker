@@ -7,6 +7,7 @@ import {
   setResponseHeaders,
 } from 'h3';
 import { useRuntimeConfig } from '#imports';
+import { readBoundedJson } from '@/server/utils/boundedJson';
 import { createLogger } from '@/server/utils/logger';
 import { createProfileMemoryCache } from '@/server/utils/profileMemoryCache';
 import { withRedactedAccountIds } from '@/server/utils/redactAccountIds';
@@ -321,35 +322,13 @@ async function fetchUpstreamProfileResponse(
     throw createProfileFetchError(isAbortError(error) ? 504 : 502);
   }
 }
-async function readBoundedJson(response: Response): Promise<unknown> {
-  const declared = Number(response.headers.get('content-length'));
-  if (Number.isFinite(declared) && declared > MAX_PROFILE_BYTES) {
-    throw new RangeError('profile response too large');
-  }
-  // Test doubles and some runtimes expose only json(); real responses stream through the cap.
-  if (!response.body) return (await response.json()) as unknown;
-  const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.byteLength;
-    if (total > MAX_PROFILE_BYTES) {
-      await reader.cancel();
-      throw new RangeError('profile response too large');
-    }
-    chunks.push(value);
-  }
-  return JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown;
-}
 async function parseAndValidateProfileResponse(
   response: Response,
   profileJsonUrl: string
 ): Promise<unknown> {
   let body: unknown;
   try {
-    body = await readBoundedJson(response);
+    body = await readBoundedJson(response, MAX_PROFILE_BYTES);
   } catch (error) {
     logger.error('Tarkov.dev profile JSON parse failed', {
       error: readErrorForLog(error),

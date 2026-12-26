@@ -6,7 +6,9 @@ import {
   setResponseHeaders,
 } from 'h3';
 import { useRuntimeConfig } from '#imports';
+import { readBoundedJson } from '@/server/utils/boundedJson';
 import { createLogger } from '@/server/utils/logger';
+import { createProfileMemoryCache } from '@/server/utils/profileMemoryCache';
 import { withRedactedAccountIds } from '@/server/utils/redactAccountIds';
 import { getProxyAwareClientIdentifier } from '@/server/utils/requestIdentity';
 import {
@@ -29,6 +31,10 @@ const logger = withRedactedAccountIds(createLogger('TarkovDevAccountNamesApi'));
 const MAX_IDS = 10;
 const MAX_NICKNAME_LENGTH = 64;
 const LOOKUP_TIMEOUT_MS = 5_000;
+// Fork (FORK.md 3.20): same hardening as the profile import. Both budgets count account IDs,
+// not requests, because every ID can cause one upstream request per game mode.
+const MAX_PROFILE_BYTES = 2 * 1024 * 1024;
+const MEMORY_CACHE_MAX_ENTRIES = 2_000;
 const RATE_LIMIT_PER_MINUTE = 20;
 const RATE_LIMIT_PER_HOUR = 100;
 const FOUND_TTL_MS = 60 * 60 * 1000;
@@ -40,6 +46,9 @@ const RATE_PREFIX = 'tarkov-dev-account-names-rate';
 const HOURLY_RATE_PREFIX = 'tarkov-dev-account-names-hourly-rate';
 const LOOKUP_MODES: GameMode[] = [GAME_MODES.PVP, GAME_MODES.PVE, GAME_MODES.SEASONAL];
 type CachedName = { nickname: string | null };
+type NameLookup = CachedName & { transient: boolean };
+const memoryCache = createProfileMemoryCache<CachedName>(MEMORY_CACHE_MAX_ENTRIES);
+const inflightNames = new Map<string, Promise<NameLookup>>();
 function readSingleQueryValue(value: unknown): string {
   if (Array.isArray(value)) return typeof value[0] === 'string' ? value[0] : '';
   return typeof value === 'string' ? value : '';
@@ -92,6 +101,8 @@ async function lookupNickname(
     try {
       const response = await fetch(profileJsonUrl, {
         headers: { accept: 'application/json', 'user-agent': TARKOVTRACKER_USER_AGENT },
+        // The upstream host is fixed; a redirect would only point us elsewhere.
+        redirect: 'error',
         signal: AbortSignal.timeout(LOOKUP_TIMEOUT_MS),
       });
       if (response.status === 404) continue;
@@ -99,7 +110,7 @@ async function lookupNickname(
         transient = true;
         continue;
       }
-      const nickname = readNickname(await response.json());
+      const nickname = readNickname(await readBoundedJson(response, MAX_PROFILE_BYTES));
       if (nickname) return { nickname, transient: false };
       transient = true;
     } catch (error) {
@@ -114,21 +125,52 @@ async function lookupNickname(
 }
 async function cachedName(handle: SharedCacheHandle, accountId: string) {
   const cached = await readSharedCache<unknown>(handle, CACHE_PREFIX, accountId, logStoreFailure);
-  return isCachedName(cached) ? { nickname: cached.nickname, transient: false } : null;
+  // No edge cache on this server (Node): fall back to the in-process one.
+  const entry = isCachedName(cached) ? cached : handle.cache ? null : memoryCache.get(accountId);
+  return entry ? { nickname: entry.nickname, transient: false } : null;
 }
 async function resolveName(handle: SharedCacheHandle, accountId: string) {
   const { nickname, transient } = await lookupNickname(accountId);
   if (!transient || nickname) {
+    const ttlMs = nickname ? FOUND_TTL_MS : MISSING_TTL_MS;
+    if (!handle.cache) memoryCache.set(accountId, { nickname }, ttlMs);
     await writeSharedCache(
       handle,
       CACHE_PREFIX,
       accountId,
       { nickname } satisfies CachedName,
-      nickname ? FOUND_TTL_MS : MISSING_TTL_MS,
+      ttlMs,
       logStoreFailure
     );
   }
   return { nickname, transient };
+}
+/** Concurrent requests for one account share a single upstream lookup. */
+function resolveNameOnce(handle: SharedCacheHandle, accountId: string): Promise<NameLookup> {
+  const running = inflightNames.get(accountId);
+  if (running) return running;
+  const started = resolveName(handle, accountId).finally(() => inflightNames.delete(accountId));
+  inflightNames.set(accountId, started);
+  return started;
+}
+/** Charges one unit per account ID and stops with 429 as soon as the budget is used up. */
+async function chargeAccounts(
+  event: H3Event,
+  handle: SharedCacheHandle,
+  budget: { prefix: string; key: string; limit: number; windowMs: number },
+  units: number
+) {
+  for (let unit = 0; unit < units; unit += 1) {
+    const result = await consumeSharedRateLimitWithReset(
+      handle,
+      budget.prefix,
+      budget.key,
+      budget.limit,
+      budget.windowMs,
+      logStoreFailure
+    );
+    if (!result.allowed) throw createRateLimitError(event, result.resetAt, budget.windowMs);
+  }
 }
 export default defineEventHandler(async (event) => {
   setResponseHeaders(event, { 'Cache-Control': 'no-store' });
@@ -151,29 +193,27 @@ export default defineEventHandler(async (event) => {
     Boolean(config.apiProtection?.trustProxy)
   );
   const rateKey = `names:ip:${clientIdentifier}`;
-  const minute = await consumeSharedRateLimitWithReset(
-    handle,
-    RATE_PREFIX,
-    rateKey,
-    toPositiveInteger(config.tarkovDevAccountNamesRateLimitPerMinute, RATE_LIMIT_PER_MINUTE),
-    MINUTE_MS,
-    logStoreFailure
+  const perMinute = toPositiveInteger(
+    config.tarkovDevAccountNamesRateLimitPerMinute,
+    RATE_LIMIT_PER_MINUTE
   );
-  if (!minute.allowed) throw createRateLimitError(event, minute.resetAt, MINUTE_MS);
+  await chargeAccounts(
+    event,
+    handle,
+    { prefix: RATE_PREFIX, key: rateKey, limit: perMinute, windowMs: MINUTE_MS },
+    ids.length
+  );
   const cached = await Promise.all(ids.map((id) => cachedName(handle, id)));
-  if (cached.includes(null)) {
-    const hour = await consumeSharedRateLimitWithReset(
-      handle,
-      HOURLY_RATE_PREFIX,
-      rateKey,
-      RATE_LIMIT_PER_HOUR,
-      HOUR_MS,
-      logStoreFailure
-    );
-    if (!hour.allowed) throw createRateLimitError(event, hour.resetAt, HOUR_MS);
-  }
+  await chargeAccounts(
+    event,
+    handle,
+    { prefix: HOURLY_RATE_PREFIX, key: rateKey, limit: RATE_LIMIT_PER_HOUR, windowMs: HOUR_MS },
+    cached.filter((entry) => entry === null).length
+  );
   const results = await Promise.all(
-    ids.map(async (id, index) => [id, cached[index] ?? (await resolveName(handle, id))] as const)
+    ids.map(
+      async (id, index) => [id, cached[index] ?? (await resolveNameOnce(handle, id))] as const
+    )
   );
   if (!results.some(([, result]) => result.transient))
     setResponseHeader(event, 'Cache-Control', 'private, max-age=300');

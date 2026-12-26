@@ -41,6 +41,10 @@ type Request = {
 const createEvent = ({ method = 'GET', remoteAddress = '127.0.0.1' }: Request) =>
   ({
     method,
+    get path() {
+      const url = mocks.url() as URL;
+      return url.pathname + url.search;
+    },
     context: {},
     node: { req: { socket: { remoteAddress } }, res: {} },
   }) as unknown as H3Event;
