@@ -11,6 +11,11 @@ import { reactive, ref } from 'vue';
 vi.mock('@/utils/forkConfig', () => ({
   LIGHT_THEME_ENABLED: false,
   OVERFLOW_MENU_ENABLED: false,
+  CLOUD_SYNC_LABEL_ENABLED: false,
+}));
+const saveKindRef = ref<string | null>(null);
+vi.mock('@/composables/useProgressSaveStatus', () => ({
+  useProgressSaveStatus: () => ({ kind: saveKindRef }),
 }));
 const localeRef = ref('en');
 const setLocale = vi.fn(async (value: string) => {
@@ -247,6 +252,38 @@ describe('AppBar overflow menu hidden (fork)', () => {
     windowWidthRef.value = width;
     const wrapper = await mountAppBar();
     expect(wrapper.find('button[data-icon="i-lucide-bell"]').exists()).toBe(width >= 440);
+    wrapper.unmount();
+  });
+});
+describe('AppBar cloud sync label hidden (fork)', () => {
+  beforeEach(() => {
+    saveKindRef.value = null;
+    mockSupabase.user.loggedIn = true;
+  });
+  it.each(WIDTHS)(
+    'shows signed-in players no "Cloud sync" label at window width %i',
+    async (width) => {
+      windowWidthRef.value = width;
+      const wrapper = await mountAppBar();
+      expect(wrapper.text()).not.toContain('app_bar.cloud_sync_short');
+      expect(wrapper.find('[aria-label="app_bar.cloud_sync_enabled"]').exists()).toBe(false);
+      wrapper.unmount();
+    }
+  );
+  it.each([null, 'cloud_pending', 'cloud_failed', 'local_failed'])(
+    'keeps the save status indicator, so a failed save (%s) is never hidden',
+    async (kind) => {
+      saveKindRef.value = kind;
+      const wrapper = await mountAppBar();
+      expect(wrapper.findComponent({ name: 'ProgressSaveStatusIndicator' }).exists()).toBe(true);
+      expect(wrapper.text()).not.toContain('app_bar.cloud_sync_short');
+      wrapper.unmount();
+    }
+  );
+  it('keeps the local-only hint for signed-out visitors', async () => {
+    mockSupabase.user.loggedIn = false;
+    const wrapper = await mountAppBar();
+    expect(wrapper.text()).toContain('app_bar.local_only');
     wrapper.unmount();
   });
 });

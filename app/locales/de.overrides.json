@@ -2250,8 +2250,8 @@
     "ready": {
       "title": "Dein Tracker ist eingerichtet",
       "subtitle": "Hier ein Überblick über deine aktive Einrichtung. Du kannst jederzeit den Modus wechseln oder deinen Fortschritt anpassen.",
-      "cloud_synced": "In der Cloud gesichert",
-      "cloud_unconfirmed": "Cloud-Speicherung unbestätigt",
+      "cloud_synced": "In deinem Konto gespeichert",
+      "cloud_unconfirmed": "Speicherung noch nicht bestätigt",
       "stat_mode": "Modus",
       "stat_tracked": "Erfasster Fortschritt",
       "tracked_counts": "{tasks} Aufgaben · {hideout} Hideout-Stufen",

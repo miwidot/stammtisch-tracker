@@ -23,7 +23,8 @@
           v-model:open="syncOpen"
           :on-close-auto-focus="restorePanelFocus"
         />
-        <ProgressStorageIndicator v-if="!saveStatusKind" :logged-in="isLoggedIn" />
+        <!-- Fork: no idle "Cloud sync" label (CLOUD_SYNC_LABEL_ENABLED=false in forkConfig.ts) -->
+        <ProgressStorageIndicator v-if="showStorageIndicator" :logged-in="isLoggedIn" />
         <AppBarLogSyncIndicator
           v-model:open="logSyncOpen"
           :on-close-auto-focus="restorePanelFocus"
@@ -133,7 +134,7 @@
   import { usePreferencesStore } from '@/stores/usePreferences';
   import { useTarkovStore } from '@/stores/useTarkov';
   import { GAME_MODES } from '@/utils/constants';
-  import { OVERFLOW_MENU_ENABLED } from '@/utils/forkConfig';
+  import { CLOUD_SYNC_LABEL_ENABLED, OVERFLOW_MENU_ENABLED } from '@/utils/forkConfig';
   import { DEFAULT_KEYBINDS } from '@/utils/keybinds';
   const COMPACT_UTILITIES_BREAKPOINT_PX = 440;
   const { t } = useI18n({ useScope: 'global' });
@@ -199,6 +200,9 @@
   });
   const { $supabase } = useNuxtApp();
   const isLoggedIn = computed(() => $supabase.user?.loggedIn ?? false);
+  const showStorageIndicator = computed(
+    () => !saveStatusKind.value && (CLOUD_SYNC_LABEL_ENABLED || !isLoggedIn.value)
+  );
   watch([isLoggedIn, () => $supabase.user?.id], () => {
     openPanel.value = null;
     overflowMenu.value?.clearPending();

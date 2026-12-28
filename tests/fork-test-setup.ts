@@ -15,4 +15,5 @@ vi.mock('@/utils/forkConfig', () => ({
   API_ACTIVITY_ENABLED: true,
   PROFILE_HANDLE_RENAME_ENABLED: true,
   LEADERBOARDS_ENABLED: true,
+  CLOUD_SYNC_LABEL_ENABLED: true,
 }));

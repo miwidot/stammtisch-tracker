@@ -67,3 +67,10 @@ export const PROFILE_HANDLE_RENAME_ENABLED = false;
  * prerendered. Flip back to `true` only with an own leaderboard service.
  */
 export const LEADERBOARDS_ENABLED = false;
+/**
+ * Fork decision: no "Cloud sync" label in the top bar. Players read it as a separate product that
+ * we do not offer. Display only: while `false`, signed-in users see no idle label, but progress is
+ * still saved to their account and pending or failed saves still show their own indicator. The
+ * signed-out "local only" hint is unaffected. Flip back to `true` to restore upstream's behavior.
+ */
+export const CLOUD_SYNC_LABEL_ENABLED = false;

@@ -18,6 +18,7 @@ vi.mock('@/utils/forkConfig', () => ({
   API_ACTIVITY_ENABLED: false,
   PROFILE_HANDLE_RENAME_ENABLED: false,
   LEADERBOARDS_ENABLED: false,
+  CLOUD_SYNC_LABEL_ENABLED: false,
 }));
 mockNuxtImport('useNuxtApp', () => () => ({
   $supabase: { client, user: { loggedIn: true, id: 'user-1' } },
@@ -30,6 +31,7 @@ describe('shipped fork flags', () => {
     expect(actual.API_ACTIVITY_ENABLED).toBe(false);
     expect(actual.PROFILE_HANDLE_RENAME_ENABLED).toBe(false);
     expect(actual.LEADERBOARDS_ENABLED).toBe(false);
+    expect(actual.CLOUD_SYNC_LABEL_ENABLED).toBe(false);
   });
 });
 describe('supporter badges (server side)', () => {
