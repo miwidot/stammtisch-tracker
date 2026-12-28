@@ -992,7 +992,7 @@
     "login": {
       "last_used": "Zuletzt genutzt",
       "offline_mode_title": "Offline-Modus",
-      "offline_mode_description": "Anmeldung und Cloud-Sync sind nicht verfügbar. Du kannst deinen Fortschritt trotzdem in diesem Browser verfolgen.",
+      "offline_mode_description": "Anmeldung und Speichern im Konto sind nicht verfügbar. Du kannst deinen Fortschritt trotzdem in diesem Browser verfolgen.",
       "preview_account_hint": "Probiere das Profil mit Beispielfortschritt aus, der in diesem Browser gespeichert wird. Keine Zugangsdaten nötig.",
       "preview_account_button": "Mit Vorschau-Testkonto anmelden",
       "preview_account_success": "Beim Vorschau-Testkonto angemeldet."
@@ -1076,7 +1076,7 @@
       "recovery_archive_original": "Ursprüngliche Gerätedaten",
       "recovery_archive_older": "Ältere Änderung {index}",
       "recovery_copies_title": "Wiederherstellungskopien",
-      "recovery_copies_description": "Wenn ein Zurücksetzen, ein Saisonwechsel oder ein älterer Tab Fortschritt ersetzt, der sonst verloren gehen könnte, etwa Änderungen, die noch nicht in der Cloud angekommen waren, bewahrt TarkovTracker hier eine Kopie auf. Kopien werden nie von selbst wiederhergestellt. Du kannst sie hier wiederherstellen, herunterladen oder verwerfen.",
+      "recovery_copies_description": "Wenn ein Zurücksetzen, ein Saisonwechsel oder ein älterer Tab Fortschritt ersetzt, der sonst verloren gehen könnte, etwa Änderungen, die noch nicht in deinem Konto angekommen waren, bewahrt TarkovTracker hier eine Kopie auf. Kopien werden nie von selbst wiederhergestellt. Du kannst sie hier wiederherstellen, herunterladen oder verwerfen.",
       "device_recovery_archive_link": "Den in diesem Browser gespeicherten Fortschritt herunterladen (Geräte-Wiederherstellungsarchiv)",
       "superseded_copy_label": "{mode} · ersetzt am {date}",
       "superseded_copy_label_season": "{mode} Saison {season} · ersetzt am {date}",
@@ -1165,7 +1165,7 @@
         "invalid_mode": "Wähle einen gültigen Zielspielmodus.",
         "outside_active_season": "Diese Protokolle enthalten Ereignisse außerhalb der aktiven Saison oder ohne verwendbares Datum. Wähle Sitzungen aus der aktiven Saison aus, bevor du in das saisonale PvP importierst.",
         "drop_read_failed": "Einige abgelegte Dateien konnten nicht geöffnet werden. Lege den Ordner erneut ab oder wähle die Log-Dateien über den Dateidialog aus.",
-        "save_not_confirmed": "Dein Log-Fortschritt wurde auf diesem Gerät übernommen. Versuche das Speichern erneut, um zu bestätigen, dass er die Cloud erreicht hat."
+        "save_not_confirmed": "Dein Log-Fortschritt wurde auf diesem Gerät übernommen. Versuche das Speichern erneut, um zu bestätigen, dass er in deinem Konto angekommen ist."
       },
       "large_folder_hint": "Große Ordner werden lokal in Blöcken gelesen. Lass diese Seite geöffnet; du kannst abbrechen, während die Protokolle gelesen werden.",
       "dropzone_hint": "Ziehe deinen Logs-Ordner, .log-Dateien oder ein .zip hierher, oder",
@@ -1306,13 +1306,14 @@
     },
     "device_data": {
       "recovery_copies_warning": "Dadurch wird auch {count} Wiederherstellungskopie dieses Kontos gelöscht. Lade sie vorher unter „Wiederherstellungskopien“ in „Sichern & Wiederherstellen“ herunter, falls du sie noch brauchst. | Dadurch werden auch {count} Wiederherstellungskopien dieses Kontos gelöscht. Lade sie vorher unter „Wiederherstellungskopien“ in „Sichern & Wiederherstellen“ herunter, falls du sie noch brauchst.",
-      "description": "Beim Abmelden bleibt der gespeicherte Fortschritt dieses Kontos in diesem Browser erhalten, damit Änderungen, die die Cloud noch nicht erreicht haben, nach dem erneuten Anmelden synchronisiert werden können. Der Fortschritt, der durch einen Reset oder einen Saisonaufschlag verdrängt wird, wird separat für den Export aufbewahrt. Das Entfernen der Daten dieses Geräts löscht den Fortschritt, die Wiederherstellungskopien und die Einstellungen aus diesem Browser und meldet dich ab.",
-      "cloud_unaffected": "Dein Cloud-Fortschritt wird nicht gelöscht. Die Daten anderer Konten auf diesem Gerät sind nicht betroffen.",
-      "confirm_description": "Der Fortschritt, die Wiederherstellungskopien, verdrängte Fortschrittsexporte und die Einstellungen werden aus diesem Browser gelöscht und du wirst abgemeldet. Dein Cloud-Fortschritt bleibt verfügbar, wenn du dich erneut anmeldest.",
+      "description": "Beim Abmelden bleibt der gespeicherte Fortschritt dieses Kontos in diesem Browser erhalten, damit Änderungen, die noch nicht in deinem Konto angekommen sind, nach dem erneuten Anmelden synchronisiert werden können. Der Fortschritt, der durch einen Reset oder einen Saisonwechsel verdrängt wird, wird separat für den Export aufbewahrt. Das Entfernen der Daten dieses Geräts löscht den Fortschritt, die Wiederherstellungskopien und die Einstellungen aus diesem Browser und meldet dich ab.",
+      "cloud_unaffected": "Der Fortschritt in deinem Konto wird nicht gelöscht. Die Daten anderer Konten auf diesem Gerät sind nicht betroffen.",
+      "confirm_description": "Der Fortschritt, die Wiederherstellungskopien, verdrängte Fortschrittsexporte und die Einstellungen werden aus diesem Browser gelöscht und du wirst abgemeldet. Der Fortschritt in deinem Konto bleibt verfügbar, wenn du dich erneut anmeldest.",
       "remove_error": "Einige Kontodaten konnten nicht von diesem Gerät entfernt werden. Versuch es noch einmal, bevor du hier ein anderes Konto verwendest.",
       "remove_incomplete": "Einige Daten aus dem von dir gelöschten Konto sind noch auf diesem Gerät. Versuch es noch einmal, bevor du hier ein anderes Konto verwendest.",
       "retry_removal": "Versuch es erneut",
-      "revocation_unavailable": "Der Server konnte nicht erreicht werden, daher bist du immer noch angemeldet. Du kannst dich nur auf diesem Gerät abmelden und die Daten entfernen; dem Server wird das nicht mitgeteilt, sodass die Sitzung dort aktiv bleibt, bis sie ausläuft oder du dich von einem anderen Gerät abmeldest."
+      "revocation_unavailable": "Der Server konnte nicht erreicht werden, daher bist du immer noch angemeldet. Du kannst dich nur auf diesem Gerät abmelden und die Daten entfernen; dem Server wird das nicht mitgeteilt, sodass die Sitzung dort aktiv bleibt, bis sie ausläuft oder du dich von einem anderen Gerät abmeldest.",
+      "pending_warning": "Einige Fortschrittsänderungen wurden noch nicht in deinem Konto gespeichert. Durch das Entfernen der Daten dieses Geräts werden diese dauerhaft verworfen. Exportiere zuerst deinen Fortschritt, wenn du sie behalten möchtest."
     },
     "appearance": {
       "theme_hint": "Wähle Dunkel, Hell oder Automatisch, um dem System zu folgen. Deine Wahl wird auf diesem Gerät gespeichert.",
@@ -1426,8 +1427,8 @@
     "local_session": "Lokale Sitzung",
     "local_session_note": "In diesem Browser gespeichert",
     "local_progress_tooltip": "Lokal gespeichert – melde dich an, um zu synchronisieren",
-    "cloud_sync_enabled": "Cloud-Sync aktiv",
-    "cloud_sync_short": "Cloud-Sync",
+    "cloud_sync_enabled": "Fortschritt wird in deinem Konto gespeichert",
+    "cloud_sync_short": "Im Konto gespeichert",
     "local_only": "Nur lokal",
     "free_account": "Kostenloses Konto",
     "sign_in": "Anmelden",
@@ -1634,13 +1635,13 @@
       "quantity": "Gib ganzzahlige Mengen von mindestens 1 ein. Die Summe pro Gegenstand über alle einbezogenen Bereiche darf 1.000.000 nicht überschreiten.",
       "review_required": "Bestätige oder schließe unsichere Treffer und Mengen aus, bevor du weitermachst.",
       "sign_in": "Melde dich an, um zu speichern. Scannen und Prüfen funktioniert auch ohne Konto.",
-      "unsynced": "Der Fortschritt auf deinem Gerät und in der Cloud stimmt noch nicht überein. Warte, bis die Synchronisierung abgeschlossen ist, und öffne dann die Vorschau erneut. Es wurde nichts überschrieben.",
+      "unsynced": "Der Fortschritt auf deinem Gerät und in deinem Konto stimmt noch nicht überein. Warte, bis die Synchronisierung abgeschlossen ist, und öffne dann die Vorschau erneut. Es wurde nichts überschrieben.",
       "catalog_loading": "Die Zielanforderungen werden noch geladen. Warte einen Moment und öffne dann die Vorschau erneut.",
       "too_many_targets": "Dieser Import ändert mehr als 256 Anforderungen. Wähle weniger Anforderungen aus und öffne die Vorschau erneut.",
       "rate_limited": "Zu viele Import- oder Beleg-Prüfungen. Warte eine Minute und wiederhole dann dieselbe Aktion. Deine Prüfung bleibt erhalten.",
       "stale": "Dein Fortschritt hat sich während der Prüfung geändert. Die Zahlen wurden aktualisiert; prüfe sie und speichere erneut.",
-      "save_unknown": "Die Antwort der Cloud-Speicherung wurde unterbrochen. Der Import ist möglicherweise bei deinem Cloud-Konto angekommen. Prüfe den Beleg, bevor du einen weiteren Import startest, und trage die Zähler nicht von Hand nach.",
-      "receipt_missing": "Es wurde kein Cloud-Importbeleg gefunden. Eine verzögerte Anfrage kann noch durchlaufen. Deine ursprüngliche Prüfung bleibt erhalten; schau noch einmal nach, bevor du einen weiteren Import startest. Der Abgleich addiert bei einem erneuten Versuch nie Zähler.",
+      "save_unknown": "Die Antwort beim Speichern in deinem Konto wurde unterbrochen. Der Import ist möglicherweise schon in deinem Konto angekommen. Prüfe den Beleg, bevor du einen weiteren Import startest, und trage die Zähler nicht von Hand nach.",
+      "receipt_missing": "In deinem Konto wurde kein Importbeleg gefunden. Eine verzögerte Anfrage kann noch durchlaufen. Deine ursprüngliche Prüfung bleibt erhalten; schau noch einmal nach, bevor du einen weiteren Import startest. Der Abgleich addiert bei einem erneuten Versuch nie Zähler.",
       "clipboard_empty": "In deiner Zwischenablage ist kein Bild. Kopiere zuerst einen Screenshot und füge ihn dann ein.",
       "clipboard_denied": "Der Browser hat den Zugriff auf die Zwischenablage blockiert. Drücke stattdessen Strg+V (⌘V am Mac) oder wähle eine Datei.",
       "reimport_blocked": "Dieser Screenshot wurde vor dem Zurücksetzen deines Fortschritts importiert und kann nicht erneut importiert werden. Mach einen neuen Screenshot, um diese Gegenstände zu importieren.",
@@ -1681,17 +1682,23 @@
   "progress_save_status": {
     "live_updates_delayed_label": "Live-Updates verzögert",
     "live_updates_delayed_description": "Updates von anderen Geräten erscheinen möglicherweise verzögert. Das Speichern deiner Änderungen läuft davon getrennt. Wir suchen nach Updates und verbinden uns automatisch neu, sobald dieser Tab online und aktiv ist.",
-    "cloud_payload_too_large_description": "Dein Cloud-Speicherstand ist zu groß. Änderungen bleiben ausstehend und du kannst weiter Fortschritt eintragen. Automatische Wiederholungen sind pausiert. Exportiere eine Sicherung und wende dich an den Support.",
-    "cause_payload_too_large": "Ursache: Dein Fortschritt überschreitet das Größenlimit für den Cloud-Speicher.",
-    "cloud_pending_description": "Deine letzten Fortschrittsänderungen wurden noch nicht in der Cloud gespeichert.",
-    "cloud_retrying_description": "Das Speichern der letzten Änderungen in der Cloud ist fehlgeschlagen. Du kannst weitermachen, während automatisch ein weiterer Versuch läuft.",
-    "cloud_failed_description": "Automatische Versuche, deine letzten Änderungen in der Cloud zu speichern, sind gestoppt. Die Änderungen warten weiterhin darauf, gespeichert zu werden. Du kannst jederzeit weitermachen und es erneut versuchen.",
+    "cloud_payload_too_large_description": "Der Speicherstand in deinem Konto ist zu groß. Änderungen bleiben ausstehend und du kannst weiter Fortschritt eintragen. Automatische Wiederholungen sind pausiert. Exportiere eine Sicherung und wende dich an den Support.",
+    "cause_payload_too_large": "Ursache: Dein Fortschritt überschreitet das Größenlimit für ein Konto.",
+    "cloud_pending_description": "Deine letzten Fortschrittsänderungen wurden noch nicht in deinem Konto gespeichert.",
+    "cloud_retrying_description": "Das Speichern der letzten Änderungen in deinem Konto ist fehlgeschlagen. Du kannst weitermachen, während automatisch ein weiterer Versuch läuft.",
+    "cloud_failed_description": "Automatische Versuche, deine letzten Änderungen in deinem Konto zu speichern, sind gestoppt. Die Änderungen warten weiterhin darauf, gespeichert zu werden. Du kannst jederzeit weitermachen und es erneut versuchen.",
     "local_failed_description": "Deine neuesten Fortschrittsänderungen konnten in diesem Browser nicht gespeichert werden. Du kannst weitermachen, aber nicht gespeicherte Änderungen können verloren gehen, wenn du diesen Tab neu lädst, schließt oder dich abmeldest.",
     "cause_auth": "Grund: Deine Anmeldesitzung konnte nicht überprüft werden.",
     "quota_guidance": "Das Löschen der Daten dieser Website oder ein erneutes Laden könnte deine einzige Kopie dieser Änderungen entfernen. Exportiere deinen Fortschritt, bevor du Daten löschst.",
-    "retry_succeeded": "Deine Fortschrittsänderungen wurden in der Cloud gespeichert.",
-    "retry_failed": "Die Cloud-Speicherung war nicht erfolgreich. Deine Änderungen warten noch darauf, gespeichert zu werden.",
-    "cause_quota": "Grund: Der Speicher dieses Browsers für Tarkov Stammtisch ist voll."
+    "retry_succeeded": "Deine Fortschrittsänderungen wurden in deinem Konto gespeichert.",
+    "retry_failed": "Das Speichern in deinem Konto war nicht erfolgreich. Deine Änderungen warten noch darauf, gespeichert zu werden.",
+    "cause_quota": "Grund: Der Speicher dieses Browsers für Tarkov Stammtisch ist voll.",
+    "cloud_pending_label": "Fortschritt wird in deinem Konto gespeichert",
+    "cloud_retrying_label": "Speichern im Konto wird wiederholt",
+    "cloud_failed_label": "Speichern im Konto fehlgeschlagen",
+    "cloud_also_pending_note": "Sie wurden auch nicht in deinem Konto gespeichert. Exportiere deinen Fortschritt, um eine Kopie zu behalten.",
+    "cause_rate_limited": "Ursache: Der Server begrenzt vorübergehend das Speichern.",
+    "retry_button": "Speichern erneut versuchen"
   },
   "older_tab_recovery_notice": {
     "title": "Änderungen aus älteren Tabs wurden gesichert",
@@ -2058,9 +2065,9 @@
     }
   },
   "sign_out_confirm": {
-    "risk": "Deine neuesten Fortschrittsänderungen werden weder in diesem Browser noch in der Cloud gespeichert. Wenn du dich jetzt abmeldest, gehen sie verloren.",
+    "risk": "Deine neuesten Fortschrittsänderungen werden weder in diesem Browser noch in deinem Konto gespeichert. Wenn du dich jetzt abmeldest, gehen sie verloren.",
     "options": "Du kannst angemeldet bleiben und erneut versuchen zu speichern oder deinen aktuellen Fortschritt exportieren, bevor du dich entscheidest.",
-    "retry_succeeded": "Deine Änderungen wurden in der Cloud gespeichert. Du kannst dich jetzt sicher abmelden."
+    "retry_succeeded": "Deine Änderungen wurden in deinem Konto gespeichert. Du kannst dich jetzt sicher abmelden."
   },
   "toast": {
     "tarkov_uid_conflict": {
@@ -2071,6 +2078,14 @@
       "retained_description": "Ein Zurücksetzen auf einem anderen Gerät hat deinen bisherigen {mode}-Fortschritt ersetzt. Die Kopie findest du auf diesem Gerät unter {copies} in {backup}.",
       "blocked_title": "Zurücksetzen von anderem Gerät nicht angewendet",
       "blocked_description": "Der Browser konnte keine Sicherungskopie deines {mode}-Fortschritts speichern. Deine Änderungen sind noch hier. Lass diesen Tab offen, während du das Speicherproblem behebst."
+    },
+    "local_ignored": {
+      "other_account": "In diesem Browser war gespeicherter Fortschritt eines anderen Kontos vorhanden. Er wurde übersprungen, damit der Fortschritt in deinem Konto nicht überschrieben wird.",
+      "unsaved": "Dieser Tab hatte temporären Fortschritt im Speicher, aber keine gespeicherte Browser-Kopie (oft nach Aktualisierung/Absturz). Daher wurde der Fortschritt aus deinem Konto beibehalten.",
+      "guest": "In diesem Browser war noch Gast-Fortschritt von vor der Anmeldung vorhanden. Daher wurde der Fortschritt aus deinem Konto beibehalten."
+    },
+    "progress_merged": {
+      "title": "Fortschritt mit deinem Konto synchronisiert"
     }
   },
   "tarkov_access": {
@@ -2263,7 +2278,8 @@
         "items_title": "Benötigte Gegenstände sehen & Stash scannen",
         "items_description": "Sieh nach, welche Found-in-Raid- und Hideout-Gegenstände du behalten solltest, oder importiere Anzahlen aus einem Stash-Screenshot."
       },
-      "adjust_hint": "Willst du etwas anpassen?"
+      "adjust_hint": "Willst du etwas anpassen?",
+      "sync_title": "Speichere deinen Fortschritt in deinem Konto (optional)"
     }
   },
   "pwa": {

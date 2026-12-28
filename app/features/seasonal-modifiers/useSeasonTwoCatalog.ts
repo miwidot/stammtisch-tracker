@@ -1,3 +1,4 @@
+import { withGermanModifierTexts } from '@/features/seasonal-modifiers/forkGermanTexts';
 import { seasonTwoModifiers, seasonTwoRules } from '@/features/seasonal-modifiers/seasonTwo';
 import { useMetadataStore } from '@/stores/useMetadata';
 import { API_GAME_MODES, LOCALE_TO_API_MAPPING } from '@/utils/constants';
@@ -26,7 +27,7 @@ export function useSeasonTwoCatalog() {
         language: selected,
         signal,
       });
-      const perks = localized.data.seasonalPerks;
+      const perks = withGermanModifierTexts(localized.data.seasonalPerks, selected);
       return { rules: seasonTwoRules(perks), modifiers: seasonTwoModifiers(perks, selected) };
     },
     { server: false }

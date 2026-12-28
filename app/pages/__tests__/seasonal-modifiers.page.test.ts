@@ -126,3 +126,30 @@ it('takes the Season 2 catalog from our own editions route only (fork)', async (
     wrapper.unmount();
   }
 });
+it('shows modifiers the game leaves in English in German (fork)', async () => {
+  fetchCatalog.mockResolvedValue({
+    data: {
+      seasonalPerks: [
+        {
+          ...perk(liveModifierIds.three_fingered, 'Three-Fingered', 1),
+          description: '• 15% chance of dropping a magazine when reloading',
+        },
+      ],
+    },
+  });
+  const i18n = useNuxtApp().$i18n;
+  const previous = i18n.locale.value;
+  await i18n.setLocale('de');
+  const wrapper = await mountSuspended(SeasonalModifiersPage, {
+    route: '/resources/seasonal-modifiers',
+  });
+  try {
+    await flushPromises();
+    expect(wrapper.text()).toContain('Dreifingrig');
+    expect(wrapper.text()).toContain('Beim Nachladen fällt mit einer Wahrscheinlichkeit von 15 %');
+    expect(wrapper.text()).not.toContain('Three-Fingered');
+  } finally {
+    wrapper.unmount();
+    await i18n.setLocale(previous);
+  }
+});

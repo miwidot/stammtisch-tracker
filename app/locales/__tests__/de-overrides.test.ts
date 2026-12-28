@@ -87,6 +87,12 @@ describe('de.overrides.json', () => {
   });
 });
 describe('reported translation defects', () => {
+  // Players read "Cloud" as a separate product we do not offer: progress is saved to their account.
+  it('never calls the account storage "Cloud" in any German text', () => {
+    const shown = new Map([...crowdin, ...overrides]);
+    const cloud = [...shown].filter(([, value]) => /cloud(?!flare)/i.test(value));
+    expect(cloud).toEqual([]);
+  });
   // "Reset Failed" is an imperative — reset the failed status. The Crowdin
   // export reads it as a past-tense error report ("resetting has failed"),
   // which is a different statement on a button.

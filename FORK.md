@@ -235,6 +235,8 @@ Grundsatz: Der Fork redet nur mit Hosts, die er braucht. **Der einzige externe H
 
 `app/shell/AppBar.vue`: angemeldete Spieler sehen kein "Cloud-Sync" mehr (`CLOUD_SYNC_LABEL_ENABLED=false` in `app/utils/forkConfig.ts`). Nur die Anzeige: der Fortschritt wird weiter im Konto gespeichert, und ausstehende oder fehlgeschlagene Speicherungen zeigt `ProgressSaveStatusIndicator` wie bisher. Test: `app/shell/__tests__/AppBar.overflow.test.ts`.
 
+Die deutschen Texte sagen durchgehend "Konto" statt "Cloud" (`de.overrides.json`). `app/locales/__tests__/de-overrides.test.ts` prüft den zusammengeführten deutschen Text; nach einem Sync zeigt der Test neue Upstream-Texte mit "Cloud" an.
+
 ### 3.14 TarkovMonitor aus dem Ressourcenbereich ausgeblendet
 
 `app/utils/resources/resourceData.ts` (seit 2026-12-26, vorher `app/features/resources/`): der Eintrag `tarkovmonitor` bleibt im Upstream-Block stehen, `RESOURCES` filtert ihn über `FORK_HIDDEN_RESOURCE_SLUGS` heraus. Damit verschwindet die Karte auf `/resources`, die Route steht nicht mehr in `PUBLIC_SEO_ROUTES` (kein Prerender, kein Sitemap-Eintrag), und `/resources/tarkovmonitor` antwortet über die bestehende Prüfung in `app/pages/resources/[slug].vue` mit einem echten 404 (wie jeder unbekannte Slug; kein Redirect, weil die Seite hier nicht existiert). `public/llms.txt` verweist nicht mehr auf die Anleitung, die Smoke-Skripte unter `scripts/preview/smoke/` und die Testfixtures nutzen RatScanner. Die Beschreibung `seo.routes.resources.description` nennt TarkovMonitor nicht mehr (en.json direkt geändert, weil es für en keine Override-Datei gibt; de steht in `de.overrides.json`). Unberührt: die übrigen Locale-Texte, der Verwandte-Projekte-Link auf `/herkunft` und `page.tasks.auto_tracking_guide`. Beim Sync: kommt ein neuer Eintrag in `RESOURCES`, ändert sich nichts an der Filterung. Test: `app/features/resources/__tests__/tarkovmonitorHidden.test.ts`.
@@ -360,7 +362,12 @@ Drei volle Modi zusammen überschreiten 1 MiB; der Client teilt dann je Modus au
 
 ### 3.22 Season-2-Planer in der Sprache der Oberfläche
 
-Entfallen mit 3.18: die Texte kommen aus dem String-Bundle der Spieldaten.
+Die Texte kommen seit 3.18 aus dem String-Bundle der Spieldaten. Das Spiel liefert dort Ende Dezember 2026 noch 35 Beschreibungen und viele Namen auf Englisch (Zeilen mit "•" davor). `app/features/seasonal-modifiers/forkGermanTexts.ts` füllt diese Lücken, eingehängt in `useSeasonTwoCatalog.ts`.
+
+- Jeder Eintrag ist ein Paar aus englischer Quelle und deutschem Text und gilt nur, solange das Spiel genau diese Quelle liefert. Kommt eine offizielle Übersetzung oder ändert sich ein Wert, zeigt die Seite den Text des Spiels. Veraltete Paare dürfen dann weg.
+- Bewusst unverändert: "UNTAR Control", "Tap, Rack, Roll", "Schizo", "Deadline" und das lateinische Motto von "Glück".
+- Nicht im Overlay-Repo, weil dessen `locales` keine Saison-Modifikatoren kennt.
+- Test: `forkGermanTexts.test.ts`, mit den am 2026-12-28 ausgelieferten Texten als Fixture.
 
 ### 3.23 Sync 2026-12-26 (Upstream `7d992147`, v1.94)
 
