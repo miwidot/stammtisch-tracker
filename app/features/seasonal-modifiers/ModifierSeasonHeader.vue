@@ -4,8 +4,8 @@
       class="relative isolate flex flex-wrap items-center justify-between gap-4 overflow-hidden rounded-xl border bg-linear-to-r px-5 py-5 sm:px-7"
       :class="
         archive
-          ? 'border-success-500/35 from-success-500/20 to-surface-950 text-success-300'
-          : 'border-info-500/35 from-info-500/20 to-surface-950 text-info-300'
+          ? 'border-warning-500/35 from-warning-500/20 to-surface-950 text-warning-300'
+          : 'border-success-500/35 from-success-500/20 to-surface-950 text-success-300'
       "
     >
       <UIcon
@@ -72,7 +72,7 @@
   const { t } = useI18n({ useScope: 'global' });
   const seasonSource = 'https://tarkov.dev/';
   const seasons = [
-    { key: 'page.seasonal_modifiers.archive', past: true, color: 'success' },
-    { key: 'page.seasonal_modifiers.season', past: false, color: 'info' },
+    { key: 'page.seasonal_modifiers.archive', past: true, color: 'warning' },
+    { key: 'page.seasonal_modifiers.season', past: false, color: 'success' },
   ] as const;
 </script>
