@@ -4,6 +4,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { ACTIVE_SEASON } from '@/utils/constants';
 const root = join(import.meta.dirname, '..');
 const plan = JSON.parse(readFileSync(join(root, 'supabase/fork-migration-plan.json'), 'utf8')) as {
   classifiedAfter: string;
@@ -146,5 +147,12 @@ describe('fork migration plan', () => {
     for (const statement of Object.values(plan.partial).flatMap((entry) => entry.omit)) {
       expect(runbook).toContain(statement);
     }
+  });
+  it('applies the Season 2 end and keeps it in step with the app', () => {
+    const file = migrations.find((name) => versionOf(name) === '20261226204500')!;
+    expect(plan.apply).toHaveProperty('20261226204500');
+    const sql = readFileSync(join(migrationDir, file), 'utf8');
+    const end = /SELECT TIMESTAMPTZ '([^']+)\+00';/.exec(sql)?.[1];
+    expect(new Date(`${end?.replace(' ', 'T')}Z`).toISOString()).toBe(ACTIVE_SEASON.endsAt);
   });
 });

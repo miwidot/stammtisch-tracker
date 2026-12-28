@@ -677,6 +677,29 @@ Reihenfolge beim Öffnen (gilt auch für die nächste Season):
 
 **Rückweg:** Startzeit: alten Checkout starten, die Migration darf bleiben. Ganze Season: `seasonal_tracking_open()` wieder auf `false` setzen, dann den alten Checkout starten. Die Season-Nummer bleibt auf 2.
 
+## 7g. Upstream-Sync 2026-12-28 (lokal vorbereitet, nichts gepusht)
+
+**Stand:** App-Branch `sync/full-2026-12-28` (Basis `5a0eab24`, Merge von Upstream `18ad6484`, 34 Commits, vier davon waren schon einzeln übernommen). Nur lokal; nichts gepusht, gemergt oder deployt.
+
+**Inhalt:** Kartenempfehlung, Kartenebenen und Orientierungspunkte, Extract- und Kultistenzeiten, The Lab als eine Karte, Squad-Gegenstände, neu gestaltete Saison-Modifikatoren mit Live-Werten, Season-2-Ende, einklappbare Händlerstufen, Änderungen beim ersten Laden bleiben erhalten.
+
+**Reihenfolge beim Einspielen**
+
+1. Datenbank sichern.
+2. Migration `20261226204500_set_season_two_end.sql` (nur eine Funktion). Prüfen: `private.active_season_ends_at()` liefert `2027-06-30 09:00:00+00`. Nach `20261226124000`, nie davor.
+3. App: Checkout, `pnpm install --frozen-lockfile` (neues Paket `polygon-clipping`), Build (7c), Neustart. Danach FORK.md §8.
+
+**Keine neue Umgebungsvariable.** Der Overlay-Pin kann bleiben: der Code, den der Produzent benutzt, ist seit dem gepinnten Stand `7a890692` unverändert. Lokal mit unserem Overlay gebaut: 62 `seasonalPerks` mit deutschen Texten, die Karten liefern `hazards`, `switches`, `locks` und `raidDuration`.
+
+**Zu wissen**
+
+- Planer: FORK.md 3.18. Alte Auswahl und alte geteilte Links werden beim Lesen übersetzt.
+- Boreas (Upstream #1924, Overlay-Änderung #610): unser Overlay veröffentlicht noch die alten Ziele und keinen Ersatz, also wird nichts verschoben oder gelöscht. Das passiert erst, wenn wir #610 ins Overlay übernehmen.
+- Upstreams `.husky/pre-push` läuft jetzt auch bei uns (Fallow-Prüfung gegen `origin/main`).
+- Der neue Workflow `lighthouse.yml` ist auf das Upstream-Repo beschränkt und läuft im Fork nicht.
+
+**Rückweg:** Checkout `5a0eab24` plus Neustart. Die Migration darf bleiben (die alte App zeigt kein Ende an, die Datenbank sperrt erst ab dem 30. Juni 2027). Auswahlen, die inzwischen mit den neuen IDs gespeichert wurden, zeigt der alte Planer nicht an.
+
 ## 8. Bekannte offene Punkte
 
 ### Vor einem Produktivgang zwingend

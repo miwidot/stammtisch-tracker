@@ -3,11 +3,32 @@ import { flushPromises } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { effectScope, ref } from 'vue';
 import { createAccountModifierPlan } from '@/features/seasonal-modifiers/accountModifierPlan';
-import { readModifierPlanCandidate } from '@/features/seasonal-modifiers/modifierPlanStorage';
+import { liveModifierIds } from '@/features/seasonal-modifiers/modifierIds';
+import {
+  createModifierPlanRepository,
+  readModifierPlanCandidate,
+} from '@/features/seasonal-modifiers/modifierPlanStorage';
 import { seasonTwoModifiersStorageKey } from '@/utils/storageKeys';
+import type { SupabaseClient } from '@supabase/supabase-js';
 let effects: ReturnType<typeof effectScope>;
-const perk = 'preview:untar-control:prodigy';
-const drawback = 'preview:untar-control:deadline';
+const { prodigy: perk, deadline: drawback } = liveModifierIds;
+const forkPreviewSlugs = `
+  untar_control tough_times peace_market no_insurance supply_shortage
+  smart_pmcs fast_crafting refs_builders advanced_hideout introvert
+  tap_rack_roll kleptomaniac the_tarkov_shooter hercules prodigy
+  average extrovert incompetent personality_vacuum lockpicker
+  friends_extract cold_blooded safecracker bushborne lucky
+  schizo loose_tongue three_fingered shaky_aim no_scav_runs
+  unlucky heavyweight marathon_runner youth sprinter
+  exhaustion third_leg juice_time sailors_nostalgia diet
+  thrombophilia hypodipsia polyphagia sturdy_bones coagulopathy
+  hemophilia osteoporosis well_that_hurt polydipsia chronic_fatigue_syndrome
+  dr_jekyll allergic peacekeepers_insurance street_tax no_repairs
+  no_love_from_fence no_flea_market enhanced_secure_container kappa_protocol zero_to_hero
+  deadline broken_secure_container
+`
+  .trim()
+  .split(/\s+/);
 function openAccount(owner = ref<string | null>('owner')) {
   const repo = {
     read: vi.fn<(id: string) => Promise<string[] | null>>().mockResolvedValue(null),
@@ -135,5 +156,43 @@ describe('account modifier plans', () => {
     expect(plan.modifierIds.value).toEqual([perk]);
     expect(plan.saveFailed.value).toBe(false);
     expect(plan.saving.value).toBe(false);
+  });
+});
+describe('plans saved with preview IDs', () => {
+  const saved = ['preview:untar-control:prodigy', 'preview:untar-control:deadline'];
+  it('imports the account’s own local copy as live IDs and skips unrelated values', () => {
+    localStorage.setItem(
+      seasonTwoModifiersStorageKey('owner'),
+      JSON.stringify([...saved, perk, 'not-a-modifier', 7])
+    );
+    expect(readModifierPlanCandidate('owner')).toEqual([perk, drawback]);
+  });
+  it('never imports a guest plan stored with preview IDs (fork)', () => {
+    localStorage.setItem(seasonTwoModifiersStorageKey(null), JSON.stringify(saved));
+    expect(readModifierPlanCandidate('owner')).toEqual([]);
+  });
+  it('has a live ID for every slug the fork’s preview catalog could have stored', () => {
+    // Slugs of the overlay file `src/previews/untar-control.json` served before the live catalog.
+    const stored = forkPreviewSlugs.map((slug) => `preview:untar-control:${slug}`);
+    localStorage.setItem(seasonTwoModifiersStorageKey('owner'), JSON.stringify(stored));
+    const migrated = readModifierPlanCandidate('owner');
+    expect(migrated).toHaveLength(62);
+    expect(migrated.every((id) => /^[a-f0-9]{24}$/.test(id))).toBe(true);
+  });
+  it.each([
+    ['maps a stored account plan', { modifier_ids: saved }, [perk, drawback]],
+    ['keeps an explicitly empty plan', { modifier_ids: [] }, []],
+    ['reports a plan that was never saved', null, null],
+  ])('%s without writing it back', async (_label, data, expected) => {
+    const query = {
+      select: () => query,
+      eq: () => query,
+      abortSignal: () => query,
+      maybeSingle: async () => ({ data, error: null }),
+      upsert: vi.fn(),
+    };
+    const client = { from: () => query } as unknown as SupabaseClient;
+    expect(await createModifierPlanRepository(() => client).read('owner')).toEqual(expected);
+    expect(query.upsert).not.toHaveBeenCalled();
   });
 });

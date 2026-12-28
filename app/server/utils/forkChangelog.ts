@@ -14,6 +14,37 @@ interface ForkChangelogEntry {
 }
 export const FORK_CHANGELOG_ENTRIES: readonly ForkChangelogEntry[] = [
   {
+    date: '2026-12-28',
+    label: {
+      de: 'Kartenempfehlung und neue Modifikatoren',
+      en: 'Map recommendations and new modifiers',
+    },
+    bullets: {
+      de: [
+        'Hinzugefügt: Eine Kartenempfehlung zeigt dir auf der Startseite, wo du in einem Raid am meisten schaffst, allein oder mit deinem Team',
+        'Hinzugefügt: Mehr Ebenen und Orientierungspunkte auf den Karten, zum Beispiel Gefahrenbereiche, verschlossene Türen, Schalter und Straßennamen',
+        'Verbessert: Die Karten zeigen mehr Zeitangaben zu Extracts und die Kultistenzeit',
+        'Verbessert: The Lab ist jetzt eine einzige Karte, auch mit ausgeschaltetem Licht',
+        'Verbessert: Bei den benötigten Gegenständen auf der Karte siehst du, wer im Team was braucht',
+        'Aktualisiert: Die Saison-Modifikatoren sind neu gestaltet und zeigen die aktuellen Werte von Season 2. Season 1 kannst du dort nachschlagen. Deine gespeicherte Auswahl bleibt erhalten',
+        'Hinzugefügt: Ein Countdown zeigt, wann Season 2 endet',
+        'Verbessert: Die Loyalitätsstufen in den Händleraufgaben lassen sich einklappen',
+        'Behoben: Änderungen, die du während des Ladens machst, gehen nicht mehr verloren',
+      ],
+      en: [
+        'Added: a map recommendation on the start page shows where you can get the most done in one raid, solo or with your team',
+        'Added: more map layers and landmarks, for example dangerous areas, locked doors, switches and street names',
+        'Improved: the maps show more extract times and the cultist hours',
+        'Improved: The Lab is now a single map, including the version with the lights off',
+        'Improved: the required items on the map show who in your team needs what',
+        'Updated: the season modifiers have a new design and show the current Season 2 values. You can look up Season 1 there. Your saved picks are kept',
+        'Added: a countdown shows when Season 2 ends',
+        'Improved: the loyalty levels in the trader tasks can be collapsed',
+        'Fixed: changes you make while the tracker is still loading are no longer lost',
+      ],
+    },
+  },
+  {
     date: '2026-12-26',
     label: { de: 'Season 2 ist gestartet', en: 'Season 2 has started' },
     bullets: {

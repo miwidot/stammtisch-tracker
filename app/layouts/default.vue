@@ -20,9 +20,12 @@
       class="relative z-0 flex flex-1 flex-col pt-(--shell-bar-h)"
       :style="{
         marginLeft: mainMarginLeft,
+        '--content-left': mainMarginLeft,
       }"
     >
       <ClientOnly>
+        <!-- First, so its winter padding always sits directly under the string lights. -->
+        <DashboardSeasonBanner />
         <OlderTabRecoveryNotice />
         <PwaUpdateBanner />
         <SeasonPassNotice v-if="SUPPORTER_UI_ENABLED" />
@@ -44,6 +47,7 @@
       :style="{
         marginLeft: mainMarginLeft,
         width: `calc(100% - ${mainMarginLeft})`,
+        marginBottom: 'var(--bottom-bar-h, 0px)',
       }"
     />
   </div>
@@ -51,6 +55,7 @@
 <script setup lang="ts">
   import { useScrollRoot } from '@/composables/useScrollRoot';
   import { useSharedBreakpoints } from '@/composables/useSharedBreakpoints';
+  import DashboardSeasonBanner from '@/features/dashboard/DashboardSeasonBanner.vue';
   import SeasonPassNotice from '@/features/supporter/SeasonPassNotice.vue';
   import AppBar from '@/shell/AppBar.vue';
   import AppFooter from '@/shell/AppFooter.vue';

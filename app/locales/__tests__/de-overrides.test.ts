@@ -346,6 +346,16 @@ describe('effective German locale', () => {
     'common.fir',
     'common.team',
     'common.api',
+    // Season names, "Season 1" wording, the tarkov.dev source label and the usual squad terms.
+    'page.seasonal_modifiers.archive',
+    'page.seasonal_modifiers.kord',
+    'page.seasonal_modifiers.season_number',
+    'page.seasonal_modifiers.untar',
+    'page.seasonal_modifiers.season_source',
+    'page.seasonal_modifiers.unchanged_badge',
+    'page.seasonal_modifiers.changed',
+    'recommended_maps.mode_solo',
+    'recommended_maps.mode_squad',
     // maps
     'maps.extract_requirements.paracord',
     'maps.cursor_coordinates',
@@ -464,7 +474,6 @@ describe('effective German locale', () => {
     'seo.routes.team.title',
     // Fork sync 2026-12-26: identical in German (loanwords, names, formats).
     'app_bar.log_sync.summary_logs',
-    'app_bar.log_sync.summary_position',
     'app_bar.log_sync.status.watching',
     'omnibar.fir',
     'omnibar.more_sources',

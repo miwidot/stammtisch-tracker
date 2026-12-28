@@ -48,8 +48,8 @@ describe('fork changelog data', () => {
     expect(en).toContain('Settings > Progression');
   });
   it('tells players in the settings note that all progress stays intact, in both languages', () => {
-    const [, , , de] = forkChangelogItems('de');
-    const [, , , en] = forkChangelogItems('en');
+    const [, , , , de] = forkChangelogItems('de');
+    const [, , , , en] = forkChangelogItems('en');
     expect(de!.label).toBe('Bitte Einstellungen prüfen');
     expect(de!.bullets.map(String)).toContain(
       'Dein Quest- und Hideout-Fortschritt bleibt vollständig erhalten.'
@@ -59,31 +59,44 @@ describe('fork changelog data', () => {
       'All your task, hideout and other progress stays fully intact.'
     );
   });
-  it('announces the Season 2 opening on top, in both languages', () => {
+  it('announces the sync of 2026-12-28 on top, in both languages', () => {
     const [de] = forkChangelogItems('de');
     const [en] = forkChangelogItems('en');
+    expect(de!.date).toBe('2026-12-28');
+    expect(de!.label).toBe('Kartenempfehlung und neue Modifikatoren');
+    expect(en!.label).toBe('Map recommendations and new modifiers');
+    for (const text of ['Kartenempfehlung', 'The Lab', 'Countdown', 'während des Ladens'])
+      expect(de!.bullets.join(' ')).toContain(text);
+    for (const text of ['map recommendation', 'The Lab', 'countdown', 'still loading'])
+      expect(en!.bullets.join(' ')).toContain(text);
+    expect(de!.bullets.join(' ')).toContain('Saison-Modifikatoren');
+    expect(en!.bullets.join(' ')).toContain('Your saved picks are kept');
+  });
+  it('announces the Season 2 opening, in both languages', () => {
+    const [, de] = forkChangelogItems('de');
+    const [, en] = forkChangelogItems('en');
     expect(de!.label).toBe('Season 2 ist gestartet');
     expect(en!.label).toBe('Season 2 has started');
     expect(de!.bullets.join(' ')).toContain('bei null');
     expect(en!.bullets.join(' ')).toContain('from zero');
   });
   it('tells players that imports work for Season 2, in both languages', () => {
-    const [de] = forkChangelogItems('de');
-    const [en] = forkChangelogItems('en');
+    const [, de] = forkChangelogItems('de');
+    const [, en] = forkChangelogItems('en');
     expect(de!.bullets.join(' ')).toContain('EFT-Logs, Live-Sync und Tarkov.dev-Profil');
     expect(en!.bullets.join(' ')).toContain('EFT logs, live sync and the Tarkov.dev profile');
   });
   it('announces the Season 2 planner as provisional and the new-account setup, in both languages', () => {
-    const [, , de] = forkChangelogItems('de');
-    const [, , en] = forkChangelogItems('en');
+    const [, , , de] = forkChangelogItems('de');
+    const [, , , en] = forkChangelogItems('en');
     expect(de!.label).toBe('Season-2-Planer und Einrichtung');
     expect(en!.label).toBe('Season 2 planner and setup');
     expect(de!.bullets.join(' ')).toContain('vorläufig');
     expect(en!.bullets.join(' ')).toContain('provisional');
   });
   it('announces the sync of 2026-12-26 with the paused season, in both languages', () => {
-    const [, de] = forkChangelogItems('de');
-    const [, en] = forkChangelogItems('en');
+    const [, , de] = forkChangelogItems('de');
+    const [, , en] = forkChangelogItems('en');
     expect(de!.label).toBe('Händler, Munition und Live-Sync');
     expect(en!.label).toBe('Traders, ammo and live sync');
     expect(de!.bullets.join(' ')).toContain('Season 1 ist vorbei');
