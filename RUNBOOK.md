@@ -659,11 +659,11 @@ Quelle der Wahrheit: `supabase/fork-migration-plan.json`. Keine angewendete Migr
 - Gateway-Migrationen übersprungen: richtig, solange wir Upstreams externe API nicht betreiben
 - `20261208050237` (Season-Schreibstopp) auf beiden Stacks anwenden
 
-## 7f. Season 2 öffnen (vorbereitet 2026-12-26)
+## 7f. Season 2 öffnen (erledigt 2026-12-26, Startzeit folgt)
 
-**Stand:** Branch `feat/season-2-opening` auf `main` (`a74fdab3`), nur die drei Upstream-Änderungen #1945, #1946 und #1947. Der übrige Upstream-Stand folgt mit dem nächsten Sync.
+**Stand:** Season 2 ist auf trackerdev und live offen (PR #22, `84257d3c`), mit den Upstream-Änderungen #1945, #1946 und #1947. Der übrige Upstream-Stand folgt mit dem nächsten Sync.
 
-**Erst ausrollen, wenn** Battlestate den Start bestätigt hat und Upstream die drei PRs gemergt hat (dann Startzeit und Migrationsnamen gegen Upstream abgleichen).
+Reihenfolge beim Öffnen (gilt auch für die nächste Season):
 
 1. Backup der Datenbank (7c).
 2. `20261226124000`: Season-Nummer 2, Start und Ende. Prüfen: `active_season_number()` liefert 2, `seasonal_tracking_open()` noch `false`.
@@ -671,9 +671,11 @@ Quelle der Wahrheit: `supabase/fork-migration-plan.json`. Keine angewendete Migr
 4. `20261226125000`: Schreiben öffnen. **Nie vor Schritt 2**, sonst öffnet es Season 1 wieder.
 5. App bauen und umschalten. Prüfen: Saison ist in der Seitenleiste wählbar, neuer Spielstand hat `season_number` 2, die Zeilen mit `season_number` 1 sind unverändert.
 
-**Gotcha:** Solange `ACTIVE_SEASON.startsAt` `null` ist, lehnt die App datierte Saison-Importe ab (EFT-Logs, Tarkov.dev-Profil). Von Hand eintragen geht.
+**Startzeit (Upstream #1953):** `ACTIVE_SEASON.startsAt` ist `2026-12-26T07:00:00.000Z`, der Beginn der Wartung für 1.4.0.0. Dazwischen konnte niemand Season spielen, deshalb fallen alle Season-1-Ereignisse weg und keine aus Season 2. Dazu gehört die Migration `20261226190000` (nur das Datum, nur eine Funktion): erst Backup und Migration, dann App bauen und umschalten. Prüfen: `active_season_starts_on()` liefert `2026-12-26`.
 
-**Rückweg:** `seasonal_tracking_open()` wieder auf `false` setzen, dann den alten Checkout starten. Die Season-Nummer bleibt auf 2.
+**Gotcha:** Solange `ACTIVE_SEASON.startsAt` `null` ist, lehnt die App datierte Saison-Importe ab (EFT-Logs, Tarkov.dev-Profil). Von Hand eintragen geht. Das `start` aus `pvp-season/season` nicht übernehmen: es liegt vor dem Ende von Season 1.
+
+**Rückweg:** Startzeit: alten Checkout starten, die Migration darf bleiben. Ganze Season: `seasonal_tracking_open()` wieder auf `false` setzen, dann den alten Checkout starten. Die Season-Nummer bleibt auf 2.
 
 ## 8. Bekannte offene Punkte
 
