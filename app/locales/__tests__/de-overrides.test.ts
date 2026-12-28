@@ -87,6 +87,12 @@ describe('de.overrides.json', () => {
   });
 });
 describe('reported translation defects', () => {
+  // Players read "Cloud" as a separate product we do not offer: progress is saved to their account.
+  it('never calls the account storage "Cloud" in any German text', () => {
+    const shown = new Map([...crowdin, ...overrides]);
+    const cloud = [...shown].filter(([, value]) => /cloud(?!flare)/i.test(value));
+    expect(cloud).toEqual([]);
+  });
   // "Reset Failed" is an imperative — reset the failed status. The Crowdin
   // export reads it as a past-tense error report ("resetting has failed"),
   // which is a different statement on a button.
@@ -346,6 +352,16 @@ describe('effective German locale', () => {
     'common.fir',
     'common.team',
     'common.api',
+    // Season names, "Season 1" wording, the tarkov.dev source label and the usual squad terms.
+    'page.seasonal_modifiers.archive',
+    'page.seasonal_modifiers.kord',
+    'page.seasonal_modifiers.season_number',
+    'page.seasonal_modifiers.untar',
+    'page.seasonal_modifiers.season_source',
+    'page.seasonal_modifiers.unchanged_badge',
+    'page.seasonal_modifiers.changed',
+    'recommended_maps.mode_solo',
+    'recommended_maps.mode_squad',
     // maps
     'maps.extract_requirements.paracord',
     'maps.cursor_coordinates',
@@ -464,7 +480,6 @@ describe('effective German locale', () => {
     'seo.routes.team.title',
     // Fork sync 2026-12-26: identical in German (loanwords, names, formats).
     'app_bar.log_sync.summary_logs',
-    'app_bar.log_sync.summary_position',
     'app_bar.log_sync.status.watching',
     'omnibar.fir',
     'omnibar.more_sources',

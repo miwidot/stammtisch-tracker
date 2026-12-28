@@ -54,7 +54,9 @@ the objective in the current game mode. When no tasks are available, the unfilte
 also explains other unmet requirements, hidden tasks or completion.
 The trader hub's Overview, Trader tasks and Unlocks tabs keep the selected trader.
 By trader and `/traders/tasks?trader=<id>` use the shared Tasks list and group by in-game task
-section outside search. `/traders/unlocks` lists unmet trader requirements for tasks and hideout levels,
+section outside search. Loyalty Level sections collapse independently and start expanded; the choice
+is browser-local per game mode and trader (`useTraderSectionCollapse.ts`). Focused, pinned and searched
+tasks stay visible. `/traders/unlocks` lists unmet trader requirements for tasks and hideout levels,
 plus purchases unlocked by completing quests. Filter by unlock type or use `?tier=<level>`
 to show the corresponding loyalty level. Browsing Overview and Unlocks preserves the saved
 task graph selection.
@@ -104,15 +106,19 @@ No default-view selection is saved; the stored
 `taskPrimaryView` preference follows the route and is kept for compatibility. Legacy `/tasks?view=<view>` links are replaced by the matching route with the other
 params kept (`app/middleware/tasks-legacy-view.global.ts`).
 
-### In-raid position
+### Screenshot position
 
-On desktop browsers with `showDirectoryPicker`, **In-raid position** requests read-only access to
+The position updates only when the player takes a new in-game screenshot. It is not automatic or
+live tracking, so UI copy must not call it that. Its watcher status reads **Watching folder**; **Live**
+belongs to log sync.
+
+On desktop browsers with `showDirectoryPicker`, **Screenshot position** requests read-only access to
 the player's Tarkov Screenshots folder. While the page is visible, the watcher waits 500 ms after
 each scan before checking again. It waits 1,500 ms when a scan finds 1,000 or more entries. It reads
 coordinates and heading from the filename and uses the file's modified time to order captures
 created since folder access was granted. Image contents, filenames, and position stay on the
 device. The Maps document runs without [session replay](../architecture.md#environment-variables).
-The app shell keeps one watcher across tracker pages. **Follow my position** is saved in this
+The app shell keeps one watcher across tracker pages. **Center on new screenshots** is saved in this
 browser and survives reloads, pauses, and reconnects. It only pans to an active raid position and
 does not start the watcher. Switching game modes clears the marker
 without disconnecting the folder. With Live Log Sync, the current raid capture is hidden on other
@@ -127,12 +133,12 @@ Maps toolbar, and Settings → Imports.
 Players can opt into **Remember this folder in this browser** (enabled by default in the map
 control and always used by the app bar and Settings → Imports) before choosing their screenshots
 folder. TarkovTracker stores the browser's directory handle in local IndexedDB. **Reconnect** /
-**Resume position tracking** checks or requests read permission when clicked. **Stop tracking** /
+**Resume screenshot position** checks or requests read permission when clicked. **Stop watching** /
 toggling the Screenshot watcher off pauses scanning and clears `v2_raid_position_watch_enabled`
 while keeping the saved folder handle. **Forget folder** stops tracking, clears the toggle, and
 removes the saved handle.
 
-Pick the raid map manually or opt into **Auto-switch map** under **In-raid position**, the unified
+Pick the raid map manually or opt into **Auto-switch map** under **Screenshot position**, the unified
 app-bar Live Sync popover, or Settings → Imports. Live Log Sync must be connected to detect the map
 from a confirmed raid start. Choose to switch at the start or on the next in-raid screenshot, which
 also requires the Screenshots folder. Both the app bar and Settings surface readiness hints when the
@@ -148,7 +154,7 @@ capture only if the remembered folder is still authorized and the file fingerpri
 The cursor expires after 30 seconds and contains no screenshot name or coordinates.
 No logs, images, or coordinates are uploaded for this feature.
 
-In Settings → Imports → In-raid position, **Screenshot cleanup** is off by default. Leave it off
+In Settings → Imports → Screenshot position, **Screenshot cleanup** is off by default. Leave it off
 to review screenshots in Explorer. You can explicitly allow permanent deletion for the current
 tab's tracking session; the browser asks for write access separately. This does not use the Windows
 Recycle Bin. It applies only to fresh screenshots captured after opt-in and successfully plotted on
@@ -481,7 +487,10 @@ this layer identifies locations, not whether a particular player can use them in
 No overlay additions or additional upstream requests are required.
 
 `app/features/maps/LeafletMap.vue` renders the layer and `useLeafletMapControls` derives its
-visibility. `app/composables/useLeafletMap.ts` owns layer creation and cleanup.
+visibility. `app/composables/useLeafletMap.ts` owns layer creation and cleanup. Popups, tooltips
+and marker icons take DOM elements, never strings: Leaflet writes strings to `innerHTML`.
+`patches/@types__leaflet@1.9.23.patch` makes typecheck enforce this; carry it to each new version of
+`@types/leaflet`.
 
 ## Map location accuracy and elevation
 
@@ -492,6 +501,16 @@ Scav Bunker (Woods), and Pinewood Basement (Streets). Their coordinates are not 
 Transits belong to their containing source map; their `map` field identifies the destination.
 Other maps retain edge extracts outside artwork bounds. Existing cached catalogs receive the
 same presentation validation, without waiting for a server cache refresh.
+
+**Map options → Layers → Map details → Landmarks** remembers an opt-in separately from Show all and the hidden
+count. Upstream place names sit below pins on both basemaps. Overlapping names yield to earlier
+entries at the current zoom. The source is the interactive maps' `labels` in
+[tarkov.dev maps.json](https://github.com/the-hideout/tarkov-dev/blob/1ad8184dd784a878235ce7be2445e0b1e0c49934/src/data/maps.json)
+([MIT notice](../../public/licenses/tarkov-dev.txt)). To refresh, review the upstream license and
+revision, update the pin in `scripts/import-map-landmarks.mjs` and this link, then run
+`pnpm run maps:import-landmarks`. Review the generated `app/data/mapLandmarks.json` against
+the artwork keys and floor extents below. Positions are game [x, z], with optional bottom/top
+heights. Check any new position dimensions before accepting an update.
 
 `app/data/mapFloors.json` contains reviewed height ranges and spatial extents from
 [the-hideout/tarkov-dev maps.json at a7cb849](https://github.com/the-hideout/tarkov-dev/blob/a7cb849a9c881bb1fa12ffb666c20e46aa5d1038/src/data/maps.json).
@@ -529,19 +548,39 @@ spawn entries across game-mode captures. The pinned public archive corroborates 
 IDs and horizontal coordinates. Shoreline uses the elevations from the newer captures.
 [Retail location archive](https://github.com/carlsmei/tarkovdata/blob/08649f48a43fe8f4bea311b23a224a278a26492b/locations.json)
 
-The Lab (Dark), Infected Lab and Infected Factory reuse the backgrounds that Tarkov.dev declares
-for those variants. Each variant keeps its own boss rates, locations and extracts.
+The Lab and The Lab (Dark) are one map, like Factory and Night Factory. The Lab names it and
+supplies its extracts; boss rows say which variant they belong to. An objective that upstream
+lists for The Lab but not The Lab (Dark) reads "Lab lights on" in the task list and its map popup,
+and one listed for The Lab (Dark) alone reads "Lab lights off". Objectives listed for both carry
+no label. Neither does a dark-only listing next to other maps, which says nothing about the lights.
+
+Infected Lab and Infected Factory reuse the backgrounds that Tarkov.dev declares for those
+variants. Each keeps its own boss rates, locations and extracts.
 
 `mapElevation.ts` classifies points and vertical volumes using half-open height intervals and
 scoped spatial exceptions before the base layer. A volume spanning several levels uses the
 nearest supported level toward the selected floor; a selected floor within that span needs no
-arrow. Task-zone positions and vertical bounds survive mark construction and participate in
-mark hashes. Legacy two-dimensional GPS has unknown height, never a fabricated zero.
+arrow. Before grouping task zones, the map treats a small overlap with one adjacent level
+as part of the center floor when that floor covers at least 70% of the trigger height and
+the overlap is at most one meter. This keeps Factory tunnel objectives below Ground Floor.
+Unknown and ambiguous ranges keep their original coverage. Pin arrows and requirement
+icons scale with the pin and sit on its left and right shoulders. Task-zone positions and
+vertical bounds survive mark construction and participate in mark hashes. Legacy two-dimensional GPS has unknown height, never a fabricated zero.
 Extract/transit pins and task markers update floor badges on floor changes: a solid up/down arrow,
 plus the level count when it is more than one, with translated accessible descriptions. Markers
 on another floor stay visible but fade (pins also desaturate and return to full strength on hover
 or tap); their floor badge keeps full contrast. Counts describe displayed levels, not stair routes
 or guaranteed in-game access. Raw coordinates and their upstream provenance remain unchanged.
+
+Off-floor task zones use 25% of the fill and 40% of the outline opacity that the same zone
+would have on its own floor. [Zone styles](../../app/features/maps/utils/objectiveZoneOutline.ts)
+apply this reduction after hover and task highlighting.
+
+On multi-floor maps, **Map options → View → Hide off-floor pins and zones** filters
+task points, zones and location markers before rendering and stacking. The option defaults to off and is saved locally as
+`map_current_floor_only`. Unknown heights remain visible. The filter follows the selected
+floor, including changes from raid Follow when the position resolves to one floor. The
+player marker stays visible so users can return to their position.
 
 ## Extract requirement cues and details
 
@@ -550,12 +589,14 @@ Extract pins show always-visible requirement icons beside the pin head, in the m
 the co-op handshake is skipped on co-op pins because the glyph already shows it. Selecting an
 extract (or pressing Enter on its marker) opens a compact plain-text popup above the pin head, so
 the pin and its name stay visible: one icon row per requirement with a short instruction and an
-optional qualifier (price variance, train window). The data source and the not-live notice appear
-once per map, in a line at the map's lower-left corner, instead of in every popup. It names the
+optional qualifier (price variance, train window). A timed extract shows its approximate opening
+time, plus the raid time left at that point when the map's `raidDuration` is known. It never shows
+its few-second range or claims how long it stays open. The data source and the not-live notice
+appear once per map, in a line at the map's lower-left corner, instead of in every popup. It names the
 game client version for the current mode, says when the map also uses curated cues, and gives
 the full client build and curation note on hover. Money, item handover, keys, gear, empty
-backpack/armor slots, flares, activation, green smoke, train, timer, conditional availability,
-and unknown requirements have distinct icons. These cues supplement faction glyphs and floor
+backpack/armor slots, flares, activation, green smoke, train, timer, skill level, conditional
+availability, and unknown requirements have distinct icons. These cues supplement faction glyphs and floor
 badges; they never indicate live raid availability or replace the in-raid extraction list.
 
 The rules come from the data overlay, because the public static API omits equipment
@@ -581,6 +622,11 @@ line when the data arrives.
 
 Rules shared by the Regular and Seasonal captures sit in `rules`; otherwise `pvp` and `seasonal`
 keep their own lists, and a mode without a capture has no rules (an unknown-requirements cue).
+tarkov.dev serves one extract list for every mode, so an extract whose entry lists rules only for
+the other capture is hidden from the map and its Layers rows. Extracts without an entry stay
+visible in every mode, as does everything before the rules load or when the current mode has no
+capture. A `skill` rule carries the game skill ID and required `level`; the popup uses the
+skill name the task catalog provides and falls back to the ID.
 PvE has no session of its own, so it reads the regular definitions' `countPve` / `percentPve` /
 `minPve` / `maxPve` values. A chance that is 100% in the current mode shows nothing, so an exit closed only in PvE shows its chance only in PvE. Never join translated names or assume a
 same-named exit on another map has the same requirements. Unmatched or incomplete exits keep an
@@ -608,6 +654,41 @@ and the Factory emergency exit key beside ZB-013's activation requirement. Smoke
 availability signal, not a flare the player must bring. Additional activation steps and cues are
 not invented when data is missing. Refresh both sections in the overlay; the app keeps no copy.
 
+## Overlapping map zones
+
+The map combines overlapping polygons within one task objective or one hazard type when they
+cover the same rendered floors. Each connected area gets one outline and one fill. Separate
+objectives remain selectable even when their boundaries match. Interior gaps stay clear and
+are excluded from hit testing. Point markers and the underlying artwork are unchanged.
+
+`app/features/maps/utils/mapZoneUnion.ts` uses `polygon-clipping` in game coordinates before
+projecting the rings into Leaflet. If clipping fails, the original areas remain visible.
+
+## Map detail layers
+
+Three opt-in layers show hazards, switches and locked doors from the map's own `hazards`,
+`switches` and `locks` lists in `tasks-core`. All start off, have no account sync, and get no
+Layers row on a map without usable data. `app/utils/maps/tacticalLocations.ts` validates the
+lists, and `app/features/maps/composables/useTacticalMapLayers.ts` draws them.
+
+- An outline needs at least three finite points; otherwise the hazard falls back to a pin at its
+  position. An entry without a drawable position is dropped.
+- Areas sit in their own pane below objectives, so an objective always takes the click. Areas on
+  another floor fade; pins get the usual floor badge and fade.
+- Switches show their translated upstream name ("D-2 Power Switch"). A missing translation leaves
+  the internal scene name (`switch_…`); it reads "Switch" instead. The Lab's water surface is
+  dropped by ID, since the pump button is its control.
+- Upstream links every Customs extract, and every switched Lab extract, to the same switches, so the
+  app does not claim which extract a switch opens.
+- Only `door` locks are shown. `trunk` locks (cars and safes) often carry a placeholder key.
+- Door pins name the key. The popup shows its image, a wiki-linked name when available and a
+  Tarkov.dev icon linking to the item.
+- Doors may already be unlocked in a raid; the layer is not live status.
+- A door takes the regular objective color and names the task when a visible objective the player
+  still needs (`selfNeedsObjective`) uses its key. Completed, locked and teammate-only objectives do
+  not count. When a task accepts any of several keys, the text says so.
+- Pins and hazard areas are named buttons in the tab order, and Enter or Space opens their details.
+
 ## Map markers, legend, and sizing
 
 The map links to the creator of the active artwork using the credits in
@@ -626,7 +707,9 @@ to zoom instead of scrolling the page. The nonblocking hint appears once by defa
 when zoom needs a modifier. Help lists active shortcuts; floor buttons and zoom buttons stay
 available when their gestures are disabled.
 
-`app/features/maps/utils/markerGlyphs.ts` draws 30 px pins anchored at their tips. PMC, Scav,
+`app/features/maps/utils/markerGlyphs.ts` anchors pins at their tips. Over the first two zoom
+levels above the fitted view, doors grow from about 20 to 24 px wide and other location pins
+from 24 to about 29 px. The 30 × 36 px hit area and text size stay constant. PMC, Scav,
 co-op and transit use distinct glyphs. Shared and unknown extracts share the exit glyph but
 keep their classification and colors. Names show on hover, tap, zoom or Always show names.
 Zoom and Always show names skip spawn pins (every one reads "PMC Spawn") and pins on other
@@ -645,7 +728,18 @@ The transparent same-size dot or zone owns hover, click and stacked hit-testing.
 above its zone and below extract pins. Distant-floor chips fade and regain contrast on hover.
 Zone outlines appear at two chip widths/heights or on hover at any size. Close objective chips
 and their floor arrows share a numbered marker. Click, tap, or focus it and press Enter to
-choose an objective; zooming in separates markers as space becomes available.
+choose an objective; zooming in separates markers as space becomes available. Jumping to an
+objective from a task card or the required items summary scrolls the page only as far as showing the
+whole map needs, centers the objective and zooms in until its marker
+stands alone. If another objective shares its spot, such as one directly above on another floor, the
+marker shows the jump target instead of the number while the popup is open.
+An objective with several places is framed with all of them in view and highlighted, clear of the
+popup and an open options panel (small maps close the panel). When a plant or
+mark objective needs one item and has several places, `objectiveSpots.ts` counts the choices, and the
+summary and popup say that any one works. Copies of one place count once.
+
+In the whole-team view, `ObjectiveNeedsBadge.vue` shows who still needs an objective inside its item
+row, or after the description without one. Its color is the map's Regular, Pinned or Team color.
 
 `app/utils/maps/objectiveColors.ts` owns category, quest and objective-type colors,
 color-blind-safe palettes and overrides. Stable automatic colors use pre-hide `mapTaskIds`.
@@ -664,11 +758,12 @@ the open map at once, so zoom and pan speed can be tried in place). A group chec
 while some rows are hidden; clicking it shows the hidden rows, or hides the group once all show.
 Legend explains chip colors for the current color mode and lists only objective icons present in
 the map's marks. Map options is its own card: its header button opens the panel directly under it, apart from
-the In-raid position and Help toolbar. The panel covers the map's right side, opens by default only
+the Screenshot position and Help toolbar. The panel covers the map's right side, opens by default only
 on maps at least 768 px wide, and moves the zoom controls to its left edge while open.
 
 `app/features/maps/utils/mapLayerGroups.ts` owns the Layers rows. Task rows are always
-listed; extract/location rows depend on drawable markers. Hidden rows remain listed.
+listed; extract/location/detail rows depend on drawable markers. Hidden rows remain listed.
+The opt-in Map details group is left out of the hidden count and Show all layers.
 Shared/unknown and co-op start visible when either faction's extracts starts visible.
 The shared row shows “unknown” only when the map contains unclassified markers. Local
 `mapLayerVisibility` overrides defaults across refresh, navigation and fullscreen. Changing
@@ -677,19 +772,76 @@ rows only. Panel open state and tab are local. In narrow containers controls sta
 the panel scrolls within its height cap.
 
 Inline height follows 75% of the window, bounded by 320 px and 85%, until an explicit
-drag/keyboard resize. Enter/double-click reset it. Migrate legacy `tasks_map_height` unless
+drag/keyboard resize. Enter/double-click reset it. The resize bar sits below the required
+items, so the list stays next to the map. Migrate legacy `tasks_map_height` unless
 it equals the old untouched default of 520. Keep panned or zoomed views on resize. Otherwise
 refit via ResizeObserver with Leaflet native resize disabled.
+
+## Recommended maps
+
+The dashboard and Team page rank up to three maps by incomplete objectives on unlocked
+tasks. Map variants share one ranking entry. The task map draws zones, points and GPS
+markers from all of its variants on the selected map. Identical locations for one objective
+appear once. Locations on different floors stay separate. The required items summary
+includes requirements from every variant on the selected map, subject to the same
+visibility and progress rules.
+Cards show shared and remaining tasks instead of the ranking score. Squad cards leave out
+objective totals, which count each player's copy.
+The dashboard starts in Solo and offers Squad
+when teammates are visible, even if only teammates have objectives.
+
+Hiding a task in the list or on the map excludes it from every member's contribution to
+your recommendations. Turning off **Show team members' map objectives** leaves only Solo
+on the dashboard. The Team page hides its recommendation card when no teammate is visible.
+Marker layer toggles only affect the map display.
+
+Links to `/tasks/maps?map=<id>&recommendation=solo` open the player's available objectives.
+`recommendation=squad` opens the whole team, including tasks needed by only one member.
+The linked map and scope stay active if sign-in finishes after the page opens.
+Opening the link leaves the saved map, player, status and shared-only filters intact.
+Selecting another player ends the override and keeps the current map on screen.
+Ordinary map links use the saved player selection.
+If the map in a recommendation is missing or no longer in the catalog, keep the saved
+map and filters, including when the catalog loads after the link opens.
+
+Whole-team maps evaluate edition and prestige together for each visible member before
+building the task list, counts and marker users. A teammate can qualify for a task that the
+viewer cannot. Changing a teammate's edition or prestige refreshes the list on the open
+map. A missing or empty task faction allows either faction. Other task views keep their
+existing edition and prestige filters.
+A recorded start does not override permanent task invalidation. The team list, marker
+users and objective hints exclude ineligible players. Players can inspect teammate-only
+tasks without changing their own progress from the card, grouped objectives or map popup.
+
+**Shared by whole team** requires every visible member to qualify for the task and still
+need it. If even one visible member cannot take a quest, it stays out of this filtered
+view. The Available badge, map totals and trader counts use the same rule.
+Restoring team tasks from the player picker exits the recommendation and clears
+the saved shared-only filter. Individually hidden teammates stay hidden.
+
+`app/composables/useRecommendedMaps.ts` selects tasks and members using the account rules
+in `app/composables/useTaskAccountScope.ts`.
+`app/utils/mapRecommender.ts` scores them using the same map objective types as the task list.
 
 ## Map objective visibility and required items
 
 `app/composables/useMapObjectiveMarks.ts` derives marks and shared objective visibility from the
 same selected-map tasks. Pin by task ID before self/team classification. Locked/All may show
 unowned locked objectives as self markers, never failed tasks. Pinned, self and team preferences
-control markers separately. The summary uses `selfNeedsObjective` and includes only required
-equipment/alternative key groups that the player still needs. Aggregate pinned and active
-separately, following their own toggles. Team visibility never changes the summary.
-Bring-mode includes canonical `objective.item` for bring objectives without `items`.
+control markers separately. The summary lists each task once with its required equipment and keys,
+using `neededBy` from the same visibility records. Items are used up, so an item shows the squad's
+total across all players and objectives, then each player's share. Quantities stay
+at each objective's full amount until it is complete: its saved count also goes up when an item is
+only collected in Needed Items, so it cannot say how many are placed. A key can be shared, so a
+quest's key is listed once, without a count, with everyone who needs it for any of its objectives.
+Pinned tasks lead, then tasks the local player needs items for. Task names link to the task card.
+Items with a marker on the map open it, moving to the next objective on each click. Both start at an
+objective the local player still needs, or at a teammate's when only teammates need it. Pinned tasks
+follow the Pinned toggle, other players' shares follow Self or Team, so hidden teammates and Solo
+recommendations leave only the player's own items.
+Player names appear only when a teammate has items to bring.
+[Objective equipment](../../app/features/tasks/task-objective-equipment.ts)
+owns which items count as bring items and which are alternatives.
 
 Apply local hidden task IDs after filters and categories. Hidden tasks leave visible marks and
 summaries and move into a collapsed list, without being dropped from the filtered task set.
@@ -718,8 +870,10 @@ the popup without moving the map. A pinned popup can pan the map to fit.
 - `app/features/maps/LeafletMap.vue` — marker category filtering and map rendering.
 - `app/features/maps/utils/objectiveHitTest.ts` and `LeafletObjectiveStack.vue` — stacked
   objective hover list.
-- `app/features/maps/MapRequiredItemsSummary.vue` — pinned/active grouping and preference gates.
-- `app/features/maps/composables/useMapRequiredItems.ts` — selected-map item/key aggregation.
+- `app/features/maps/MapRequiredItemsSummary.vue` — required item list and player name gate.
+- `app/features/maps/MapRequiredItemPlayers.vue` — each player's share beside an item.
+- `app/features/maps/composables/useMapRequiredItems.ts` — selected-map item/key totals per task,
+  player shares and preference gates.
 - `app/features/tasks/task-objective-equipment.ts` — canonical bring-mode equipment extraction.
 - `app/pages/tasks.vue` — passes filtered tasks and shared visibility into the map components.
 - `app/utils/maps/mapTaskVisibility.ts` — hidden-quest helpers and popup action type.
@@ -824,7 +978,7 @@ why and offers to switch to any mode where the quest ID matches. The link stays 
 the quest opens or the player dismisses the notice.
 
 The dedicated chevron controls card expansion in both views. When rewards are visible, the footer
-shows rewards in labeled rows for progression, items and cash, and purchase unlocks. Only
+shows rewards in labeled rows for progression with cash, items, and purchase unlocks. Only
 categories with rewards appear. Items use the same thumbnail and links as objective items.
 Short labels use catalog names with variant qualifiers where available, and full names when
 the short labels would be ambiguous.

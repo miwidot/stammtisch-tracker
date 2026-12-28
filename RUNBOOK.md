@@ -659,9 +659,9 @@ Quelle der Wahrheit: `supabase/fork-migration-plan.json`. Keine angewendete Migr
 - Gateway-Migrationen übersprungen: richtig, solange wir Upstreams externe API nicht betreiben
 - `20261208050237` (Season-Schreibstopp) auf beiden Stacks anwenden
 
-## 7f. Season 2 öffnen (erledigt 2026-12-26, Startzeit folgt)
+## 7f. Season 2 öffnen (erledigt 2026-12-26, Startzeit 2026-12-28)
 
-**Stand:** Season 2 ist auf trackerdev und live offen (PR #22, `84257d3c`), mit den Upstream-Änderungen #1945, #1946 und #1947. Der übrige Upstream-Stand folgt mit dem nächsten Sync.
+**Stand:** Season 2 ist auf trackerdev und live offen (PR #22, `84257d3c`), mit den Upstream-Änderungen #1945, #1946 und #1947. Die Startzeit ist seit 2026-12-28 live (PR #23, `50f76430`). Der übrige Upstream-Stand folgt mit 7g.
 
 Reihenfolge beim Öffnen (gilt auch für die nächste Season):
 
@@ -676,6 +676,29 @@ Reihenfolge beim Öffnen (gilt auch für die nächste Season):
 **Gotcha:** Solange `ACTIVE_SEASON.startsAt` `null` ist, lehnt die App datierte Saison-Importe ab (EFT-Logs, Tarkov.dev-Profil). Von Hand eintragen geht. Das `start` aus `pvp-season/season` nicht übernehmen: es liegt vor dem Ende von Season 1.
 
 **Rückweg:** Startzeit: alten Checkout starten, die Migration darf bleiben. Ganze Season: `seasonal_tracking_open()` wieder auf `false` setzen, dann den alten Checkout starten. Die Season-Nummer bleibt auf 2.
+
+## 7g. Upstream-Sync 2026-12-28 (auf trackerdev, live offen)
+
+**Stand:** App-Branch `sync/full-2026-12-28` (Basis `5a0eab24`, Merge von Upstream `18ad6484`, 34 Commits, vier davon waren schon einzeln übernommen). Läuft auf trackerdev, die Migration ist dort angewendet. Live fehlt beides noch.
+
+**Inhalt:** Kartenempfehlung, Kartenebenen und Orientierungspunkte, Extract- und Kultistenzeiten, The Lab als eine Karte, Squad-Gegenstände, neu gestaltete Saison-Modifikatoren mit Live-Werten, Season-2-Ende, einklappbare Händlerstufen, Änderungen beim ersten Laden bleiben erhalten. Dazu vom Fork: kein "Cloud-Sync" in der oberen Leiste und "Konto" statt "Cloud" in den deutschen Texten (FORK.md 3.13a), deutsche Modifikator-Texte (FORK.md 3.22).
+
+**Reihenfolge beim Einspielen**
+
+1. Datenbank sichern.
+2. Migration `20261226204500_set_season_two_end.sql` (nur eine Funktion). Prüfen: `private.active_season_ends_at()` liefert `2027-06-30 09:00:00+00`. Nach `20261226124000`, nie davor.
+3. App: Checkout, `pnpm install --frozen-lockfile` (neues Paket `polygon-clipping`), Build (7c), Neustart. Danach FORK.md §8.
+
+**Keine neue Umgebungsvariable.** Der Overlay-Pin kann bleiben: der Code, den der Produzent benutzt, ist seit dem gepinnten Stand `7a890692` unverändert. Lokal mit unserem Overlay gebaut: 62 `seasonalPerks` mit deutschen Texten, die Karten liefern `hazards`, `switches`, `locks` und `raidDuration`.
+
+**Zu wissen**
+
+- Planer: FORK.md 3.18. Alte Auswahl und alte geteilte Links werden beim Lesen übersetzt.
+- Boreas (Upstream #1924, Overlay-Änderung #610): unser Overlay veröffentlicht noch die alten Ziele und keinen Ersatz, also wird nichts verschoben oder gelöscht. Das passiert erst, wenn wir #610 ins Overlay übernehmen.
+- Upstreams `.husky/pre-push` läuft jetzt auch bei uns (Fallow-Prüfung gegen `origin/main`).
+- Der neue Workflow `lighthouse.yml` ist auf das Upstream-Repo beschränkt und läuft im Fork nicht.
+
+**Rückweg:** Checkout `50f76430` (live) oder `5a0eab24` (trackerdev, gleicher Inhalt) plus Neustart. Die Migration darf bleiben (die alte App zeigt kein Ende an, die Datenbank sperrt erst ab dem 30. Juni 2027). Auswahlen, die inzwischen mit den neuen IDs gespeichert wurden, zeigt der alte Planer nicht an.
 
 ## 8. Bekannte offene Punkte
 

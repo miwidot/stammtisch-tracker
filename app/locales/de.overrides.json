@@ -94,10 +94,12 @@
         "time_gate_acceptance_range": "Wird {min}–{max} nach Annahme der erforderlichen Aufgabe freigeschaltet",
         "time_gate_acceptance_tooltip": "Das ist die Verzögerung im Spiel nach der Annahme. Tarkov Stammtisch verfolgt die verbleibende Zeit nicht.",
         "preview_reward": "{reward} ansehen",
-        "reward_items_and_cash": "Gegenstände & Geld",
         "reward_purchase_unlocks": "Kauffreischaltungen",
         "undo_active": "Annahme von {name} rückgängig gemacht",
-        "open_map_tooltip": "{map} auf der Karte öffnen"
+        "open_map_tooltip": "{map} auf der Karte öffnen",
+        "reward_progress_and_cash": "Fortschritt & Geld",
+        "reward_cash": "Geld",
+        "reward_items": "Gegenstände"
       },
       "settings": {
         "cards": {
@@ -306,7 +308,15 @@
           "quest_color_named": "Farbe für {name}",
           "reset_quest_color_named": "Automatische Farbe für {name} verwenden",
           "reset_quest_colors": "Aufgabenfarben zurücksetzen"
-        }
+        },
+        "show_item": "Einsatzort von {item} auf der Karte zeigen",
+        "show_item_location": "Einsatzort von {item} auf der Karte zeigen ({position} von {total})",
+        "show_item_spots": "Alle {count} Orte für {item} auf der Karte zeigen. Einer davon reicht.",
+        "any_spot": "einer von {count} Orten",
+        "you": "Du",
+        "cultist_hours": "Kultistenzeit: 22:00–07:00 Raidzeit",
+        "cultist_hours_hint": "In diesem Zeitraum können auf der Karte Kultisten spawnen, garantiert ist es nicht.",
+        "cultist_hours_hint_ground_zero": "In diesem Zeitraum können Kultisten spawnen, aber nur auf Ground Zero ab Level 21 und nicht garantiert."
       },
       "hidden_tasks": {
         "section_title": "Ausgeblendete Aufgaben ({count})",
@@ -322,7 +332,8 @@
         "essential": "Wichtige Aufgaben",
         "essential_hint": "Gehören zu keiner Loyalitätsstufen-Gruppe und zählen daher nicht für deren Aufgaben-Freischaltungen.",
         "other": "Weitere Aufgaben",
-        "other_hint": "Spielinterne Gruppe noch nicht bekannt."
+        "other_hint": "Spielinterne Gruppe noch nicht bekannt.",
+        "task_count": "{count} Aufgabe | {count} Aufgaben"
       },
       "storyline": {
         "title": "Storyline-Ziele",
@@ -496,13 +507,12 @@
         "maintenance_body": "Voraussichtlich fertig {window} (deine Zeit), es kann aber länger dauern.",
         "awaiting_title": "Season 2: Start noch nicht bestätigt",
         "awaiting_body": "Die geschätzte Dauer für Patch 1.4.0.0 ist abgelaufen. Season 2 startet, sobald die Server wieder laufen.",
-        "active_title": "Season 2: UNTAR Control ist gestartet",
-        "active_body_switch": "Wechsle in der Modusauswahl zu Saison-PvP oder sieh dir deinen Modifikator-Plan für UNTAR Control an.",
-        "active_body_current": "Du verfolgst deinen Fortschritt in Season 2. Deinen Modifikator-Plan für UNTAR Control kannst du jederzeit ansehen.",
+        "active_title": "Patch 1.4.0 ist da und Season 2 ist gestartet.",
         "patch_notes": "Patchnotes",
         "planner_cta": "Modifikator-Planer",
         "switch_seasonal_cta": "Zu Saison wechseln",
-        "dismiss_label": "Hinweis zu Season 2 ausblenden"
+        "dismiss_label": "Hinweis zu Season 2 ausblenden",
+        "active_body": "Wir sammeln und aktualisieren unsere Daten noch, sobald sie verfügbar sind. PvP- und PvE-Daten können betroffen sein."
       }
     },
     "storyline": {
@@ -761,23 +771,12 @@
     },
     "seasonal_modifiers": {
       "title": "Saison-Modifikatoren",
-      "provisional": "Vorläufig",
-      "notice": "Diese Vorschauwerte und Effekte können sich ändern. Leere Ausschlusslisten bedeuten, dass die Kompatibilität unbekannt ist.",
-      "source": "Season-2-Poster",
       "global_rules": "Globale Regeln",
-      "spent": "Perks kosten",
-      "net_cost": "Nettokosten",
-      "earned": "Nachteile bringen",
       "balanced": "Auf null ausgeglichen",
       "over_budget": "Um {count} Punkt über dem Budget | Um {count} Punkte über dem Budget",
-      "spare": "{count} Punkt übrig | {count} Punkte übrig",
-      "suggestion": "Füge {names} hinzu, um {total} zu erreichen.",
+      "spare": "Dein Build ist gültig, aber {count} Punkt ist übrig | Dein Build ist gültig, aber {count} Punkte sind übrig",
       "add_suggestions": "Vorgeschlagene Auswahl hinzufügen",
-      "suggestion_scope": "Vorschläge prüfen nur die Punkte. Die Kompatibilität ist nicht geprüft.",
-      "review_suggestions": "{count} vorgeschlagene Auswahlen erreichen {total}",
       "no_suggestion": "Keine Ergänzung bringt dich näher an null. Tausche oder entferne eine Auswahl.",
-      "impossible": "{name} würde die Nettokosten auf {attempted} bringen. Selbst alle übrigen Nachteile würden {minimum} ergeben. Entferne einen Perk, um Platz zu schaffen.",
-      "search": "Modifikatoren suchen",
       "all_categories": "Alle Kategorien",
       "filter_category": "Nach Kategorie filtern",
       "sort": "Reihenfolge der Modifikatoren",
@@ -785,7 +784,6 @@
       "order_low": "Punkte · aufsteigend",
       "order_high": "Punkte · absteigend",
       "selected": "Ausgewählt ({count})",
-      "clear_all": "Alle entfernen",
       "save_failed": "Deine Modifikator-Auswahl konnte nicht gespeichert werden",
       "save_failed_description": "Deine letzten Änderungen können verloren gehen, wenn du diese Seite verlässt.",
       "plan_loading": "Dein gespeicherter Modifikator-Plan wird geladen…",
@@ -793,12 +791,9 @@
       "plan_load_failed": "Dein gespeicherter Modifikator-Plan konnte nicht geladen werden",
       "drawbacks": "Negative Modifikatoren",
       "perks": "Positive Modifikatoren",
-      "drawbacks_hint": "Nachteile senken die Nettokosten",
-      "perks_hint": "Perks erhöhen die Nettokosten",
       "drawbacks_points": "Bringt {count} Punkt | Bringt {count} Punkte",
       "perks_points": "Kostet {count} Punkt | Kostet {count} Punkte",
       "empty": "Keine passenden Modifikatoren.",
-      "sign_note": "Nettokosten sind ausgegebene minus verdiente Punkte. Null oder weniger liegt im Budget.",
       "point_rules": "Punkteregeln der vorigen Season",
       "categories": {
         "raid_combat": "Raid & Kampf",
@@ -809,10 +804,36 @@
         "general": "Allgemein"
       },
       "catalog_pending": "Der Katalog der Season-2-Modifikatoren ist vorübergehend nicht verfügbar.",
-      "catalog_loading": "Vorläufige Season-2-Modifikatoren werden geladen…",
       "drawbacks_short": "Nachteile",
       "dates_unknown": "Beginn und Ende der Season sind noch nicht bekannt.",
-      "dates": "Die Season läuft vom {start} bis zum {end} (UTC)."
+      "dates": "Die Season läuft vom {start} bis zum {end} (UTC).",
+      "archive_note": "Archivierte Regeln und Punkte aus Season 1. Stöbern ändert deinen Build für Season 2 nicht.",
+      "conflicts": "Nicht kombinierbar mit {names}",
+      "blocked_conflict": "{name} lässt sich nicht mit {others} kombinieren. Entferne zuerst die unpassende Auswahl.",
+      "saved_conflicts": "Diese Auswahl lässt sich in Season 2 nicht kombinieren: {pairs}. Entferne je einen davon.",
+      "archive_error": "Season 1 konnte nicht geladen werden.",
+      "archive_loading": "Season 1 wird geladen…",
+      "archive_source": "Daten zu Season 1",
+      "filter": "Persönliche Modifikatoren suchen",
+      "season_note": "Punkte, Effekte und Ausschlüsse von Season 2, wie von Tarkov.dev veröffentlicht.",
+      "gained": "Punkte erhalten",
+      "cost": "Punkte ausgegeben",
+      "balance": "Saldo",
+      "share": "Auswahl teilen",
+      "reset": "Zurücksetzen",
+      "status_empty": "Noch nichts gewählt",
+      "status_balanced": "Ausgeglichen",
+      "status_spare": "Gültig · {count} übrig",
+      "status_over": "{count} zu viel",
+      "status_conflict": "Nicht kombinierbar",
+      "suggestion_result": "Füge diese hinzu, um mit einem Saldo von {total} abzuschließen:",
+      "balance_note": "Nachteile bringen Punkte, Perks kosten sie. Dein Saldo muss am Ende mindestens null sein. Bei null sind alle Punkte verbraucht.",
+      "impossible_balance": "Mit {name} läge dein Saldo bei {attempted}. Selbst mit den besten noch passenden Nachteilen wären es {minimum}. Entferne einen Perk, um Platz zu schaffen.",
+      "shared_note": "Geteilte Auswahl. Änderungen hier bleiben getrennt von deinem gespeicherten Build.",
+      "my_build": "Zu meinem Build",
+      "changed_badge": "S1 · geändert",
+      "unchanged": "Kosten und Effekt wie in Season 1",
+      "season_loading": "Modifikatoren für Season 2 werden geladen…"
     },
     "ammo": {
       "title": "Munitionstabelle",
@@ -971,7 +992,7 @@
     "login": {
       "last_used": "Zuletzt genutzt",
       "offline_mode_title": "Offline-Modus",
-      "offline_mode_description": "Anmeldung und Cloud-Sync sind nicht verfügbar. Du kannst deinen Fortschritt trotzdem in diesem Browser verfolgen.",
+      "offline_mode_description": "Anmeldung und Speichern im Konto sind nicht verfügbar. Du kannst deinen Fortschritt trotzdem in diesem Browser verfolgen.",
       "preview_account_hint": "Probiere das Profil mit Beispielfortschritt aus, der in diesem Browser gespeichert wird. Keine Zugangsdaten nötig.",
       "preview_account_button": "Mit Vorschau-Testkonto anmelden",
       "preview_account_success": "Beim Vorschau-Testkonto angemeldet."
@@ -1055,7 +1076,7 @@
       "recovery_archive_original": "Ursprüngliche Gerätedaten",
       "recovery_archive_older": "Ältere Änderung {index}",
       "recovery_copies_title": "Wiederherstellungskopien",
-      "recovery_copies_description": "Wenn ein Zurücksetzen, ein Saisonwechsel oder ein älterer Tab Fortschritt ersetzt, der sonst verloren gehen könnte, etwa Änderungen, die noch nicht in der Cloud angekommen waren, bewahrt TarkovTracker hier eine Kopie auf. Kopien werden nie von selbst wiederhergestellt. Du kannst sie hier wiederherstellen, herunterladen oder verwerfen.",
+      "recovery_copies_description": "Wenn ein Zurücksetzen, ein Saisonwechsel oder ein älterer Tab Fortschritt ersetzt, der sonst verloren gehen könnte, etwa Änderungen, die noch nicht in deinem Konto angekommen waren, bewahrt TarkovTracker hier eine Kopie auf. Kopien werden nie von selbst wiederhergestellt. Du kannst sie hier wiederherstellen, herunterladen oder verwerfen.",
       "device_recovery_archive_link": "Den in diesem Browser gespeicherten Fortschritt herunterladen (Geräte-Wiederherstellungsarchiv)",
       "superseded_copy_label": "{mode} · ersetzt am {date}",
       "superseded_copy_label_season": "{mode} Saison {season} · ersetzt am {date}",
@@ -1144,13 +1165,12 @@
         "invalid_mode": "Wähle einen gültigen Zielspielmodus.",
         "outside_active_season": "Diese Protokolle enthalten Ereignisse außerhalb der aktiven Saison oder ohne verwendbares Datum. Wähle Sitzungen aus der aktiven Saison aus, bevor du in das saisonale PvP importierst.",
         "drop_read_failed": "Einige abgelegte Dateien konnten nicht geöffnet werden. Lege den Ordner erneut ab oder wähle die Log-Dateien über den Dateidialog aus.",
-        "save_not_confirmed": "Dein Log-Fortschritt wurde auf diesem Gerät übernommen. Versuche das Speichern erneut, um zu bestätigen, dass er die Cloud erreicht hat."
+        "save_not_confirmed": "Dein Log-Fortschritt wurde auf diesem Gerät übernommen. Versuche das Speichern erneut, um zu bestätigen, dass er in deinem Konto angekommen ist."
       },
       "large_folder_hint": "Große Ordner werden lokal in Blöcken gelesen. Lass diese Seite geöffnet; du kannst abbrechen, während die Protokolle gelesen werden.",
       "dropzone_hint": "Ziehe deinen Logs-Ordner, .log-Dateien oder ein .zip hierher, oder",
       "browse_files_link": "wähle .log-/.zip-Dateien aus",
       "live_sync": {
-        "supported_browsers": "Nutze Chrome oder Edge am Desktop für Live-Logs und die Kartenposition in Tarkov Stammtisch.",
         "unsupported_alternatives": "Unter Windows synchronisiert {monitor} unterstützte Quest-Abschlüsse mit einem Lese-und-Schreib-API-Token von Tarkov Stammtisch. Kopple es dort mit Tarkov.dev für die Position.",
         "unsupported_hint": "Live-Ordner-Abgleich ist nicht verfügbar. Firefox unterstützt ihn nicht; Brave deaktiviert ihn standardmäßig.",
         "save_failed": "Der Aufgabenfortschritt konnte nicht gespeichert werden. Live-Sync versucht es erneut.",
@@ -1161,7 +1181,8 @@
         "toast_single_completed": "Aufgabe laut Logs abgeschlossen: {quest}",
         "toast_single_started": "Aufgabe laut Logs gestartet: {quest}",
         "toast_single_failed": "Aufgabe laut Logs fehlgeschlagen: {quest}",
-        "toast_batch": "{count} Aufgaben aus EFT-Logs aktualisiert"
+        "toast_batch": "{count} Aufgaben aus EFT-Logs aktualisiert",
+        "folder_browser_hint": "Nutze Chrome oder Edge am Desktop für Live-Log-Sync und die Kartenposition per Screenshot in Tarkov Stammtisch."
       },
       "prestige_cutoff": {
         "skipping_prestige": "{mode}: {count} Aufgabe(n) von vor dem Start von Prestige {level} ({date}) werden übersprungen.",
@@ -1285,13 +1306,14 @@
     },
     "device_data": {
       "recovery_copies_warning": "Dadurch wird auch {count} Wiederherstellungskopie dieses Kontos gelöscht. Lade sie vorher unter „Wiederherstellungskopien“ in „Sichern & Wiederherstellen“ herunter, falls du sie noch brauchst. | Dadurch werden auch {count} Wiederherstellungskopien dieses Kontos gelöscht. Lade sie vorher unter „Wiederherstellungskopien“ in „Sichern & Wiederherstellen“ herunter, falls du sie noch brauchst.",
-      "description": "Beim Abmelden bleibt der gespeicherte Fortschritt dieses Kontos in diesem Browser erhalten, damit Änderungen, die die Cloud noch nicht erreicht haben, nach dem erneuten Anmelden synchronisiert werden können. Der Fortschritt, der durch einen Reset oder einen Saisonaufschlag verdrängt wird, wird separat für den Export aufbewahrt. Das Entfernen der Daten dieses Geräts löscht den Fortschritt, die Wiederherstellungskopien und die Einstellungen aus diesem Browser und meldet dich ab.",
-      "cloud_unaffected": "Dein Cloud-Fortschritt wird nicht gelöscht. Die Daten anderer Konten auf diesem Gerät sind nicht betroffen.",
-      "confirm_description": "Der Fortschritt, die Wiederherstellungskopien, verdrängte Fortschrittsexporte und die Einstellungen werden aus diesem Browser gelöscht und du wirst abgemeldet. Dein Cloud-Fortschritt bleibt verfügbar, wenn du dich erneut anmeldest.",
+      "description": "Beim Abmelden bleibt der gespeicherte Fortschritt dieses Kontos in diesem Browser erhalten, damit Änderungen, die noch nicht in deinem Konto angekommen sind, nach dem erneuten Anmelden synchronisiert werden können. Der Fortschritt, der durch einen Reset oder einen Saisonwechsel verdrängt wird, wird separat für den Export aufbewahrt. Das Entfernen der Daten dieses Geräts löscht den Fortschritt, die Wiederherstellungskopien und die Einstellungen aus diesem Browser und meldet dich ab.",
+      "cloud_unaffected": "Der Fortschritt in deinem Konto wird nicht gelöscht. Die Daten anderer Konten auf diesem Gerät sind nicht betroffen.",
+      "confirm_description": "Der Fortschritt, die Wiederherstellungskopien, verdrängte Fortschrittsexporte und die Einstellungen werden aus diesem Browser gelöscht und du wirst abgemeldet. Der Fortschritt in deinem Konto bleibt verfügbar, wenn du dich erneut anmeldest.",
       "remove_error": "Einige Kontodaten konnten nicht von diesem Gerät entfernt werden. Versuch es noch einmal, bevor du hier ein anderes Konto verwendest.",
       "remove_incomplete": "Einige Daten aus dem von dir gelöschten Konto sind noch auf diesem Gerät. Versuch es noch einmal, bevor du hier ein anderes Konto verwendest.",
       "retry_removal": "Versuch es erneut",
-      "revocation_unavailable": "Der Server konnte nicht erreicht werden, daher bist du immer noch angemeldet. Du kannst dich nur auf diesem Gerät abmelden und die Daten entfernen; dem Server wird das nicht mitgeteilt, sodass die Sitzung dort aktiv bleibt, bis sie ausläuft oder du dich von einem anderen Gerät abmeldest."
+      "revocation_unavailable": "Der Server konnte nicht erreicht werden, daher bist du immer noch angemeldet. Du kannst dich nur auf diesem Gerät abmelden und die Daten entfernen; dem Server wird das nicht mitgeteilt, sodass die Sitzung dort aktiv bleibt, bis sie ausläuft oder du dich von einem anderen Gerät abmeldest.",
+      "pending_warning": "Einige Fortschrittsänderungen wurden noch nicht in deinem Konto gespeichert. Durch das Entfernen der Daten dieses Geräts werden diese dauerhaft verworfen. Exportiere zuerst deinen Fortschritt, wenn du sie behalten möchtest."
     },
     "appearance": {
       "theme_hint": "Wähle Dunkel, Hell oder Automatisch, um dem System zu folgen. Deine Wahl wird auf diesem Gerät gespeichert.",
@@ -1373,17 +1395,17 @@
     },
     "raid_position": {
       "cleanup": {
-        "error": "Das Aufräumen ist aus. Tarkov Stammtisch hat keinen Schreibzugriff erhalten oder konnte einen Screenshot nicht löschen. Die Positionsanzeige läuft weiter.",
         "title": "Screenshots aufräumen",
         "off": "Aus. Screenshots bleiben in deinem Ordner, damit du sie ansehen kannst.",
         "setup": "Automatisches Aufräumen einrichten",
-        "warning": "Jeder neue Screenshot, der deine Position auf der Karte zeigt, kann gelöscht werden, auch ein Foto, das du behalten wolltest. Gelöschte Dateien landen nicht im Papierkorb. Die Einstellung schaltet sich ab, wenn du die Verfolgung beendest, den Ordner wechselst oder neu lädst.",
         "enable": "Dauerhaftes Löschen erlauben",
         "active": "Automatisches Aufräumen ist für diese Sitzung aktiv. Lass die Karte offen und sichtbar. Ab der nächsten Minute können neue, auf der Karte verwendete Screenshots dauerhaft gelöscht werden.",
-        "disable": "Aufräumen abschalten"
+        "disable": "Aufräumen abschalten",
+        "deletion_warning": "Jeder neue Screenshot, der deine Position auf der Karte zeigt, kann gelöscht werden, auch ein Foto, das du behalten wolltest. Gelöschte Dateien landen nicht im Papierkorb. Die Einstellung schaltet sich ab, wenn du die Überwachung beendest, den Ordner wechselst oder neu lädst.",
+        "cleanup_failed": "Das Aufräumen ist aus. Tarkov Stammtisch hat keinen Schreibzugriff erhalten oder konnte einen Screenshot nicht löschen. Die Screenshot-Position läuft weiter."
       },
-      "description": "Überwacht deinen Tarkov-Screenshots-Ordner, um deine Position und Blickrichtung im Raid auf den Karten zu zeigen, und wechselt auf Wunsch mit Live-Auto-Sync automatisch die Karte.",
-      "default_path_label": "Standardordner:"
+      "default_path_label": "Standardordner:",
+      "screenshot_description": "Zeigt deine Position und Blickrichtung aus Screenshots in deinem Tarkov-Screenshots-Ordner auf den Karten. Die Anzeige ändert sich nur bei einem neuen Screenshot, es ist keine automatische Ortung. Auf Wunsch wechselt mit Live-Auto-Sync die Karte automatisch."
     },
     "jump_to": "Springen zu",
     "find_setting": "Einstellung suchen",
@@ -1405,8 +1427,8 @@
     "local_session": "Lokale Sitzung",
     "local_session_note": "In diesem Browser gespeichert",
     "local_progress_tooltip": "Lokal gespeichert – melde dich an, um zu synchronisieren",
-    "cloud_sync_enabled": "Cloud-Sync aktiv",
-    "cloud_sync_short": "Cloud-Sync",
+    "cloud_sync_enabled": "Fortschritt wird in deinem Konto gespeichert",
+    "cloud_sync_short": "Im Konto gespeichert",
     "local_only": "Nur lokal",
     "free_account": "Kostenloses Konto",
     "sign_in": "Anmelden",
@@ -1439,19 +1461,20 @@
         "needs_review": "Prüfung nötig"
       },
       "screenshots": {
-        "permission_required_body": "Der Ordnerzugriff braucht eine kurze Bestätigung, damit die Positionsverfolgung per Screenshot weiterläuft.",
-        "resume_button": "Positionsverfolgung fortsetzen",
-        "unlinked_hint": "Verbinde deinen Tarkov-Screenshots-Ordner, um deine Position im Raid live auf den Karten zu sehen.",
         "toggle_label": "Screenshot-Überwachung",
         "manage_folder": "Ordner verwalten",
-        "change_folder": "Ordner wechseln"
+        "change_folder": "Ordner wechseln",
+        "read_permission_hint": "Der Ordnerzugriff braucht eine kurze Bestätigung, damit neue Screenshots wieder gelesen werden.",
+        "resume_watching": "Screenshot-Position fortsetzen",
+        "position_hint": "Verbinde deinen Tarkov-Screenshots-Ordner, um deine Screenshot-Position auf den Karten zu sehen."
       },
       "auto_switch": {
         "help": "„Bei Screenshot“ wechselt den sichtbaren Tracker-Tab von jeder Seite aus. „Bei Raid-Start“ funktioniert vom Dashboard oder von den Karten aus.",
         "needs_logs": "Die Kartenerkennung benötigt Live-Auto-Sync.",
         "needs_screenshots": "Dieser Modus benötigt die Screenshot-Überwachung.",
         "needs_both": "Dieser Modus benötigt Live-Auto-Sync und die Screenshot-Überwachung."
-      }
+      },
+      "summary_screenshot_position": "Screenshot-Position: {status}"
     }
   },
   "stash_import": {
@@ -1612,13 +1635,13 @@
       "quantity": "Gib ganzzahlige Mengen von mindestens 1 ein. Die Summe pro Gegenstand über alle einbezogenen Bereiche darf 1.000.000 nicht überschreiten.",
       "review_required": "Bestätige oder schließe unsichere Treffer und Mengen aus, bevor du weitermachst.",
       "sign_in": "Melde dich an, um zu speichern. Scannen und Prüfen funktioniert auch ohne Konto.",
-      "unsynced": "Der Fortschritt auf deinem Gerät und in der Cloud stimmt noch nicht überein. Warte, bis die Synchronisierung abgeschlossen ist, und öffne dann die Vorschau erneut. Es wurde nichts überschrieben.",
+      "unsynced": "Der Fortschritt auf deinem Gerät und in deinem Konto stimmt noch nicht überein. Warte, bis die Synchronisierung abgeschlossen ist, und öffne dann die Vorschau erneut. Es wurde nichts überschrieben.",
       "catalog_loading": "Die Zielanforderungen werden noch geladen. Warte einen Moment und öffne dann die Vorschau erneut.",
       "too_many_targets": "Dieser Import ändert mehr als 256 Anforderungen. Wähle weniger Anforderungen aus und öffne die Vorschau erneut.",
       "rate_limited": "Zu viele Import- oder Beleg-Prüfungen. Warte eine Minute und wiederhole dann dieselbe Aktion. Deine Prüfung bleibt erhalten.",
       "stale": "Dein Fortschritt hat sich während der Prüfung geändert. Die Zahlen wurden aktualisiert; prüfe sie und speichere erneut.",
-      "save_unknown": "Die Antwort der Cloud-Speicherung wurde unterbrochen. Der Import ist möglicherweise bei deinem Cloud-Konto angekommen. Prüfe den Beleg, bevor du einen weiteren Import startest, und trage die Zähler nicht von Hand nach.",
-      "receipt_missing": "Es wurde kein Cloud-Importbeleg gefunden. Eine verzögerte Anfrage kann noch durchlaufen. Deine ursprüngliche Prüfung bleibt erhalten; schau noch einmal nach, bevor du einen weiteren Import startest. Der Abgleich addiert bei einem erneuten Versuch nie Zähler.",
+      "save_unknown": "Die Antwort beim Speichern in deinem Konto wurde unterbrochen. Der Import ist möglicherweise schon in deinem Konto angekommen. Prüfe den Beleg, bevor du einen weiteren Import startest, und trage die Zähler nicht von Hand nach.",
+      "receipt_missing": "In deinem Konto wurde kein Importbeleg gefunden. Eine verzögerte Anfrage kann noch durchlaufen. Deine ursprüngliche Prüfung bleibt erhalten; schau noch einmal nach, bevor du einen weiteren Import startest. Der Abgleich addiert bei einem erneuten Versuch nie Zähler.",
       "clipboard_empty": "In deiner Zwischenablage ist kein Bild. Kopiere zuerst einen Screenshot und füge ihn dann ein.",
       "clipboard_denied": "Der Browser hat den Zugriff auf die Zwischenablage blockiert. Drücke stattdessen Strg+V (⌘V am Mac) oder wähle eine Datei.",
       "reimport_blocked": "Dieser Screenshot wurde vor dem Zurücksetzen deines Fortschritts importiert und kann nicht erneut importiert werden. Mach einen neuen Screenshot, um diese Gegenstände zu importieren.",
@@ -1659,17 +1682,23 @@
   "progress_save_status": {
     "live_updates_delayed_label": "Live-Updates verzögert",
     "live_updates_delayed_description": "Updates von anderen Geräten erscheinen möglicherweise verzögert. Das Speichern deiner Änderungen läuft davon getrennt. Wir suchen nach Updates und verbinden uns automatisch neu, sobald dieser Tab online und aktiv ist.",
-    "cloud_payload_too_large_description": "Dein Cloud-Speicherstand ist zu groß. Änderungen bleiben ausstehend und du kannst weiter Fortschritt eintragen. Automatische Wiederholungen sind pausiert. Exportiere eine Sicherung und wende dich an den Support.",
-    "cause_payload_too_large": "Ursache: Dein Fortschritt überschreitet das Größenlimit für den Cloud-Speicher.",
-    "cloud_pending_description": "Deine letzten Fortschrittsänderungen wurden noch nicht in der Cloud gespeichert.",
-    "cloud_retrying_description": "Das Speichern der letzten Änderungen in der Cloud ist fehlgeschlagen. Du kannst weitermachen, während automatisch ein weiterer Versuch läuft.",
-    "cloud_failed_description": "Automatische Versuche, deine letzten Änderungen in der Cloud zu speichern, sind gestoppt. Die Änderungen warten weiterhin darauf, gespeichert zu werden. Du kannst jederzeit weitermachen und es erneut versuchen.",
+    "cloud_payload_too_large_description": "Der Speicherstand in deinem Konto ist zu groß. Änderungen bleiben ausstehend und du kannst weiter Fortschritt eintragen. Automatische Wiederholungen sind pausiert. Exportiere eine Sicherung und wende dich an den Support.",
+    "cause_payload_too_large": "Ursache: Dein Fortschritt überschreitet das Größenlimit für ein Konto.",
+    "cloud_pending_description": "Deine letzten Fortschrittsänderungen wurden noch nicht in deinem Konto gespeichert.",
+    "cloud_retrying_description": "Das Speichern der letzten Änderungen in deinem Konto ist fehlgeschlagen. Du kannst weitermachen, während automatisch ein weiterer Versuch läuft.",
+    "cloud_failed_description": "Automatische Versuche, deine letzten Änderungen in deinem Konto zu speichern, sind gestoppt. Die Änderungen warten weiterhin darauf, gespeichert zu werden. Du kannst jederzeit weitermachen und es erneut versuchen.",
     "local_failed_description": "Deine neuesten Fortschrittsänderungen konnten in diesem Browser nicht gespeichert werden. Du kannst weitermachen, aber nicht gespeicherte Änderungen können verloren gehen, wenn du diesen Tab neu lädst, schließt oder dich abmeldest.",
     "cause_auth": "Grund: Deine Anmeldesitzung konnte nicht überprüft werden.",
     "quota_guidance": "Das Löschen der Daten dieser Website oder ein erneutes Laden könnte deine einzige Kopie dieser Änderungen entfernen. Exportiere deinen Fortschritt, bevor du Daten löschst.",
-    "retry_succeeded": "Deine Fortschrittsänderungen wurden in der Cloud gespeichert.",
-    "retry_failed": "Die Cloud-Speicherung war nicht erfolgreich. Deine Änderungen warten noch darauf, gespeichert zu werden.",
-    "cause_quota": "Grund: Der Speicher dieses Browsers für Tarkov Stammtisch ist voll."
+    "retry_succeeded": "Deine Fortschrittsänderungen wurden in deinem Konto gespeichert.",
+    "retry_failed": "Das Speichern in deinem Konto war nicht erfolgreich. Deine Änderungen warten noch darauf, gespeichert zu werden.",
+    "cause_quota": "Grund: Der Speicher dieses Browsers für Tarkov Stammtisch ist voll.",
+    "cloud_pending_label": "Fortschritt wird in deinem Konto gespeichert",
+    "cloud_retrying_label": "Speichern im Konto wird wiederholt",
+    "cloud_failed_label": "Speichern im Konto fehlgeschlagen",
+    "cloud_also_pending_note": "Sie wurden auch nicht in deinem Konto gespeichert. Exportiere deinen Fortschritt, um eine Kopie zu behalten.",
+    "cause_rate_limited": "Ursache: Der Server begrenzt vorübergehend das Speichern.",
+    "retry_button": "Speichern erneut versuchen"
   },
   "older_tab_recovery_notice": {
     "title": "Änderungen aus älteren Tabs wurden gesichert",
@@ -1738,11 +1767,15 @@
         "timer": "Zeitgesteuert",
         "flare": "Leuchtrakete",
         "green_smoke": "Grüner Rauch",
-        "transfer": "Gegenstand"
+        "transfer": "Gegenstand",
+        "skill": "Fertigkeit"
       },
       "source": "Voraussetzungen: EFT-{version}-Daten und öffentliche Quellen",
       "source_curated": "Voraussetzungen: EFT-{version}-Daten, öffentliche Quellen und Szenenhinweise",
-      "source_detail": "Standort- und globale Definitionen von EFT {build}, ergänzt durch öffentliche Quellen, wo die Definitionen unvollständig sind. Prüfe die Extraktionsliste im Raid."
+      "source_detail": "Standort- und globale Definitionen von EFT {build}, ergänzt durch öffentliche Quellen, wo die Definitionen unvollständig sind. Prüfe die Extraktionsliste im Raid.",
+      "skill_detail": "Benötigt {skill} Stufe {level}",
+      "timer_opens_detail": "Öffnet etwa {minutes} Minuten nach Raid-Beginn",
+      "time_left_detail": "Bei etwa {time} Restzeit auf dem Raid-Timer"
     },
     "elevation": {
       "above": "{count} Stockwerk nach oben | {count} Stockwerke nach oben",
@@ -1756,17 +1789,26 @@
       "coop_hint": "PMC und Scav zusammen",
       "groups": {
         "extracts": "Extraktionen",
-        "locations": "Orte"
+        "locations": "Orte",
+        "details": "Kartendetails"
       },
       "hidden_count": "{count} ausgeblendet",
-      "names_hint": "Sonst erscheinen Namen beim Hineinzoomen, per Hover oder per Tippen",
+      "names_hint": "Namen von Spawns und anderen Etagen nur per Hover oder Tippen.",
       "shared": "Geteilt",
       "shared_hint": "Beide Fraktionen",
       "shared_or_unknown": "Geteilt / unbekannt",
       "shared_or_unknown_hint": "Beide Fraktionen oder Fraktion nicht angegeben",
       "show_all": "Alle Ebenen anzeigen",
       "title": "Ebenen",
-      "boss_spawns": "Boss-Spawns"
+      "boss_spawns": "Boss-Spawns",
+      "current_floor_only": "Pins und Zonen anderer Etagen ausblenden",
+      "current_floor_only_hint": "Folgt der gewählten Etage, auch bei der Raid-Verfolgung. Unbekannte Etagen bleiben sichtbar.",
+      "hazards": "Gefahren",
+      "hazards_hint": "Minenfelder, Scharfschützenzonen und andere Gefahrenbereiche",
+      "locks": "Verschlossene Türen",
+      "switches": "Schalter",
+      "switches_hint": "Strom, Alarme, Ventile und Knöpfe",
+      "landmarks": "Orientierungspunkte"
     },
     "objective_icons": {
       "legend_title": "Zielsymbole",
@@ -1793,7 +1835,8 @@
     },
     "tooltip": {
       "task_list": "Aufgabenliste",
-      "key": "Schlüssel: {key}"
+      "key": "Schlüssel: {key}",
+      "any_spot": "Einer der {count} markierten Orte reicht."
     },
     "floor_groups": {
       "label": "Deckgruppe",
@@ -1839,8 +1882,6 @@
         "hint": "Gilt für deinen Standort aus Raid-Screenshots.",
         "reset": "Marker zurücksetzen"
       },
-      "title": "Position im Raid",
-      "instructions": "Verbinde den Screenshots-Ordner von Tarkov und nutze im Spiel die Screenshot-Taste, um deine Position zu aktualisieren.",
       "screenshots_folder": "Screenshots-Ordner",
       "choose_folder": "Screenshots-Ordner wählen",
       "choose_different_folder": "Anderen Ordner wählen",
@@ -1854,15 +1895,19 @@
       "waiting": "Warte auf einen Screenshot aus dem Spiel…",
       "last_screenshot": "Letzter Screenshot um {time}",
       "folder_error": "Der Screenshots-Ordner konnte nicht gelesen werden. Prüfe den Zugriff und versuch es erneut.",
-      "follow": "Meiner Position folgen",
       "auto_switch": "Karte automatisch wechseln",
       "auto_switch_off": "Aus",
       "auto_switch_raid_start": "Wenn ein Raid startet",
       "auto_switch_screenshot": "Wenn ich einen Screenshot mache",
       "auto_switch_help": "„Bei Screenshot“ öffnet die Raid-Karte von jeder Seite aus im sichtbaren Tracker-Tab und benötigt die Screenshot-Überwachung. „Bei Raid-Start“ funktioniert vom Dashboard oder von den Karten aus. Beide Modi benötigen Live-Auto-Sync.",
-      "stop": "Verfolgung beenden",
       "marker": "Deine Position laut letztem Screenshot",
-      "you": "Du"
+      "you": "Du",
+      "screenshot_title": "Screenshot-Position",
+      "screenshot_instructions": "Verbinde den Screenshots-Ordner von Tarkov und nutze dann im Spiel die Screenshot-Taste. Deine Position ändert sich nur, wenn du einen neuen Screenshot machst. Es ist keine automatische Ortung.",
+      "status_watching": "Ordner wird überwacht",
+      "update_note": "Aktualisiert sich nur bei einem neuen Screenshot, keine automatische Ortung.",
+      "center_on_screenshots": "Auf neue Screenshots zentrieren",
+      "stop_watching": "Überwachung beenden"
     },
     "story": {
       "title": "Storyline-Ziele anzeigen",
@@ -1915,6 +1960,26 @@
       "drawn": "Gezeichnet",
       "satellite": "Satellit",
       "floor_unavailable": "Für diese Ebene gibt es keine Satellitenbilder."
+    },
+    "lab_lights": {
+      "on": "Laborlicht an",
+      "on_hint": "Gilt fürs Labor, aber nicht fürs Labor ohne Licht.",
+      "off": "Laborlicht aus",
+      "off_hint": "Gilt fürs Labor ohne Licht, aber nicht fürs normale Labor."
+    },
+    "tactical": {
+      "hazards": {
+        "minefield": "Minenfeld",
+        "sniper": "Scharfschützenzone",
+        "other": "Gefahr"
+      },
+      "needed_for": "Schlüssel benötigt für: {tasks}",
+      "needs_power": "Braucht Strom",
+      "one_of_keys_for": "Einer der Schlüssel, die funktionieren für: {tasks}",
+      "switch": "Schalter",
+      "unknown_key": "Unbekannter Schlüssel",
+      "unlocks": "Schaltet frei: {names}",
+      "use_first": "Zuerst benutzen: {names}"
     }
   },
   "needed_items": {
@@ -1949,7 +2014,8 @@
     }
   },
   "game_settings": {
-    "seasonal_label": "Saison"
+    "seasonal_label": "Saison",
+    "seasonal_paused": "Saison wird frei, sobald die neue Season läuft"
   },
   "seo": {
     "routes": {
@@ -1974,7 +2040,7 @@
       },
       "seasonal_modifiers": {
         "title": "Planer für Saison-Modifikatoren",
-        "description": "Plane einen Season-2-UNTAR-Control-Build mit vorläufigen Perks, Nachteilen und einem Live-Punkterechner."
+        "description": "Plane einen Build für Season 2 UNTAR Control mit aktuellen Perks, Nachteilen, Ausschlüssen und Live-Punkterechner."
       },
       "traders": {
         "title": "Tarkov Händlerfortschritt · Tarkov Stammtisch",
@@ -1999,9 +2065,9 @@
     }
   },
   "sign_out_confirm": {
-    "risk": "Deine neuesten Fortschrittsänderungen werden weder in diesem Browser noch in der Cloud gespeichert. Wenn du dich jetzt abmeldest, gehen sie verloren.",
+    "risk": "Deine neuesten Fortschrittsänderungen werden weder in diesem Browser noch in deinem Konto gespeichert. Wenn du dich jetzt abmeldest, gehen sie verloren.",
     "options": "Du kannst angemeldet bleiben und erneut versuchen zu speichern oder deinen aktuellen Fortschritt exportieren, bevor du dich entscheidest.",
-    "retry_succeeded": "Deine Änderungen wurden in der Cloud gespeichert. Du kannst dich jetzt sicher abmelden."
+    "retry_succeeded": "Deine Änderungen wurden in deinem Konto gespeichert. Du kannst dich jetzt sicher abmelden."
   },
   "toast": {
     "tarkov_uid_conflict": {
@@ -2012,6 +2078,14 @@
       "retained_description": "Ein Zurücksetzen auf einem anderen Gerät hat deinen bisherigen {mode}-Fortschritt ersetzt. Die Kopie findest du auf diesem Gerät unter {copies} in {backup}.",
       "blocked_title": "Zurücksetzen von anderem Gerät nicht angewendet",
       "blocked_description": "Der Browser konnte keine Sicherungskopie deines {mode}-Fortschritts speichern. Deine Änderungen sind noch hier. Lass diesen Tab offen, während du das Speicherproblem behebst."
+    },
+    "local_ignored": {
+      "other_account": "In diesem Browser war gespeicherter Fortschritt eines anderen Kontos vorhanden. Er wurde übersprungen, damit der Fortschritt in deinem Konto nicht überschrieben wird.",
+      "unsaved": "Dieser Tab hatte temporären Fortschritt im Speicher, aber keine gespeicherte Browser-Kopie (oft nach Aktualisierung/Absturz). Daher wurde der Fortschritt aus deinem Konto beibehalten.",
+      "guest": "In diesem Browser war noch Gast-Fortschritt von vor der Anmeldung vorhanden. Daher wurde der Fortschritt aus deinem Konto beibehalten."
+    },
+    "progress_merged": {
+      "title": "Fortschritt mit deinem Konto synchronisiert"
     }
   },
   "tarkov_access": {
@@ -2051,9 +2125,9 @@
     "progress_label": "Fortschritt der Einrichtung",
     "step_counter": "Schritt {current} von {total}",
     "dashboard_welcome_title": "Neu bei Tarkov Stammtisch? In unter einer Minute eingerichtet",
-    "dashboard_welcome_description": "Importiere dein Tarkov.dev-Profil und deine EFT-Spiellogs, um die manuelle Eingabe zu sparen, oder stelle Modus, Fraktion und Edition direkt ein.",
+    "dashboard_welcome_description": "Importiere dein Tarkov.dev-Profil und deine Spiellogs oder gib deine Daten selbst ein.",
     "dashboard_resume_title": "Einrichtung von Tarkov Stammtisch abschließen",
-    "dashboard_resume_description": "Mach da weiter, wo du aufgehört hast, um den Fortschrittsimport abzuschließen oder deine Quests und dein Hideout nachzutragen.",
+    "dashboard_resume_description": "Mach da weiter, wo du aufgehört hast.",
     "dashboard_cta": "Einrichtung starten",
     "dashboard_dismiss": "Hinweis zur Einrichtung ausblenden",
     "stepper": {
@@ -2191,8 +2265,8 @@
     "ready": {
       "title": "Dein Tracker ist eingerichtet",
       "subtitle": "Hier ein Überblick über deine aktive Einrichtung. Du kannst jederzeit den Modus wechseln oder deinen Fortschritt anpassen.",
-      "cloud_synced": "In der Cloud gesichert",
-      "cloud_unconfirmed": "Cloud-Speicherung unbestätigt",
+      "cloud_synced": "In deinem Konto gespeichert",
+      "cloud_unconfirmed": "Speicherung noch nicht bestätigt",
       "stat_mode": "Modus",
       "stat_tracked": "Erfasster Fortschritt",
       "tracked_counts": "{tasks} Aufgaben · {hideout} Hideout-Stufen",
@@ -2204,7 +2278,8 @@
         "items_title": "Benötigte Gegenstände sehen & Stash scannen",
         "items_description": "Sieh nach, welche Found-in-Raid- und Hideout-Gegenstände du behalten solltest, oder importiere Anzahlen aus einem Stash-Screenshot."
       },
-      "adjust_hint": "Willst du etwas anpassen?"
+      "adjust_hint": "Willst du etwas anpassen?",
+      "sync_title": "Speichere deinen Fortschritt in deinem Konto (optional)"
     }
   },
   "pwa": {
@@ -2223,5 +2298,23 @@
     "entry": {
       "active": "Aufgabe angenommen: {name}"
     }
+  },
+  "recommended_maps": {
+    "title": "Empfohlene Karten",
+    "squad_title": "Empfohlene Squad-Karten",
+    "open_maps": "Karten öffnen",
+    "mode_toggle_label": "Empfehlung für",
+    "ranking_hint": "Sortiert danach, wie viel du in einem Raid schaffen kannst. Gemeinsame Aufgaben, angepinnte Aufgaben und Händler-Freischaltungen zählen mehr.",
+    "tasks_to_do": "1 Aufgabe zu erledigen | {count} Aufgaben zu erledigen",
+    "objectives_left": "1 Ziel offen | {count} Ziele offen",
+    "shared_tasks": "1 gemeinsame Aufgabe | {count} gemeinsame Aufgaben",
+    "single_player_tasks": "1 weitere für eine Person | {count} weitere für eine Person",
+    "separate_tasks": "Nichts gemeinsam, {players} Spieler haben hier Aufgaben",
+    "badge_trader_unlock": "Schaltet Händler frei",
+    "badge_pinned": "Angepinnt",
+    "badge_lightkeeper": "Lightkeeper-Fortschritt",
+    "badge_kappa": "Kappa-Fortschritt",
+    "empty_solo": "Gerade keine offenen Kartenziele für dich. Wechsle zu Squad, um die Karten deines Teams zu sehen.",
+    "empty_squad": "Gerade keine offenen Kartenziele im sichtbaren Team."
   }
 }

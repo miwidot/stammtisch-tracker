@@ -1,0 +1,684 @@
+[
+  {
+    "id": "69c3cd003ffdba4e68086bd7",
+    "name": {
+      "en": "Hemophilia",
+      "de": "Hämophilie"
+    },
+    "description": {
+      "en": "Bleeding chance is increased by 70%",
+      "de": "Die Blutungswahrscheinlichkeit wird um 70 % erhöht"
+    }
+  },
+  {
+    "id": "69c3cddcfb79911cf20022d6",
+    "name": {
+      "en": "Osteoporosis",
+      "de": "Osteoporose"
+    },
+    "description": {
+      "en": "Limb fracture chance is increased by 50%\nFalling from heights deals 50% more damage",
+      "de": "Die Wahrscheinlichkeit einer Gliedmaßenfraktur steigt um 50 %\nStürze aus der Höhe verursachen 50 % mehr Schaden"
+    }
+  },
+  {
+    "id": "69c3ce913ffdba4e68086bdb",
+    "name": {
+      "en": "Exhaustion",
+      "de": "Erschöpfung"
+    },
+    "description": {
+      "en": "Arm and leg stamina is reduced by 20 points",
+      "de": "• Arm and leg stamina is reduced by 20 points"
+    }
+  },
+  {
+    "id": "69c3d036042c81ad9209eeae",
+    "name": {
+      "en": "Well That Hurt!",
+      "de": "Mann, das hat wehgetan!"
+    },
+    "description": {
+      "en": "All medkit uses consume 33% more resource",
+      "de": "Der Verbrauch aller Erste-Hilfe-Sets-Anwendungen steigt um 33 %"
+    }
+  },
+  {
+    "id": "69c3d21749d7d7c520026425",
+    "name": {
+      "en": "Incompetent",
+      "de": "Inkompetent"
+    },
+    "description": {
+      "en": "Skill progression speed is decreased by 100%",
+      "de": "• Skill progression speed is decreased by 100%"
+    }
+  },
+  {
+    "id": "69c3d2acfe3c5632e4045fe8",
+    "name": {
+      "en": "Polydipsia",
+      "de": "Polydipsie"
+    },
+    "description": {
+      "en": "Hydration is consumed 25% faster",
+      "de": "Die Flüssigkeitszufuhr wird um 25 % schneller verbraucht"
+    }
+  },
+  {
+    "id": "69c3d35feaf97663fb0bb367",
+    "name": {
+      "en": "Chronic Fatigue Syndrome",
+      "de": "Chronisches Erschöpfungssyndrom"
+    },
+    "description": {
+      "en": "Energy is consumed 20% faster",
+      "de": "Der Energieverbrauch steigt um 20 %"
+    }
+  },
+  {
+    "id": "69c3d43030f896ebef0ed357",
+    "name": {
+      "en": "Personality Vacuum",
+      "de": "Persönlichkeitsvakuum"
+    },
+    "description": {
+      "en": "Charisma skill cannot be increased\nAll trader items and services cost 50% more",
+      "de": "Die Fertigkeit Charisma kann nicht verbessert werden\nAlle Händlerartikel kosten 50 % mehr"
+    }
+  },
+  {
+    "id": "69c3d4e949d7d7c52002642a",
+    "name": {
+      "en": "Dr. Jekyll",
+      "de": "Dr. Jekyll"
+    },
+    "description": {
+      "en": "After gaining the Fresh Wound status, it cannot be removed until the end of the raid",
+      "de": "Nachdem der Status Frische Wunde ausgelöst wurde, kann er erst am Ende des Raids aufgehoben werden"
+    }
+  },
+  {
+    "id": "69c3d6a9af28f094100fe128",
+    "name": {
+      "en": "Allergic",
+      "de": "Allergisch"
+    },
+    "description": {
+      "en": "Become allergic to 4 random items from the Provisions or Medication category",
+      "de": "Du entwickelst eine Allergie gegen 4 zufällig ausgewählte Gegenstände aus der Kategorie Proviant oder Medikamente"
+    }
+  },
+  {
+    "id": "69c3da13eaf97663fb0bb36d",
+    "name": {
+      "en": "Broken Secure Container",
+      "de": "Beschädigter Sicherheitscontainer"
+    },
+    "description": {
+      "en": "Secure container can only be filled with cash, keys, dogtags, stimulants, special equipment, certain containers, and Battle Pass documents",
+      "de": "• Secure container can only be filled with cash, keys, dogtags, stimulants, special equipment, certain containers, and Battle Pass documents"
+    }
+  },
+  {
+    "id": "69c3da8fc0e4deb02605f3c9",
+    "name": {
+      "en": "No Flea Market",
+      "de": "Kein Flohmarkt"
+    },
+    "description": {
+      "en": "Trading with players on the Flea Market is disabled",
+      "de": "Der Handel mit Spielern auf dem Flohmarkt ist deaktiviert"
+    }
+  },
+  {
+    "id": "69c3e8d8af28f094100fe130",
+    "name": {
+      "en": "Marathon Runner",
+      "de": "Marathonläufer"
+    },
+    "description": {
+      "en": "Arm and leg stamina is consumed 25% slower",
+      "de": "Die Ausdauer in Armen und Beinen wird 25 % langsamer aufgebraucht"
+    }
+  },
+  {
+    "id": "69c405332f253132020be099",
+    "name": {
+      "en": "Safecracker",
+      "de": "Safeknacker"
+    },
+    "description": {
+      "en": "Mechanical keys and keycards have a 40% chance not to lose durability when used",
+      "de": "• Mechanical keys and keycards have a 40% chance not to lose durability when used"
+    }
+  },
+  {
+    "id": "69c405a9d7a7b2ca660e0c56",
+    "name": {
+      "en": "Bushborne",
+      "de": "Buschgeboren"
+    },
+    "description": {
+      "en": "Walking in vegetation generates 75% less noise and doesn't inflict movement slowdown",
+      "de": "Beim Bewegen durch Vegetation werden die Geräusche um 75 % reduziert sowie die Bewegungsverlangsamung"
+    }
+  },
+  {
+    "id": "69c406731d8aec4a2b0551bd",
+    "name": {
+      "en": "Juice Time",
+      "de": "Saftzeit"
+    },
+    "description": {
+      "en": "Consuming Russian Army Pineapple Juice grants the Painkiller effect for 240 seconds",
+      "de": "Durch den Verzehr eines Saftgetränks wird 240 Sekunden lang der Painkiller-Effekt ausgelöst"
+    }
+  },
+  {
+    "id": "69c40ae21d8aec4a2b0551c2",
+    "name": {
+      "en": "Sailor's Nostalgia",
+      "de": "Seemannsnostalgie"
+    },
+    "description": {
+      "en": "Consuming canned fish grants the Health Regeneration (+1) effect for 600 seconds",
+      "de": "Der Verzehr von Fischkonserven gewährt 600 Sekunden lang den Effekt Gesundheitsregeneration (+1)"
+    }
+  },
+  {
+    "id": "69c40c0f5e9ce5a8970f6be9",
+    "name": {
+      "en": "Youth",
+      "de": "Jugend"
+    },
+    "description": {
+      "en": "Energy is consumed 20% slower\nArm and leg stamina is increased by 25 points",
+      "de": "Der Energieverbrauch verlangsamt sich um 20 %\nDie Ausdauer der Arme und Beine erhöht sich um 25"
+    }
+  },
+  {
+    "id": "69c40cb782362c4aff041510",
+    "name": {
+      "en": "Street Tax",
+      "de": "Straßensteuer"
+    },
+    "description": {
+      "en": "Once per week, some Scavs pay you a large amount of protection money",
+      "de": "Einmal pro Woche zahlen dir einige Scavs Schutzgeld"
+    }
+  },
+  {
+    "id": "69c40e131f8903ce7a06984c",
+    "name": {
+      "en": "The Tarkov Shooter",
+      "de": "Der Schütze von Tarkov"
+    },
+    "description": {
+      "en": "Start with the Bolt-action Rifles skill at level 51",
+      "de": "• Start with the Bolt-action Rifles skill at level 51"
+    }
+  },
+  {
+    "id": "69c40f9f9b5263783d0fe51d",
+    "name": {
+      "en": "Diet",
+      "de": "Diät"
+    },
+    "description": {
+      "en": "All provisions consume 50% less resource",
+      "de": "Alle Vorräte verbrauchen 50 % weniger Ressourcen"
+    }
+  },
+  {
+    "id": "69c410831f8903ce7a06984f",
+    "name": {
+      "en": "Hercules",
+      "de": "Herkules"
+    },
+    "description": {
+      "en": "Start with the Strength and Endurance skills at level 20",
+      "de": "Die Fertigkeiten Stärke und Ausdauer beginnen ab Stufe 20"
+    }
+  },
+  {
+    "id": "69c41111cd28c936320a7520",
+    "name": {
+      "en": "Sprinter",
+      "de": "Sprinter"
+    },
+    "description": {
+      "en": "Running speed is increased by 15%",
+      "de": "Die Laufgeschwindigkeit wird um 15 % erhöht"
+    }
+  },
+  {
+    "id": "69c4116a383fc5c9ad03f3d1",
+    "name": {
+      "en": "Thrombophilia",
+      "de": "Thrombophilie"
+    },
+    "description": {
+      "en": "Bleeding chance is decreased by 100%",
+      "de": "Die Blutungswahrscheinlichkeit wird um 100 % verringert"
+    }
+  },
+  {
+    "id": "69c411d8883efd5e3b09ccab",
+    "name": {
+      "en": "Hypodipsia",
+      "de": "Hypodipsie"
+    },
+    "description": {
+      "en": "Hydration is consumed 50% slower",
+      "de": "Die Flüssigkeitsaufnahme erfolgt um 50 % langsamer"
+    }
+  },
+  {
+    "id": "69c412519b5263783d0fe520",
+    "name": {
+      "en": "Polyphagia",
+      "de": "Polyphagie"
+    },
+    "description": {
+      "en": "Energy is consumed 45% slower",
+      "de": "Der Energieverbrauch ist um 45 % geringer"
+    }
+  },
+  {
+    "id": "69c41632d7a7b2ca660e0c59",
+    "name": {
+      "en": "Sturdy Bones",
+      "de": "Starke Knochen"
+    },
+    "description": {
+      "en": "Limb fracture chance is decreased by 50%\nFalling from heights deals 30% less damage",
+      "de": "Die Wahrscheinlichkeit einer Gliedmaßenfraktur sinkt um 50 %\nStürze aus der Höhe verursachen 30 % weniger Schaden"
+    }
+  },
+  {
+    "id": "69c41a19cd28c936320a7523",
+    "name": {
+      "en": "No Insurance",
+      "de": "Keine Versicherung"
+    },
+    "description": {
+      "en": "Insurance is unavailable",
+      "de": "Gegenstände können vor einem Raid nicht versichert werden"
+    }
+  },
+  {
+    "id": "69ce62886e199f4bbe0ab19b",
+    "name": {
+      "en": "Third Leg",
+      "de": "Drittes Bein"
+    },
+    "description": {
+      "en": "Movement speed is decreased by 2%\nBuying items at Therapist is 5% cheaper",
+      "de": "Die Bewegungsgeschwindigkeit wird um 2 % verringert\nDer Kauf von Gegenständen bei Therapist ist 5 % günstiger"
+    }
+  },
+  {
+    "id": "69ce64064e0a1c7ca20781d3",
+    "name": {
+      "en": "Average",
+      "de": "Durchschnitt"
+    },
+    "description": {
+      "en": "All character skills are set to level 30 but cannot be leveled further",
+      "de": "• All character skills are set to level 30 but cannot be leveled further"
+    }
+  },
+  {
+    "id": "69ce64fe6e199f4bbe0ab1a1",
+    "name": {
+      "en": "Kappa Protocol",
+      "de": "Kappa-Protokoll"
+    },
+    "description": {
+      "en": "Start with Secure container Kappa",
+      "de": "Erhalte sofort den Sicherheitscontainer Kappa"
+    }
+  },
+  {
+    "id": "6a578102e7737aa469066518",
+    "name": {
+      "en": "Prodigy",
+      "de": "Wunder"
+    },
+    "description": {
+      "en": "Skill progression speed is increased by 20%",
+      "de": "Der Erfahrungsgewinn für Fertigkeiten wird um 20 % erhöht"
+    }
+  },
+  {
+    "id": "6a5789f713792e2c7c0d2a5b",
+    "name": {
+      "en": "Lucky",
+      "de": "Glück"
+    },
+    "description": {
+      "en": "Audentes fortuna iuvat!",
+      "de": "• Audentes fortuna iuvat!"
+    }
+  },
+  {
+    "id": "6a578ac032cea863f505beed",
+    "name": {
+      "en": "Unlucky",
+      "de": "Unglück"
+    },
+    "description": {
+      "en": "Your bad luck can sometimes have dire consequences",
+      "de": "Dein Pech kann manchmal schwerwiegende Folgen haben"
+    }
+  },
+  {
+    "id": "6abe333493a068fa5608a316",
+    "name": {
+      "en": "Heavyweight",
+      "de": "Heavyweight"
+    },
+    "description": {
+      "en": "Movement speed is reduced by 5%\nMaximum carry weight is increased by 30 kg (Overweight threshold increased by 5 kg)",
+      "de": "• Movement speed is reduced by 5%\n• Maximum carry weight is increased by 30 kg (Overweight threshold increased by 5 kg)"
+    }
+  },
+  {
+    "id": "6abe354ab9c8e746a10e3816",
+    "name": {
+      "en": "Coagulopathy",
+      "de": "Coagulopathy"
+    },
+    "description": {
+      "en": "Any bleeding immediately becomes a Heavy Bleeding",
+      "de": "• Any bleeding immediately becomes a Heavy Bleeding"
+    }
+  },
+  {
+    "id": "6abff35e2fbf92ee0b0e5da0",
+    "name": {
+      "en": "Three-Fingered",
+      "de": "Three-Fingered"
+    },
+    "description": {
+      "en": "15% chance of dropping a magazine when reloading",
+      "de": "• 15% chance of dropping a magazine when reloading"
+    }
+  },
+  {
+    "id": "6ac02be7be64ac9f53035556",
+    "name": {
+      "en": "Tap, Rack, Roll",
+      "de": "Tap, Rack, Roll"
+    },
+    "description": {
+      "en": "Start with the Troubleshooting skill at level 40\nMalfunction clearing no longer requires inspection",
+      "de": "• Start with the Troubleshooting skill at level 40\n• Malfunction clearing no longer requires inspection"
+    }
+  },
+  {
+    "id": "6ac032680362b792d409e34d",
+    "name": {
+      "en": "Shaky Aim",
+      "de": "Shaky Aim"
+    },
+    "description": {
+      "en": "Aiming for more than 3 seconds causes hand tremors, pain, and tunnel vision",
+      "de": "• Aiming for more than 3 seconds causes hand tremors, pain, and tunnel vision"
+    }
+  },
+  {
+    "id": "6ac2ca8562fbcb5a1f060a7c",
+    "name": {
+      "en": "Friend's Extract",
+      "de": "Friend's Extract"
+    },
+    "description": {
+      "en": "One additional Scav extract is available in every PMC raid (If the location has them)",
+      "de": "• One additional Scav extract is available in every PMC raid (If the location has them)"
+    }
+  },
+  {
+    "id": "6acc9ac83e6ce6f2e705a42d",
+    "name": {
+      "en": "Supply Shortage",
+      "de": "Supply Shortage"
+    },
+    "description": {
+      "en": "Tarkov is experiencing shortages of food, medical supplies, large backpacks, and explosives",
+      "de": "• Tarkov is experiencing shortages of food, medical supplies, large backpacks, and explosives"
+    }
+  },
+  {
+    "id": "6acc9b82961ec842740c4ad7",
+    "name": {
+      "en": "UNTAR Control",
+      "de": "UNTAR Control"
+    },
+    "description": {
+      "en": "UN troops appear throughout Tarkov. They're hostile toward all Scavs and PMCs who break the new rules\nUN troops control various areas across locations",
+      "de": "• UN troops appear throughout Tarkov. They're hostile toward all Scavs and PMCs who break the new rules\n• UN troops control various areas across locations"
+    }
+  },
+  {
+    "id": "6acc9c0bab6ccf4ead084fb9",
+    "name": {
+      "en": "Peace Market",
+      "de": "Peace Market"
+    },
+    "description": {
+      "en": "Flea Market becomes available to all players after completing a new global task\nMinimal restrictions on listing items",
+      "de": "• Flea Market becomes available to all players after completing a new global task\n• Minimal restrictions on listing items"
+    }
+  },
+  {
+    "id": "6acc9d378a02617a5c0a5c2c",
+    "name": {
+      "en": "Tough Times",
+      "de": "Tough Times"
+    },
+    "description": {
+      "en": "Access to extracts is limited\nAt the start of the season, the Player Scav respawn timer is significantly increased",
+      "de": "• Access to extracts is limited\n• At the start of the season, the Player Scav respawn timer is significantly increased"
+    }
+  },
+  {
+    "id": "6acc9d81bd0cb72e350ce7ac",
+    "name": {
+      "en": "Smart PMCs",
+      "de": "Smart PMCs"
+    },
+    "description": {
+      "en": "Skill progression speed is increased by 25%",
+      "de": "• Skill progression speed is increased by 25%"
+    }
+  },
+  {
+    "id": "6accbd15b225cf16f80033c1",
+    "name": {
+      "en": "Extrovert",
+      "de": "Extrovert"
+    },
+    "description": {
+      "en": "Skill progression speed is decreased by 30% when playing solo in raids",
+      "de": "• Skill progression speed is decreased by 30% when playing solo in raids"
+    }
+  },
+  {
+    "id": "6accc062173abe0c9d02ee0a",
+    "name": {
+      "en": "Introvert",
+      "de": "Introvert"
+    },
+    "description": {
+      "en": "Skill progression speed is increased by 30% when playing solo in raids",
+      "de": "• Skill progression speed is increased by 30% when playing solo in raids"
+    }
+  },
+  {
+    "id": "6ace3ece69ee666558048e51",
+    "name": {
+      "en": "Schizo",
+      "de": "Schizo"
+    },
+    "description": {
+      "en": "Your character occasionally hears phantom sounds",
+      "de": "• Your character occasionally hears phantom sounds"
+    }
+  },
+  {
+    "id": "6ace43460ccbdf9a30010857",
+    "name": {
+      "en": "Loose Tongue",
+      "de": "Loose Tongue"
+    },
+    "description": {
+      "en": "Your character occasionally does a voice line after performing any action",
+      "de": "• Your character occasionally does a voice line after performing any action"
+    }
+  },
+  {
+    "id": "6acf6f9283a32465a9090a7d",
+    "name": {
+      "en": "Cold-Blooded",
+      "de": "Cold-Blooded"
+    },
+    "description": {
+      "en": "Your in-raid body temperature is lower, making you significantly harder to see with thermal optics",
+      "de": "• Your in-raid body temperature is lower, making you significantly harder to see with thermal optics"
+    }
+  },
+  {
+    "id": "6acf704f83a32465a9090a80",
+    "name": {
+      "en": "No Scav Runs",
+      "de": "No Scav Runs"
+    },
+    "description": {
+      "en": "Unable to play as a Scav",
+      "de": "• Unable to play as a Scav"
+    }
+  },
+  {
+    "id": "6acf71e39f88b4fdb903ca3c",
+    "name": {
+      "en": "Fast Crafting",
+      "de": "Fast Crafting"
+    },
+    "description": {
+      "en": "Start with the Crafting skill at level 40\nThis skill's progression speed is increased by 100%",
+      "de": "• Start with the Crafting skill at level 40\n• This skill's progression speed is increased by 100%"
+    }
+  },
+  {
+    "id": "6acf72a083a32465a9090a83",
+    "name": {
+      "en": "Kleptomaniac",
+      "de": "Kleptomaniac"
+    },
+    "description": {
+      "en": "Start with the Search skill at level 40\nThis skill's progression speed is increased by 100%",
+      "de": "• Start with the Search skill at level 40\n• This skill's progression speed is increased by 100%"
+    }
+  },
+  {
+    "id": "6ad9c731ed908ed04708dddd",
+    "name": {
+      "en": "Lockpicker",
+      "de": "Lockpicker"
+    },
+    "description": {
+      "en": "Unlock the ability to pick padlocks on doors and containers using a multitool",
+      "de": "• Unlock the ability to pick padlocks on doors and containers using a multitool"
+    }
+  },
+  {
+    "id": "6ae1c2eb0fc988b86c0100b0",
+    "name": {
+      "en": "Peacekeeper's Insurance",
+      "de": "Peacekeeper's Insurance"
+    },
+    "description": {
+      "en": "Peacekeeper provides gear insurance service for Euros",
+      "de": "• Peacekeeper provides gear insurance service for Euros"
+    }
+  },
+  {
+    "id": "6ae1c34d13281a98c807284a",
+    "name": {
+      "en": "No Repairs",
+      "de": "No Repairs"
+    },
+    "description": {
+      "en": "Items cannot be repaired through traders",
+      "de": "• Items cannot be repaired through traders"
+    }
+  },
+  {
+    "id": "6aec881f81ace8c719023dd6",
+    "name": {
+      "en": "No Love from Fence",
+      "de": "No Love from Fence"
+    },
+    "description": {
+      "en": "Start with Fence reputation at -7.0",
+      "de": "• Start with Fence reputation at -7.0"
+    }
+  },
+  {
+    "id": "6aec8d6ec7db33989c01d221",
+    "name": {
+      "en": "Advanced Hideout",
+      "de": "Advanced Hideout"
+    },
+    "description": {
+      "en": "Start with pre-built Hideout zones: Bitcoin Farm, Gym, Scav Case, and more",
+      "de": "• Start with pre-built Hideout zones: Bitcoin Farm, Gym, Scav Case, and more"
+    }
+  },
+  {
+    "id": "6aec8eebe82ca93a7b0443da",
+    "name": {
+      "en": "Ref's Builders",
+      "de": "Ref's Builders"
+    },
+    "description": {
+      "en": "All Hideout modules can only be built with GP coins and Lega Medals (except the Stash, which keeps its standard requirements)",
+      "de": "• All Hideout modules can only be built with GP coins and Lega Medals (except the Stash, which keeps its standard requirements)"
+    }
+  },
+  {
+    "id": "6b0703efba7b3c1bd50f023f",
+    "name": {
+      "en": "Deadline",
+      "de": "Deadline"
+    },
+    "description": {
+      "en": "You must reach any ending within 30 days. Failure to meet the deadline results in a wipe for the seasonal character",
+      "de": "• You must reach any ending within 30 days. Failure to meet the deadline results in a wipe for the seasonal character"
+    }
+  },
+  {
+    "id": "6b086468822b55e1e9020c30",
+    "name": {
+      "en": "Zero to Hero",
+      "de": "Zero to Hero"
+    },
+    "description": {
+      "en": "Start with a completely empty character, no bonus items",
+      "de": "• Start with a completely empty character, no bonus items"
+    }
+  },
+  {
+    "id": "6b08665f822b55e1e9020c39",
+    "name": {
+      "en": "Enhanced Secure Container",
+      "de": "Enhanced Secure Container"
+    },
+    "description": {
+      "en": "Start with Secure Container Epsilon X with the ability to retain the FiR status of items inside even after death",
+      "de": "• Start with Secure Container Epsilon X with the ability to retain the FiR status of items inside even after death"
+    }
+  }
+]

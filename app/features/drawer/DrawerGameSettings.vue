@@ -12,7 +12,8 @@
         class="flex flex-col items-center gap-1 px-0.5 pt-1.5 pb-1.5 leading-none"
         :tone="GAME_MODE_UI[option.value].color"
         :aria-pressed="selectedMode === option.value"
-        :disabled="dataLoading"
+        :aria-describedby="option.available ? undefined : seasonalPausedId"
+        :disabled="dataLoading || !option.available"
         @click="switchMode(option.value)"
       >
         <GameModeBadge :mode="option.value" :size="36" class="size-9 max-w-full" />
@@ -23,12 +24,19 @@
       {{ t(switchModeError) }}
     </div>
     <p
-      v-if="currentGameMode === GAME_MODES.SEASONAL && seasonEnd"
-      class="text-surface-400 -mt-0.5 flex items-center justify-center gap-1.5 text-[11px] leading-none"
+      v-if="!seasonalAvailable"
+      :id="seasonalPausedId"
+      class="text-surface-400 text-center text-xs leading-tight"
+    >
+      {{ t('game_settings.seasonal_paused', 'Seasonal unlocks once the new season is live') }}
+    </p>
+    <p
+      v-if="seasonEnd"
+      class="text-surface-400 -mt-0.5 text-center text-[11px] leading-tight text-balance"
     >
       <UIcon
         name="i-mdi-timer-sand"
-        class="text-warning-400 size-3.5 shrink-0"
+        class="text-warning-400 mr-1 inline-block size-3.5 align-text-bottom"
         aria-hidden="true"
       />
       <time :datetime="seasonEnd.iso" :title="seasonEnd.date">
@@ -39,6 +47,7 @@
   </div>
 </template>
 <script setup lang="ts">
+  import { useNow } from '@vueuse/core';
   import FactionPicker from '@/components/FactionPicker.vue';
   import GameModeBadge from '@/components/GameModeBadge.vue';
   import CompactChoiceButton from '@/components/ui/CompactChoiceButton.vue';
@@ -50,7 +59,7 @@
   const tarkovStore = useTarkovStore();
   const { t } = useI18n({ useScope: 'global' });
   const { dataLoading, switchMode, switchModeError } = useGameModeSwitch();
-  const seasonCountdownNow = ref(Date.now());
+  const seasonCountdownNow = useNow({ interval: 60_000 });
   const currentFaction = useCurrentFaction();
   const currentGameMode = computed(() => tarkovStore.getCurrentGameMode());
   const seasonCountdownLabel = (remaining: SeasonTimeRemaining): string => {
@@ -75,35 +84,23 @@
   /** Null while the season has no announced end, which hides the countdown. */
   const seasonEnd = computed(() => {
     const iso = ACTIVE_SEASON.endsAt;
-    const remaining = getActiveSeasonTimeRemaining(seasonCountdownNow.value);
+    const remaining = getActiveSeasonTimeRemaining(seasonCountdownNow.value.getTime());
     if (!iso || !remaining) return null;
     return { iso, date: new Date(iso).toLocaleString(), label: seasonCountdownLabel(remaining) };
   });
-  watch(
-    currentGameMode,
-    (mode, _, onCleanup) => {
-      if (mode !== GAME_MODES.SEASONAL) return;
-      seasonCountdownNow.value = Date.now();
-      const timer = setInterval(() => {
-        seasonCountdownNow.value = Date.now();
-      }, 60_000);
-      onCleanup(() => clearInterval(timer));
+  const seasonalPausedId = useId();
+  /** Seasonal stays listed between seasons, but only a tracked mode can be selected. */
+  const seasonalAvailable = TRACKING_GAME_MODES.includes(GAME_MODES.SEASONAL);
+  const modeOptions = computed(() => [
+    { label: t('common.pvp', 'PvP'), value: GAME_MODES.PVP, available: true },
+    { label: t('common.pve', 'PvE'), value: GAME_MODES.PVE, available: true },
+    {
+      label: t('game_settings.seasonal_label', 'Seasonal'),
+      value: GAME_MODES.SEASONAL,
+      available: seasonalAvailable,
     },
-    { immediate: true }
-  );
-  const modeOptions = computed(() =>
-    [
-      { label: t('common.pvp', 'PvP'), value: GAME_MODES.PVP },
-      { label: t('common.pve', 'PvE'), value: GAME_MODES.PVE },
-      {
-        label: t('game_settings.seasonal_label', 'Seasonal'),
-        value: GAME_MODES.SEASONAL,
-      },
-    ].filter((option) => TRACKING_GAME_MODES.includes(option.value))
-  );
-  const selectedMode = computed(
-    () =>
-      modeOptions.value.find((option) => option.value === currentGameMode.value)?.value ??
-      GAME_MODES.PVP
+  ]);
+  const selectedMode = computed(() =>
+    TRACKING_GAME_MODES.includes(currentGameMode.value) ? currentGameMode.value : GAME_MODES.PVP
   );
 </script>

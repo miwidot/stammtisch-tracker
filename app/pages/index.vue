@@ -1,8 +1,7 @@
 <template>
   <div class="flex min-h-[calc(100vh-250px)] overflow-x-hidden">
     <div class="min-w-0 flex-1">
-      <ClientOnly><DashboardSeasonBanner /></ClientOnly>
-      <div class="mx-auto max-w-350 px-3 py-6 sm:px-6 xl:max-w-400 2xl:max-w-450">
+      <div class="mx-auto max-w-350 px-3 pt-6 pb-4 sm:px-6 xl:max-w-400 2xl:max-w-450">
         <h1 class="sr-only">Tarkov Stammtisch Quest-Tracker</h1>
         <slot name="header" />
         <ClientOnly><SetupDashboardPrompt /></ClientOnly>
@@ -31,6 +30,7 @@
         <template v-else>
           <DashboardProgressSummary />
           <DashboardUpNext />
+          <RecommendedMapsCard variant="dashboard" mode="solo" />
           <DashboardTraderSummary />
         </template>
       </div>

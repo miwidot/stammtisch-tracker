@@ -1,5 +1,5 @@
 {
-  "comment": "Migrations that arrived with the upstream syncs of 2026-11-30 and 2026-12-26 and how this fork applies them to its own stacks (RUNBOOK 7d and 7e). Migration files stay exactly as upstream has them; nothing here is executed by the repo. tests/fork-migrations.test.ts fails when a new upstream migration is not classified.",
+  "comment": "Migrations that arrived with the upstream syncs of 2026-11-30, 2026-12-26 and 2026-12-28 and how this fork applies them to its own stacks (RUNBOOK 7d, 7e and 7g). Migration files stay exactly as upstream has them; nothing here is executed by the repo. tests/fork-migrations.test.ts fails when a new upstream migration is not classified.",
   "classifiedAfter": "20261121102517",
   "apply": {
     "20261123095052": "Adds user_preferences.show_supporter_badge (preferences sync writes the column) and the service_role-only supporter badge view. Harmless without supporters.",
@@ -20,7 +20,8 @@
     "20261220101000": "Table user_profile_appearance (owner RLS, cascade on auth.users). Needed by the published profile appearance.",
     "20261226124000": "Season 2 values: active_season_number() = 2, start and end NULL until announced (functions only). Writes stay closed. Season 1 rows are kept.",
     "20261226125000": "Opens seasonal writes again. Only after 20261226124000 is verified on the same database, otherwise it reopens Season 1.",
-    "20261226190000": "Season 2 start date 2026-12-26 (private.active_season_starts_on, function only). Belongs to the app change of ACTIVE_SEASON.startsAt."
+    "20261226190000": "Season 2 start date 2026-12-26 (private.active_season_starts_on, function only). Belongs to the app change of ACTIVE_SEASON.startsAt.",
+    "20261226204500": "Season 2 end 2027-06-30 09:00 UTC (private.active_season_ends_at, function only). Belongs to the app change of ACTIVE_SEASON.endsAt; apply after 20261226124000, which sets the end back to NULL."
   },
   "partial": {
     "20261121122524": {

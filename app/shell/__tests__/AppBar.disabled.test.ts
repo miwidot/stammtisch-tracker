@@ -12,6 +12,7 @@ import { reactive, ref } from 'vue';
 vi.mock('@/utils/forkConfig', () => ({
   LIGHT_THEME_ENABLED: false,
   OVERFLOW_MENU_ENABLED: true,
+  CLOUD_SYNC_LABEL_ENABLED: true,
 }));
 const localeRef = ref('en');
 const setLocale = vi.fn(async (value: string) => {

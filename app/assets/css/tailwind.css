@@ -130,6 +130,53 @@ body::after {
 }
 /* Tailwind v4 + Nuxt UI v4 theme tokens */
 @theme static {
+  /* Seasonal modifier cards keep the same polarity across seasons.
+     Stammtisch palette: olive for perks, muted red for drawbacks, green-tinted surfaces. */
+  --color-modifier-base: var(--color-surface-900);
+  --color-modifier-line: var(--color-surface-600);
+  --background-image-modifier-bar: linear-gradient(
+    180deg,
+    rgb(17 18 14 / 75%),
+    var(--color-surface-850) 42%
+  );
+  --inset-shadow-perk: inset 0 0 22px rgb(138 154 74 / 14%);
+  --inset-shadow-drawback: inset 0 0 22px rgb(184 92 86 / 14%);
+  --color-perk: #8a9a4a;
+  --color-perk-line: #2e3520;
+  --color-perk-hover: #697a3a;
+  --color-perk-points: #a9b86c;
+  --color-perk-heading: #cdd4ae;
+  --color-perk-banner: #333c1d;
+  --color-drawback: #b85c56;
+  --color-drawback-line: #3b2320;
+  --color-drawback-hover: #7a3a35;
+  --color-drawback-points: #cf8a84;
+  --color-drawback-heading: #dbb5b0;
+  --color-drawback-banner: #40201d;
+  --background-image-perk-card: linear-gradient(
+    90deg,
+    rgb(105 122 58 / 32%),
+    rgb(58 68 32 / 24%) 20%,
+    #12140e 48%
+  );
+  --background-image-drawback-card: linear-gradient(
+    90deg,
+    rgb(122 52 46 / 32%),
+    rgb(66 32 28 / 24%) 20%,
+    #16110f 48%
+  );
+  --background-image-perk-selected: linear-gradient(
+    90deg,
+    rgb(122 140 66 / 52%),
+    rgb(68 79 36 / 40%) 22%,
+    #191d11 52%
+  );
+  --background-image-drawback-selected: linear-gradient(
+    90deg,
+    rgb(148 64 57 / 52%),
+    rgb(80 38 34 / 40%) 22%,
+    #1e1412 52%
+  );
   --font-ui:
     ui-sans-serif, system-ui, -apple-system, blinkmacsystemfont, 'Segoe UI', roboto,
     'Helvetica Neue', arial, 'Noto Sans', sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
@@ -508,7 +555,7 @@ body::after {
   /* Text hierarchy: avoid pure white, use warm off-whites */
   --ui-text: var(--color-text);
   --ui-text-muted: var(--color-text-secondary);
-  --ui-text-highlighted: var(--color-primary-400);
+  --ui-text-highlighted: var(--color-surface-50);
   --ui-text-dimmed: var(--color-text-muted);
   --ui-text-inverted: var(--color-surface-950);
   /* Borders: clear separation */
@@ -1019,6 +1066,29 @@ summary {
   --color-surface-850: hsl(40 30% 96%); /* Content surfaces */
   --color-surface-900: hsl(38 18% 87%); /* Shell chrome */
   --color-surface-950: hsl(40 24% 92%); /* Page canvas (soft parchment, not white) */
+  /* Seasonal modifiers: same polarity on paper */
+  --color-modifier-base: var(--color-surface-850);
+  --color-modifier-line: var(--color-surface-700);
+  --background-image-modifier-bar: linear-gradient(
+    var(--color-surface-900),
+    var(--color-surface-900)
+  );
+  --color-perk: #3f6212;
+  --color-perk-line: #b9cd9c;
+  --color-perk-hover: #7d9c50;
+  --color-perk-points: #3f6212;
+  --color-perk-heading: #2f4a0e;
+  --color-perk-banner: #cfe0b4;
+  --color-drawback: #991b1b;
+  --color-drawback-line: #dfb9b5;
+  --color-drawback-hover: #b86a66;
+  --color-drawback-points: #991b1b;
+  --color-drawback-heading: #7a1717;
+  --color-drawback-banner: #efcdc9;
+  --background-image-perk-card: linear-gradient(90deg, #d9e6c3, #f3f6ea 48%);
+  --background-image-drawback-card: linear-gradient(90deg, #f1d5d1, #faf1ee 48%);
+  --background-image-perk-selected: linear-gradient(90deg, #bcd596, #e3eed0 52%);
+  --background-image-drawback-selected: linear-gradient(90deg, #e6b3ad, #f6deda 52%);
   /* Text hierarchy mirrors the inverted ladder */
   --color-text: var(--color-surface-50);
   --color-text-secondary: var(--color-surface-200);
@@ -1036,7 +1106,6 @@ summary {
   --color-checker-dark: hsl(36 10% 76%);
   --color-checker-bg: hsl(40 16% 86%);
   /* Nuxt UI aliases that are hardcoded to white in the upstream dark block */
-  --ui-text-highlighted: var(--color-primary-800);
   --ui-bg-inverted: var(--color-surface-50);
   --ui-border-inverted: var(--color-surface-50);
   /*

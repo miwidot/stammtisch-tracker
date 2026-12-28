@@ -1,138 +1,155 @@
-// @vitest-environment happy-dom
-import { mockNuxtImport } from '@nuxt/test-utils/runtime';
-import { flushPromises, mount } from '@vue/test-utils';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { Suspense, defineComponent, h, ref } from 'vue';
-import { UNTAR_CONTROL_POSTER_URL, UNTAR_CONTROL_PREVIEW_ID } from '@/types/seasonPreview';
-import type { PreviewPerk, SeasonPreview } from '@/types/seasonPreview';
-const state = vi.hoisted(() => ({ data: null as unknown, status: 'success' }));
-mockNuxtImport('useI18n', () => () => ({
-  t: (key: string, params?: Record<string, string>) =>
-    params ? `${key}:${Object.values(params).join('|')}` : key,
-  locale: { value: 'de' },
+// @vitest-environment nuxt
+import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime';
+import { flushPromises } from '@vue/test-utils';
+import { beforeEach, expect, it, vi } from 'vitest';
+import { ref } from 'vue';
+import ModifierBoards from '@/features/seasonal-modifiers/ModifierBoards.vue';
+import { liveModifierIds } from '@/features/seasonal-modifiers/modifierIds';
+import ModifierSeasonHeader from '@/features/seasonal-modifiers/ModifierSeasonHeader.vue';
+import SeasonalModifiersPage from '@/pages/resources/seasonal-modifiers.vue';
+import archive from '@/server/utils/kordBreach.json';
+const { fetchCatalog } = vi.hoisted(() => ({ fetchCatalog: vi.fn() }));
+// Fork: the login wall would redirect this signed-out test and drop the shared-link query. The wall
+// has its own test (app/middleware/__tests__/require-auth.global.test.ts).
+vi.mock('@/middleware/require-auth.global', () => ({ default: () => {} }));
+vi.mock('@/utils/tarkovApiFetch', async (original) => ({
+  ...(await original<typeof import('@/utils/tarkovApiFetch')>()),
+  tarkovApiFetch: fetchCatalog,
 }));
-mockNuxtImport('useNuxtApp', () => () => ({ $supabase: { user: { id: 'user-1' } } }));
-mockNuxtImport('useLazyFetch', () => async () => ({
-  data: ref(state.data),
-  status: ref(state.status),
+mockNuxtImport('useLazyFetch', () => () => ({
+  data: ref(archive),
+  status: ref('success'),
+  execute: async () => {},
 }));
-vi.mock('@/features/seasonal-modifiers/accountModifierPlan', () => ({
-  useAccountModifierPlanStore: () => ({
-    modifierIds: [],
-    status: 'ready',
-    saving: false,
-    saveFailed: false,
-    load: vi.fn(),
-    save: vi.fn(),
-    retrySave: vi.fn(),
-  }),
-}));
-const perk = <T extends number | null>(slug: string, points: T): PreviewPerk<T> => {
-  const id = `${UNTAR_CONTROL_PREVIEW_ID}:${slug}`;
-  return {
-    id,
-    name: `${id} name`,
-    description: `${id} description`,
-    points,
-    exclusiveToPerks: [],
-    imageLink: null,
-  };
-};
-const preview = (): SeasonPreview => {
-  const common = [perk('smart_pmcs', null)];
-  const personal = [perk('prodigy', -4), perk('deadline', 4)];
-  const name = `${UNTAR_CONTROL_PREVIEW_ID} name`;
-  return {
-    provisional: true,
-    source: UNTAR_CONTROL_POSTER_URL,
-    season: {
-      data: {
-        id: UNTAR_CONTROL_PREVIEW_ID,
-        name,
-        start: null,
-        end: null,
-        perks: { common, personal },
-      },
-      translations: ['$.data.name', '$.data.perks.*.*.name', '$.data.perks.*.*.description'],
+const { lucky, unlucky, prodigy } = liveModifierIds;
+const perk = (id: string, name: string, points: number, excludes: string[] = []) => ({
+  id,
+  type: 'personal',
+  name,
+  description: 'Effect',
+  points,
+  mutuallyExclusiveSeasonalPerkIds: excludes,
+  effects: [],
+});
+beforeEach(() => {
+  localStorage.clear();
+  clearNuxtData();
+  fetchCatalog.mockReset().mockResolvedValue({
+    data: {
+      seasonalPerks: [
+        perk(prodigy, 'Prodigy', -3),
+        perk(lucky, 'Lucky', -1, [unlucky]),
+        perk(unlucky, 'Unlucky', 1),
+      ],
     },
-    season_en: {
-      data: {
-        [name]: 'UNTAR Control',
-        [common[0]!.name]: 'Smart PMCs',
-        [common[0]!.description]: 'Gain skill experience 25% faster.',
-        [personal[0]!.name]: 'Prodigy',
-        [personal[0]!.description]: 'Gain skill experience 20% faster.',
-        [personal[1]!.name]: 'Deadline',
-        [personal[1]!.description]: 'Reach an ending within 30 days.',
-      },
-    },
-  };
-};
-const passthrough = (name: string) =>
-  defineComponent({
-    name,
-    setup:
-      (_, { slots }) =>
-      () =>
-        h('div', { 'data-stub': name }, [slots.default?.(), slots.actions?.()]),
   });
-const mountPage = async () => {
-  const { default: Page } = await import('@/pages/resources/seasonal-modifiers.vue');
-  const wrapper = mount(
-    defineComponent({ setup: () => () => h(Suspense, null, { default: () => h(Page) }) }),
-    {
-      global: {
-        stubs: {
-          PageHeader: passthrough('PageHeader'),
-          ModifierPlanStatus: passthrough('ModifierPlanStatus'),
-          ModifierBudget: true,
-          ModifierBoards: true,
-          NuxtLink: { template: '<a><slot /></a>' },
-          UIcon: true,
-          UBadge: { template: '<span data-testid="badge"><slot /></span>' },
-          UButton: true,
-          UInput: true,
-          USelect: true,
-          ULink: { template: '<a><slot /></a>' },
-          UAlert: { props: ['title'], template: '<div data-testid="alert">{{ title }}</div>' },
+});
+it('loads the live Seasonal catalog and flags incompatible picks from an old shared link', async () => {
+  const wrapper = await mountSuspended(SeasonalModifiersPage, {
+    route: '/resources/seasonal-modifiers?untar=lucky,unlucky',
+  });
+  try {
+    await flushPromises();
+    expect(fetchCatalog).toHaveBeenCalledWith(
+      '/api/tarkov/editions',
+      expect.objectContaining({ query: { gameMode: 'pvp-season', cacheBust: undefined } })
+    );
+    expect(wrapper.findComponent(ModifierBoards).props('selected')).toEqual(
+      new Set([lucky, unlucky])
+    );
+    expect(wrapper.text()).toContain('Lucky + Unlucky');
+    expect(wrapper.text()).not.toContain('Provisional');
+  } finally {
+    wrapper.unmount();
+  }
+});
+it('ignores empty and malformed values in a shared link', async () => {
+  const wrapper = await mountSuspended(SeasonalModifiersPage, {
+    route: '/resources/seasonal-modifiers?untar=,No%20such!',
+  });
+  try {
+    await flushPromises();
+    const { perks, drawbacks } = wrapper.findComponent(ModifierBoards).props('visible');
+    expect([...perks, ...drawbacks]).toHaveLength(3);
+  } finally {
+    wrapper.unmount();
+  }
+});
+it('reports an unavailable catalog', async () => {
+  fetchCatalog.mockRejectedValue(new Error('offline'));
+  const wrapper = await mountSuspended(SeasonalModifiersPage, {
+    route: '/resources/seasonal-modifiers',
+  });
+  try {
+    await flushPromises();
+    expect(wrapper.text()).toContain('temporarily unavailable');
+  } finally {
+    wrapper.unmount();
+  }
+});
+it('keeps the Season 1 list full when navigation opens an unknown shared build', async () => {
+  const wrapper = await mountSuspended(SeasonalModifiersPage, {
+    route: '/resources/seasonal-modifiers',
+  });
+  const shown = () => {
+    const boards = wrapper.findComponent(ModifierBoards);
+    if (!boards.exists()) return null;
+    const { perks, drawbacks } = boards.props('visible');
+    return perks.length + drawbacks.length;
+  };
+  try {
+    await flushPromises();
+    expect(shown()).toBe(3);
+    wrapper.findComponent(ModifierSeasonHeader).vm.$emit('update:archive', true);
+    await flushPromises();
+    const full = archive.filter((row) => row.points !== null).length;
+    expect(shown()).toBe(full);
+    await useRouter().push('/resources/seasonal-modifiers?untar=unknown_modifier');
+    await flushPromises();
+    expect(shown()).toBe(full);
+    wrapper.findComponent(ModifierSeasonHeader).vm.$emit('update:archive', false);
+    await flushPromises();
+    expect(shown()).not.toBe(full);
+  } finally {
+    wrapper.unmount();
+  }
+});
+it('takes the Season 2 catalog from our own editions route only (fork)', async () => {
+  const wrapper = await mountSuspended(SeasonalModifiersPage, {
+    route: '/resources/seasonal-modifiers',
+  });
+  try {
+    await flushPromises();
+    expect(fetchCatalog.mock.calls.map(([url]) => url)).toEqual(['/api/tarkov/editions']);
+    expect(wrapper.text()).not.toMatch(/1970|Provisional/);
+  } finally {
+    wrapper.unmount();
+  }
+});
+it('shows modifiers the game leaves in English in German (fork)', async () => {
+  fetchCatalog.mockResolvedValue({
+    data: {
+      seasonalPerks: [
+        {
+          ...perk(liveModifierIds.three_fingered, 'Three-Fingered', 1),
+          description: '• 15% chance of dropping a magazine when reloading',
         },
-      },
-    }
-  );
-  await flushPromises();
-  return wrapper;
-};
-describe('Season 2 planner page (fork: provisional, source from our own catalog)', () => {
-  beforeEach(() => {
-    state.data = preview();
-    state.status = 'success';
+      ],
+    },
   });
-  it('marks the data provisional and shows unannounced season dates as unknown, never as 0', async () => {
-    const wrapper = await mountPage();
-    expect(wrapper.find('[data-testid="badge"]').text()).toBe(
-      'page.seasonal_modifiers.provisional'
-    );
-    expect(wrapper.text()).toContain('page.seasonal_modifiers.notice');
-    const dates = wrapper.get('[data-testid="season-dates"]').text();
-    expect(dates).toBe('page.seasonal_modifiers.dates_unknown');
-    expect(dates).not.toMatch(/1970|\b0\b/);
+  const i18n = useNuxtApp().$i18n;
+  const previous = i18n.locale.value;
+  await i18n.setLocale('de');
+  const wrapper = await mountSuspended(SeasonalModifiersPage, {
+    route: '/resources/seasonal-modifiers',
   });
-  it('shows a clear empty state instead of a board while the catalog is missing', async () => {
-    state.data = null;
-    state.status = 'error';
-    const wrapper = await mountPage();
-    expect(wrapper.get('[data-testid="alert"]').text()).toBe(
-      'page.seasonal_modifiers.catalog_pending'
-    );
-    expect(wrapper.find('[data-testid="season-dates"]').exists()).toBe(false);
-    expect(wrapper.find('[data-stub="ModifierPlanStatus"]').exists()).toBe(false);
-  });
-  it('shows the loading state while the catalog is requested', async () => {
-    state.data = null;
-    state.status = 'pending';
-    const wrapper = await mountPage();
-    expect(wrapper.get('[data-testid="alert"]').text()).toBe(
-      'page.seasonal_modifiers.catalog_loading'
-    );
-  });
+  try {
+    await flushPromises();
+    expect(wrapper.text()).toContain('Dreifingrig');
+    expect(wrapper.text()).toContain('Beim Nachladen fällt mit einer Wahrscheinlichkeit von 15 %');
+    expect(wrapper.text()).not.toContain('Three-Fingered');
+  } finally {
+    wrapper.unmount();
+    await i18n.setLocale(previous);
+  }
 });
